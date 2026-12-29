@@ -18,7 +18,7 @@ from project_step import read_step
 from recognition import face_info, resolve_bore_diameters
 from section_choice import measured_counterbores
 from sections import additional_cuts, named_walls
-from selection import Selection, View, hole_center
+from selection import Selection, View, centers, hole_center
 
 
 def pending_diameters(rows, items):
@@ -229,10 +229,16 @@ def add_focus(stage, select, crossings):
                 if v is parent:
                     p = row["parameters"]
                     hole_center(doc, view, view.point(p["location"]), p)
+        # Reuse slots already verified in the parent. A focus page needs only
+        # their centre marks, never a second recognition or new callouts.
         for row, v in select.slots:
             if v is parent:
-                extra.slot(row)
-        extra.items.clear()  # Preserve centre marks. Only the unresolved callouts belong here.
+                p = row["parameters"]
+                a, b = view.point(p["end_lo"]), view.point(p["end_hi"])
+                rx, ry = p["length"] / 2, p["width"] / 2
+                if abs((b - a).y) > abs((b - a).x):
+                    rx, ry = ry, rx
+                centers(doc.modelspace(), view, a.lerp(b), rx, ry)
         layout, items, _ = prepare_draft(extra, meta, [])
         for spec in specs:
             item = refine_dimension(extra, layout, spec)

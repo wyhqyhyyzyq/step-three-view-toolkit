@@ -12,7 +12,7 @@ import ezdxf
 from ezdxf.math import Vec2
 from project import run_job, step
 from review import FEATURE, category, inspect_job
-from test_models import box, cut, cylinder, rounded, save
+from test_models import box, cut, cylinder, rounded, save, twin_slots
 
 sys.path.insert(0, str(Path(__file__).resolve().parent / "engine"))
 
@@ -204,6 +204,40 @@ class RecoveryChecks(unittest.TestCase):
                 item["feature"],
                 [d["feature"] for d in read(stage / "dimensions.json")["items"]],
             )
+
+    def test_focus_uses_verified_slot_centres_without_recognising_the_part_twice(self):
+        from selection import Selection
+
+        place = Layout.place
+        slot = Selection.slot
+
+        def full_main(layout, doc, spec, **kwargs):
+            if len(layout.limits) > 1 and spec["feature"].endswith((" 槽宽", " 槽端半径")):
+                return None
+            return place(layout, doc, spec, **kwargs)
+
+        def once(selection, row, *args):
+            self.assertGreater(len(selection.views), 1)
+            return slot(selection, row, *args)
+
+        with (
+            TemporaryDirectory() as tmp,
+            patch.object(Layout, "place", full_main),
+            patch.object(Selection, "slot", once),
+        ):
+            source = Path(tmp) / "slots.step"
+            save(twin_slots(), source)
+            stage = Path(tmp) / "new"
+            stage.mkdir()
+            result = auto_job({"source": str(source), "mode": "quote", "assist": True}, stage)
+            self.assertEqual(result["unplaced_count"], 0)
+            self.assertEqual(result["focus_dimension_count"], 1)
+            [item] = read(stage / "focus_dimensions.json")["items"]
+            doc = ezdxf.readfile(stage / "focus.dxf")
+            verify(doc, item)
+            self.assertEqual(item["displayed"], ["2×8.00"])
+            self.assertEqual(len(item["sources"]), 2)
+            self.assertEqual(len(doc.modelspace().query('LINE[layer=="CENTER"]')), 4)
 
     def test_reroute_preserves_real_witnesses(self):
         doc = ezdxf.new("R2018", units=4)
