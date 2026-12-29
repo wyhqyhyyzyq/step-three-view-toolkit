@@ -5,6 +5,7 @@ import sys
 import unittest
 from pathlib import Path
 from tempfile import TemporaryDirectory
+from unittest.mock import patch
 
 import ezdxf
 from test_models import box, chamfered_plate, cut, cylinder, four_rows, fuse, save
@@ -175,6 +176,32 @@ class MachinedFeatures(unittest.TestCase):
         self.assertIn("4×4.00", self.labels)
         bore = next(i for i in self.items if i["displayed"] == ["Ø8.47"])
         self.assertAlmostEqual(bore["measured_mm"], 25.4 / 3, places=7)
+
+    def test_fractional_local_bore_and_counterbore_depth(self):
+        unit = 25.4 / 3
+        down = (0, 0, -1)
+        blind = cut(box(100, 80, 30), cylinder(75, 40, 30, 5, unit * 2, down))
+        # Force the local route, leaving the actual clipping and proof untouched.
+        with patch("section_choice.plane_regions", return_value=[]):
+            self.draw(blind, "professional")
+        local, = self.report["local_sections"]
+        self.assertFalse(self.report["supplement"])
+        self.assertEqual(self.features["holes/0 孔径"], "Ø10.00 ↧ 16.93")
+        verify_walls(self.file, local)
+        part, = local["bores"][0]["parts"]
+        self.assertAlmostEqual(math.dist(*part["ends_3d"]), unit * 2)
+        self.assertAlmostEqual(local["material_area_mm2"],
+                               (10 + 5.2 / local["scale"]) * (unit * 2 + 2.7 / local["scale"]) - 10 * unit * 2)
+        plate = cut(box(100, 80, 30), cylinder(30, 62, -1, 4, 32))
+        self.draw(cut(plate, cylinder(30, 62, 30, unit, unit, down)), "professional")
+        self.assertFalse(any("跨度" in g for g in self.report["coverage_gaps"]))
+        self.assertIn("⌴Ø16.93 ↧ 8.47", self.labels)
+        bore, = self.report["sections"][0]["bores"]
+        self.assertTrue(bore["simple"])
+        self.assertEqual(len(bore["parts"]), 2)
+        for part, depth in zip(bore["parts"], (unit, 30 - unit), strict=True):
+            self.assertAlmostEqual(math.dist(*part["ends_3d"]), depth)
+            self.assertEqual(part["depth_hint_mm"], round(depth, 2))
 
     def test_opposite_counterbores(self):
         plate = box(100, 60, 16)

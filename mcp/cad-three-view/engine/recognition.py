@@ -23,6 +23,17 @@ from OCP.TopoDS import TopoDS
 from project_step import shapes, view_directions
 from annotation import TOL
 
+# Candidate windows for rounded CLI values only. Geometry, saved references
+# and the agreement between distinct source faces still use TOL.
+HINT_MM = 0.005 + TOL
+
+
+def cylinder_ends(surface):
+    cylinder = surface.Cylinder()
+    start = Vec3(cylinder.Location().Coord())
+    axis = Vec3(cylinder.Axis().Direction().Coord())
+    return (start + axis * surface.FirstVParameter(), start + axis * surface.LastVParameter())
+
 
 def support_point(shape, normal, reach):
     """Contact on the solid, independent of the HLR silhouette approximation."""
@@ -35,20 +46,24 @@ def support_point(shape, normal, reach):
 
 
 def resolve_bore_diameters(records, faces):
-    """Recover full-precision bore diameters from the indicated OCCT faces.
+    """Recover full-precision diameters and axial spans from the indicated OCCT faces.
 
-    The JSON hint has five decimals. Do not use its rounding allowance when
-    checking the projected circle, cut walls, or saved dimension.
+    The bore diameter hint has five decimals, the depth only two. Resolve
+    the seat first so the inner cylinder must start at the real shoulder.
     """
     for row in records:
         if row["family"] != "holes":
             continue
         p = row["parameters"]
         axis = Vec3(p["axis"])
-        for feature, indices in ((p, p.get("bore_faces")), (p.get("cbore"), (p.get("cbore") or {}).get("faces"))):
+        seat = p.get("cbore") or {}
+        for feature, indices in ((seat, seat.get("faces")), (p, p.get("bore_faces"))):
             if not feature or not indices:
                 continue
-            values = []
+            values, spans = [], []
+            entry = Vec3(p["location"])
+            if feature is p and seat:
+                entry += axis * seat["depth"]
             for i in indices:
                 if not 0 <= i < len(faces):
                     break
@@ -63,12 +78,21 @@ def resolve_bore_diameters(records, faces):
                 ):
                     break
                 values.append(2 * cylinder.Radius())
+                spans.append(sorted((point - entry).dot(axis) for point in cylinder_ends(surface)))
             else:
                 if max(values) - min(values) <= TOL:
                     feature["diameter"] = values[0]
                     if feature is p:
                         direction = Vec3(cylinder.Axis().Direction().Coord())
                         row["_bore_axis"] = list(direction if axis.dot(direction) > 0 else -direction)
+                    depth = spans[0][1]
+                    if (
+                        depth > TOL
+                        and all(abs(a) <= TOL and abs(b - depth) <= TOL for a, b in spans)
+                        and TOL < abs(depth - feature["depth"]) <= HINT_MM
+                    ):
+                        feature["depth_hint_mm"] = feature["depth"]
+                        feature["depth"] = depth
 
 
 def uncovered_levels(records, faces, axial):

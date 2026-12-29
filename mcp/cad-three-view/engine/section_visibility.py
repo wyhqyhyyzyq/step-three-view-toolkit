@@ -63,8 +63,9 @@ def prove_bore(edges, faces, row, o, x, y):
                 "ends_3d": [list(center + y * pt.y) for pt in pair[0][1:]],
             }
         )
-        if "diameter_hint_mm" in part:
-            parts[-1]["diameter_hint_mm"] = part["diameter_hint_mm"]
+        for key in ("diameter_hint_mm", "depth_hint_mm"):
+            if key in part:
+                parts[-1][key] = part[key]
     return {"hole": row["id"], "axis_offset_mm": delta, "parts": parts, "simple": simple}, result
 
 

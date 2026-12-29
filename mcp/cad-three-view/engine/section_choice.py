@@ -12,6 +12,7 @@ from OCP.BRepExtrema import BRepExtrema_DistShapeShape
 from OCP.GeomAbs import GeomAbs_Cylinder
 from OCP.gp import gp_Pnt
 from OCP.TopAbs import TopAbs_FORWARD, TopAbs_REVERSED
+from recognition import HINT_MM
 from shapely.geometry import LineString
 
 
@@ -38,7 +39,7 @@ def measured_counterbores(records, faces):
                 diameters.append(2 * cyl.Radius())
             else:
                 delta = abs(diameters[0] - seat["diameter"])
-                if TOL < delta <= 0.005 + TOL and max(diameters) - min(diameters) < TOL:
+                if TOL < delta <= HINT_MM and max(diameters) - min(diameters) < TOL:
                     actual = {**seat, "diameter": diameters[0], "diameter_hint_mm": seat["diameter"]}
                     row = {**row, "parameters": {**p, "cbore": actual}}
         yield row
@@ -134,7 +135,8 @@ def match(edges, faces, feature, o, x, y, dia):
     if abs(spans[0]) > TOL or spans[1] <= TOL:
         return None
     through = not counter and p["bottom"] == "through"
-    if not through and abs(spans[1] - depth) > 0.005 + TOL:
+    part = cb if counter else p
+    if not through and ("depth_hint_mm" in part or abs(spans[1] - depth) > HINT_MM):
         return None
     walls = source_walls(faces, pair, o, x, y, center, dia)
     if walls:
@@ -144,7 +146,7 @@ def match(edges, faces, feature, o, x, y, dia):
             {
                 "cylinder_faces": walls,
                 "axial_span_mm": spans[1],
-                "depth_hint_mm": depth,
+                "depth_hint_mm": part.get("depth_hint_mm", depth),
                 "dimensioned_depth": not through,
             },
         )

@@ -83,15 +83,17 @@ def local_cut(shape, faces, select, view, row, size):
     loops = plane_regions(shape, o, x, y, size, window=window)
     if len(loops) != (1 if blind else 2) or any(r.voids for r in loops):
         return None
-    expected = Polygon([tuple(pt) for pt in window]).area - p["diameter"] * p["depth"]
-    if cb:
-        expected -= cb["diameter"] * cb["depth"]
-    if abs(sum(r.area for r in loops) - expected) > TOL:
-        return None
     cut = Cut(view, o, x, y, loops, (row,))
     swap = abs(along.x) > 0.5
     proof = bore_proofs(cut, cut_lines(loops), faces, swap)
     if not proof or not proof[0]["simple"]:
+        return None
+    # Subtract the verified cut walls, never a rounded depth times a diameter.
+    expected = Polygon([tuple(pt) for pt in window]).area
+    for part in proof[0]["parts"]:
+        a, b = map(Vec3, part["ends_3d"])
+        expected -= part["diameter_mm"] * a.distance(b)
+    if abs(sum(r.area for r in loops) - expected) > TOL:
         return None
     profile = side_profile(view, proof[0])
     visible = [tuple(map(Vec2, c["points"])) for c in view.geo["visible"] if c["type"] == "line"]

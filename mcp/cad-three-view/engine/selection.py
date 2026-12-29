@@ -469,9 +469,9 @@ class Selection:
                     v.name,
                     round(edge.dxf.radius * 2, 7),
                     p["bottom"],
-                    p["depth"],
+                    round(p["depth"], 7),
                     round(cb["diameter"], 7) if cb else None,
-                    cb.get("depth"),
+                    round(cb["depth"], 7) if cb else None,
                     spot.get("diameter"),
                     spot.get("depth"),
                     # A blind end or seat belongs to a particular entry face.
