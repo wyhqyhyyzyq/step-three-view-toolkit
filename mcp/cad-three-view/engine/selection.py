@@ -3,7 +3,7 @@
 from collections import Counter, defaultdict
 
 from annotation import EXTREMA, TOL, on_arc, support, witness
-from compact import stations_with_pitch
+from compact import group_stations, stations_with_pitch
 from ezdxf.math import Vec2, Vec3
 from recognition import projected
 
@@ -78,6 +78,10 @@ SPAN_VIEWS = {
 
 def alternatives(spec, views):
     feature = spec["feature"]
+    # A cutting mark may block the first of several verified equal-radius arcs.
+    for handle in spec.get("arc_handles", []):
+        if handle != spec["edge_a"]:
+            yield {**spec, "edge_a": handle}
     for other in spec.get("copies", []):
         copies = [r for r in spec["copies"] if r != other] + [{k: spec[k] for k in other}]
         alternative = {**spec, **other, "copies": copies}
@@ -137,6 +141,8 @@ class Selection:
         self.matched = set()
         self.located = defaultdict(list)
         self.hole_groups = []
+        self.slots = []
+        self.threads = []
         self.center_axes = {}
         self.repeats = {}
 
@@ -327,9 +333,7 @@ class Selection:
         for name, points in self.located.items():
             v = self.views[name]
             for j in (0, 1):
-                stations = defaultdict(list)
-                for pt, key, fid in points:
-                    stations[round(pt[j], 6)].append((pt, key, fid))
+                stations = group_stations(points, lambda t, j=j: t[0][j])
                 prev = None
                 prior_holes = None
                 for rows, pitch in stations_with_pitch(stations, j, family):
@@ -474,6 +478,7 @@ class Selection:
                 )
             if not all(arcs):
                 continue
+            self.slots.append((row, v))
             h, k = [e.dxf.handle for e in arcs]
             group = (j, round(a[j], 6), round(b[j], 6), r, p.get("d_lo"), p.get("d_hi"))
             self.linear(
@@ -557,17 +562,18 @@ class Selection:
                 return True
         return False
 
-    def tube_path(self, front, path):
+    def tube_path(self, front, path, section_offset=None):
         m = self.doc.modelspace()
         attr = {"layer": "CENTER", "ltscale": 1 / front.scale}
         radii = defaultdict(list)
         for segment in path["segments"]:
-            start, end = [front.point(p) for p in segment["ends"]]
+            delta = section_offset if section_offset is not None else Vec2()
+            start, end = [front.point(p) + delta for p in segment["ends"]]
             if "bend_radius" not in segment:
                 if start.distance(end) > TOL:
                     m.add_line(start, end, dxfattribs=attr)
                 continue
-            c = front.point(segment["center"])
+            c = front.point(segment["center"]) + delta
             r = segment["bend_radius"]
             if (
                 max(abs(p.distance(c) - r) for p in (start, end)) > TOL
@@ -583,6 +589,8 @@ class Selection:
                 continue
             arc = m.add_arc(c, r, a, b, dxfattribs=attr)
             radii[round(r, 7)].append((arc.dxf.handle, segment["face"]))
+        if section_offset is not None:
+            return
         for radius, edges in radii.items():
             self.add(
                 front,

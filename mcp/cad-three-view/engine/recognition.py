@@ -197,6 +197,23 @@ def choose_views(faces, records, request, path, shape):
         if abs(v.dot(front)) < 1e-8
     ]
     right = max(choices, key=lambda x: x[:3])[-1] if choices else min(axes, key=lambda a: abs(front.dot(a)))
+    # A round flange has no planar straight edge to orient the end view.
+    # Use a row of the rectangular pattern, or a diameter through opposite
+    # members of a bolt circle, so paired holes share the same cutting plane.
+    if not choices:
+        for row in records:
+            if row.get("record_type") not in ("RectangularHoleSet", "BoltCircle"):
+                continue
+            group = row["parameters"]["holes"]
+            if len(group) < 3 or any(Vec3(p["axis"]).cross(front).magnitude > 1e-6 for p in group):
+                continue
+            points = [Vec3(p["location"]) for p in group]
+            edges = [p - points[0] for p in points[1:]]
+            sign = 1 if len(group) == 4 else -1
+            edge = min(edges, key=lambda e: (sign * round(e.magnitude, 6), -abs(e.x), -abs(e.y)))
+            if edge.magnitude > 1e-6 and abs(edge.dot(front)) < 1e-6:
+                right = canonical(edge.normalize())
+                break
     right = (right - front * right.dot(front)).normalize()
     right, reversed_side = visible_side(shape, front, right, holes)
     return view_directions(front, right), {

@@ -17,7 +17,6 @@ import ezdxf
 import pymupdf
 from ezdxf import bbox
 from shapely.geometry import Polygon, box
-
 from test_models import build
 
 sys.path.insert(0, str(Path(__file__).resolve().parent / "engine"))
@@ -81,16 +80,18 @@ CUTS = {
     "cross": [48 * 20, 60 * 36 - 36 * math.pi - 6 * 18 + 3 * math.sqrt(27) + 6 * math.pi],
     "four-rows": [118 * 8, 122 * 8],
     "rotate": [648],
-    "array-slot": [560],
-    "shift-slot": [560],
-    "mounting-plate": [136 * 16 - 4 * (7 * 10 + 12 * 6), (136 - 56) * 16 - 2 * 10 * 8],
-    "rotate-slot": [560],
+    "array-slot": [560, 560],
+    "shift-slot": [560, 560],
+    "mounting-plate": [136 * 16 - 4 * (7 * 10 + 12 * 6), (136 - 56) * 16 - 2 * 10 * 8, 1608],
+    "rotate-slot": [560, 560],
     "pair": [600, 648],
     "blind": [657],
     "step": [624],
     "bush": [350],
     "blind-bush": [1080],
-    "dense": [672],
+    "dense": [672, 672],
+    "twin-slots": [(92 - 29) * 7] * 2,
+    "tube": [3 * (44 + 16 * math.pi)],
 }
 
 
@@ -104,6 +105,75 @@ def read(path):
 
 def close(a, b):
     assert math.isclose(a, b, rel_tol=1e-8, abs_tol=1e-6), (a, b)
+
+
+def check_sections(stage, name, doc, geo, meta, report):
+    from section_visibility import verify_visibility
+    from selection import View
+
+    views = {k: View(doc, v, k, meta) for k, v in geo["views"].items()}
+    cuts = report["sections"] + report["local_sections"]
+    all_cuts = cuts + (report["supplement"] or {}).get("sections", [])
+    holes = {b["hole"] for s in all_cuts for b in s["bores"]}
+    assert len(holes) == report["sectioned_hole_count"] == report["features"].get("holes", 0)
+    assert not report["unsectioned_holes"]
+    assert all(s["kind"] in ("section_view", "local_section") for s in all_cuts)
+    visibility = report["hidden_lines"]
+    original = {c["dxf_handle"] for v in geo["views"].values() for c in v["hidden"]}
+    asserts = TestCase()
+    assert visibility == meta["hidden_lines"]
+    assert visibility["original"] == len(original) == visibility["kept"] + len(visibility["omitted"])
+    assert {e.dxf.handle for e in doc.modelspace() if e.dxf.layer in ("HIDDEN", "HIDDEN_REF")} == original
+    base = ezdxf.readfile(stage / "base.dxf")
+    assert all(base.entitydb[h].dxf.layer == "HIDDEN" for h in original)
+    with pymupdf.open(stage / "sheet.pdf") as pdf:
+        layers = {e["layer"] for e in pdf[0].get_drawings()}
+        assert "hidden_ref" not in layers
+        assert ("hidden" in layers) == bool(visibility["kept"])
+        if report["sections"]:
+            assert {"hatch", "section", "cut"} <= layers
+        if report["local_sections"]:
+            assert {"hatch", "section", "break"} <= layers
+
+    def check():
+        verify_visibility(doc, views, visibility, cuts)
+
+    check()
+    if name in ("off", "mounting-plate", "blind", "step", "dense", "twin-slots", "four-rows"):
+        assert not visibility["kept"]
+    if name in ("cross", "array-slot"):
+        assert visibility["kept"] > 0  # Split tangents and the uncut central slot remain readable.
+    if name == "off":
+        s = cuts[0]
+        wall = doc.entitydb[s["bores"][0]["parts"][0]["walls"][1]]
+        mark, arrow, _, letter = [doc.entitydb[h] for h in s["cut_marks"][0]]
+        for entity, field, invalid in (
+            (wall, "start", wall.dxf.start + (0.1, 0, 0)),
+            (mark, "end", mark.dxf.end + (0, 0.1, 0)),
+            (arrow, "start", arrow.dxf.end + (0, 1, 0)),
+            (letter, "text", "Z"),
+        ):
+            before = entity.dxf.get(field)
+            entity.dxf.set(field, invalid)
+            with asserts.assertRaises(ValueError):
+                check()
+            entity.dxf.set(field, before)
+        ref = doc.layers.get("HIDDEN_REF")
+        ref.on()
+        with asserts.assertRaises(ValueError):
+            check()
+        ref.off()
+        check()
+    if name == "dense":
+        [local] = report["local_sections"]
+        close(local["material_area_mm2"], 2 * 1.3 * 12)
+        assert len(local["hatches"]) == len(local["breaks"]) == 2
+        wave = doc.entitydb[local["breaks"][0]]
+        wave.translate(0.1, 0, 0)
+        with asserts.assertRaises(ValueError):
+            check()
+        wave.translate(-0.1, 0, 0)
+        check()
 
 
 def check(path, stage, mode, **options):
@@ -149,6 +219,7 @@ def check(path, stage, mode, **options):
         assert report["coverage_gaps"], "Keep unresolved surfaces or multiple solids visible."
     dxf = ezdxf.readfile(stage / "sheet.dxf")
     assert dxf.units == 4 and not dxf.audit().has_errors
+    check_sections(stage, name, dxf, geo, meta, report)
     m = dxf.modelspace()
     assert {e.dxf.handle for e in m.query("DIMENSION")} == set(report["verified_handles"])
     boxes = []
@@ -183,11 +254,7 @@ def check(path, stage, mode, **options):
             and abs(pdf[0].rect.height * 25.4 / 72 - 297) < 0.001
         )
     assert (stage / "sheet.png").read_bytes()[:8] == b"\x89PNG\r\n\x1a\n"
-    expected = (
-        CUTS.get(name, [])
-        if mode == "professional" or name in {"blind", "step", "blind-bush", "mounting-plate"}
-        else []
-    )
+    expected = CUTS.get(name, [])
     sections = report["sections"]
     assert len(sections) == len(expected), (name, sections)
     if sections:
@@ -207,7 +274,7 @@ def check(path, stage, mode, **options):
             assert poly.is_valid and poly.bounds[1] * meta["scale"] > 45.5
             total += poly.area
         assert math.isclose(total, area, rel_tol=1e-4)
-        assert cut["id"] in [e.dxf.text for e in m.query("TEXT")]
+        assert cut["id"].replace("-", "—") in [e.dxf.text for e in m.query("TEXT")]
     if name in ("array-slot", "rotate-slot"):
         close(summary["net_volume_mm3"], 7 * (94 * 46 - 4 * math.pi * 3.5**2 - 18 * 10 - 25 * math.pi))
         split = (
@@ -327,8 +394,8 @@ def check_compact(doc, dims):
 
     items, derived = dims["items"], dims["derived"]
     assert len(items) == 11 and len(derived) == 5
-    assert all(i["paper_at_mm"][1] > 97 for i in items if i["view"] == "section_A")
-    assert all(i["paper_at_mm"][1] < 89 for i in items if i["view"] == "section_B")
+    assert all(115 < i["paper_at_mm"][1] < 150 for i in items if i["view"] == "section_A")
+    assert all(95 < i["paper_at_mm"][1] < 109 for i in items if i["view"] == "section_B")
     # Each negative test tampers with a secondary witness, without changing the measured span.
     pitch = next(i for i in items if i.get("pitch"))
     circle = doc.entitydb[pitch["pitch"]["circles"][1][1]]
@@ -354,9 +421,15 @@ def check_guards():
     from ezdxf.math import Vec2, Vec3
     from hlr_curves import join_visible
     from interference import bounds, pair
-
+    from section_visibility import uncovered
     from test_models import box as block
     from test_models import cut, cylinder
+
+    a, b = Vec2(), Vec2(10, 0)
+    assert not uncovered(a, b, [(a, Vec2(6, 0)), (b, Vec2(5, 0))])
+    assert uncovered(a, b, [(Vec2(5, -1), Vec2(5, 1))]) == [(a, b)]
+    assert uncovered(a, b, [(Vec2(0, 0.01), Vec2(10, 0.01))]) == [(a, b)]
+    assert uncovered(a, b, [(a, Vec2(6, 0))]) == [(Vec2(6, 0), b)]
 
     def arc(a, b):
         return {"type": "arc", "center": [0, 0], "radius": 8, "start_angle": a, "end_angle": b}

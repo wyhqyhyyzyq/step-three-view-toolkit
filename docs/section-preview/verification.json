@@ -1,0 +1,325 @@
+{
+  "base": "v2.1.1",
+  "branch": "功能修改2",
+  "public_cases": {
+    "CTC01": {
+      "counts": {
+        "dimension_count": 21,
+        "section_count": 2,
+        "supplement_dimension_count": 1,
+        "supplement_section_count": 1,
+        "local_section_count": 0,
+        "sectioned_hole_count": 6,
+        "hidden_line_count": 173,
+        "omitted_hidden_line_count": 545,
+        "gap_count": 67,
+        "derived_count": 0,
+        "unplaced_count": 0
+      },
+      "dimension_sha256": "7671a649439351b23f589e12ea34dffbb43d36ff6f6c478a6027dd0958d48fe3",
+      "extra_sha256": "1fe7d1fee555bec325c953eea3f61068688ee3b9396a7248a136e5f6d20a846a"
+    },
+    "CTC02": {
+      "counts": {
+        "dimension_count": 27,
+        "section_count": 0,
+        "supplement_dimension_count": 0,
+        "supplement_section_count": 1,
+        "local_section_count": 0,
+        "sectioned_hole_count": 2,
+        "hidden_line_count": 1490,
+        "omitted_hidden_line_count": 915,
+        "gap_count": 198,
+        "derived_count": 0,
+        "unplaced_count": 15
+      },
+      "dimension_sha256": "696e70df1613ae94ff6abdd9fe50c2dfda814492dedbb45f633a4872d3046e08",
+      "extra_sha256": "7fc5408a3d290ec1b8d5acddbe6ecdca54f102996847a7330c12514ecb02c72c"
+    },
+    "CTC03": {
+      "counts": {
+        "dimension_count": 23,
+        "section_count": 2,
+        "supplement_dimension_count": 1,
+        "supplement_section_count": 1,
+        "local_section_count": 0,
+        "sectioned_hole_count": 7,
+        "hidden_line_count": 246,
+        "omitted_hidden_line_count": 616,
+        "gap_count": 53,
+        "derived_count": 0,
+        "unplaced_count": 0
+      },
+      "dimension_sha256": "59158acf29fcada5d016383ca7746f6e689f8e554754febf21cf3f034ed165a8",
+      "extra_sha256": "b0aa616240e42033007189066558e726ffd39bf4472c9df6e7af93ce057b910e"
+    },
+    "CTC04": {
+      "counts": {
+        "dimension_count": 43,
+        "section_count": 2,
+        "supplement_dimension_count": 10,
+        "supplement_section_count": 2,
+        "local_section_count": 0,
+        "sectioned_hole_count": 15,
+        "hidden_line_count": 798,
+        "omitted_hidden_line_count": 1224,
+        "gap_count": 147,
+        "derived_count": 0,
+        "unplaced_count": 1
+      },
+      "dimension_sha256": "39916700420bd98edd0eeaf31cedbf119d7792f0a5eb370d29c854ef82014e39",
+      "extra_sha256": "5721a8dd827d1a476322006d599b87c9beaabdd513e004986262c7d120067e3a"
+    },
+    "CTC05": {
+      "counts": {
+        "dimension_count": 18,
+        "section_count": 1,
+        "supplement_dimension_count": 5,
+        "supplement_section_count": 2,
+        "local_section_count": 0,
+        "sectioned_hole_count": 8,
+        "hidden_line_count": 357,
+        "omitted_hidden_line_count": 500,
+        "gap_count": 82,
+        "derived_count": 0,
+        "unplaced_count": 0
+      },
+      "dimension_sha256": "dc6074f6ebe1f0404b3f5276e66fd080d30f72ed51d27b9b8a98fcaf511bcb23",
+      "extra_sha256": "e7d05046291679443013e839f262890d01754e609dc91c702286c0093e235911"
+    },
+    "FTC06": {
+      "counts": {
+        "dimension_count": 15,
+        "section_count": 2,
+        "supplement_dimension_count": 2,
+        "supplement_section_count": 1,
+        "local_section_count": 0,
+        "sectioned_hole_count": 5,
+        "hidden_line_count": 260,
+        "omitted_hidden_line_count": 534,
+        "gap_count": 69,
+        "derived_count": 0,
+        "unplaced_count": 0
+      },
+      "dimension_sha256": "b1d9c0ca1f399f4ff5013288761cc498c9ea6766c42a4aaca23ef2b7b5f7dc82",
+      "extra_sha256": "9f3fa5fa6415a66ac330acbe4c864a04ecd3745656e68ec01ca2b5453835bb0c"
+    },
+    "FTC07": {
+      "counts": {
+        "dimension_count": 17,
+        "section_count": 1,
+        "supplement_dimension_count": 2,
+        "supplement_section_count": 2,
+        "local_section_count": 0,
+        "sectioned_hole_count": 6,
+        "hidden_line_count": 427,
+        "omitted_hidden_line_count": 428,
+        "gap_count": 122,
+        "derived_count": 0,
+        "unplaced_count": 0
+      },
+      "dimension_sha256": "fe0334d3956fb1f1d0962f7afbc98b86ce51144b3d2e6556354eb42525e746af",
+      "extra_sha256": "7f5ef2ba2828b83fedd13e159216bf3ad66569375a188acb8ee6cbb3d816246c"
+    },
+    "FTC08": {
+      "counts": {
+        "dimension_count": 30,
+        "section_count": 2,
+        "supplement_dimension_count": 4,
+        "supplement_section_count": 2,
+        "local_section_count": 0,
+        "sectioned_hole_count": 9,
+        "hidden_line_count": 205,
+        "omitted_hidden_line_count": 925,
+        "gap_count": 97,
+        "derived_count": 0,
+        "unplaced_count": 0
+      },
+      "dimension_sha256": "bfa11783f91669dd4b414655c6b09ad01ae4c9d83a7716c709a6c22b5dd497c2",
+      "extra_sha256": "bd2110e092afcaac9ff7793d373d2880433b42078232b5f1e94a4294c855c81a"
+    },
+    "FTC09": {
+      "counts": {
+        "dimension_count": 38,
+        "section_count": 2,
+        "supplement_dimension_count": 14,
+        "supplement_section_count": 3,
+        "local_section_count": 0,
+        "sectioned_hole_count": 8,
+        "hidden_line_count": 299,
+        "omitted_hidden_line_count": 647,
+        "gap_count": 37,
+        "derived_count": 0,
+        "unplaced_count": 3
+      },
+      "dimension_sha256": "c923703cd1b866b817da480bb262c28e43ad536da34241d23045716bd545dc64",
+      "extra_sha256": "8560326f154ef75b939d8b930ea97d7605bcdc02cd1331c9e4dce777b233a27d"
+    },
+    "FTC10": {
+      "counts": {
+        "dimension_count": 17,
+        "section_count": 2,
+        "supplement_dimension_count": 0,
+        "supplement_section_count": 2,
+        "local_section_count": 0,
+        "sectioned_hole_count": 12,
+        "hidden_line_count": 386,
+        "omitted_hidden_line_count": 589,
+        "gap_count": 118,
+        "derived_count": 2,
+        "unplaced_count": 0
+      },
+      "dimension_sha256": "06f599f219e5f41b821320cc7cd5ec099be415f8ba49027853bb6234bf50049c",
+      "extra_sha256": "0251c19b3d86755a31ab980a1ae0eaad9dbac3ffb4e15b6108da1c1fd626589d"
+    },
+    "FTC11": {
+      "counts": {
+        "dimension_count": 5,
+        "section_count": 1,
+        "supplement_dimension_count": 0,
+        "supplement_section_count": 0,
+        "local_section_count": 0,
+        "sectioned_hole_count": 1,
+        "hidden_line_count": 21,
+        "omitted_hidden_line_count": 22,
+        "gap_count": 4,
+        "derived_count": 0,
+        "unplaced_count": 0
+      },
+      "dimension_sha256": "e74e2436e40d47b11a966c8d4325cfffda851e2cb504be7ebed0feff8356f409",
+      "extra_sha256": null
+    },
+    "D904": {
+      "counts": {
+        "dimension_count": 10,
+        "section_count": 2,
+        "supplement_dimension_count": 0,
+        "supplement_section_count": 2,
+        "local_section_count": 0,
+        "sectioned_hole_count": 6,
+        "hidden_line_count": 148,
+        "omitted_hidden_line_count": 308,
+        "gap_count": 56,
+        "derived_count": 0,
+        "unplaced_count": 0
+      },
+      "dimension_sha256": "6c581914f7fdff1fe875bff746416c976f8088358a304a36574a2dae3acf5b67",
+      "extra_sha256": "f07ba29da31b56c8e5dde11a652f06dc5b02c3eac555a8d61b2cd4d0a1367c9e"
+    },
+    "D905": {
+      "counts": {
+        "dimension_count": 7,
+        "section_count": 1,
+        "supplement_dimension_count": 0,
+        "supplement_section_count": 0,
+        "local_section_count": 0,
+        "sectioned_hole_count": 1,
+        "hidden_line_count": 21,
+        "omitted_hidden_line_count": 29,
+        "gap_count": 4,
+        "derived_count": 0,
+        "unplaced_count": 0
+      },
+      "dimension_sha256": "0c1f101f3f4573c22df2ed6f67c9a0b465313bdef9e37123c5d28275b914a09b",
+      "extra_sha256": null
+    },
+    "D906": {
+      "counts": {
+        "dimension_count": 20,
+        "section_count": 2,
+        "supplement_dimension_count": 1,
+        "supplement_section_count": 2,
+        "local_section_count": 0,
+        "sectioned_hole_count": 6,
+        "hidden_line_count": 99,
+        "omitted_hidden_line_count": 238,
+        "gap_count": 36,
+        "derived_count": 0,
+        "unplaced_count": 0
+      },
+      "dimension_sha256": "68b809b8ec59ed200b8d2d76aa0475055576c1e9155b31791b21c2d5832a801f",
+      "extra_sha256": "f9e8868ef568df3d9b1e8291e609199ffc41fa18dbeaa4da904800c33529ae43"
+    },
+    "D907": {
+      "counts": {
+        "dimension_count": 7,
+        "section_count": 1,
+        "supplement_dimension_count": 0,
+        "supplement_section_count": 0,
+        "local_section_count": 0,
+        "sectioned_hole_count": 1,
+        "hidden_line_count": 21,
+        "omitted_hidden_line_count": 29,
+        "gap_count": 4,
+        "derived_count": 0,
+        "unplaced_count": 0
+      },
+      "dimension_sha256": "50f102f6cceaf3065b085cff2a368057fd628a59ae4d149ca92f0b989cd666d1",
+      "extra_sha256": null
+    },
+    "D908": {
+      "counts": {
+        "dimension_count": 20,
+        "section_count": 2,
+        "supplement_dimension_count": 1,
+        "supplement_section_count": 2,
+        "local_section_count": 0,
+        "sectioned_hole_count": 6,
+        "hidden_line_count": 99,
+        "omitted_hidden_line_count": 238,
+        "gap_count": 36,
+        "derived_count": 0,
+        "unplaced_count": 0
+      },
+      "dimension_sha256": "186953e686ec5aba53cb5e0d961fe8675c769a27c6d95add81bfefbe832d6aab",
+      "extra_sha256": "cb287546452b901bb565c0a92ab0c8e72c2d1e3f98a613a53ade4f2d37a4e4dc"
+    },
+    "AS1": {
+      "counts": {
+        "dimension_count": 0,
+        "section_count": 0,
+        "supplement_dimension_count": 0,
+        "supplement_section_count": 0,
+        "local_section_count": 0,
+        "sectioned_hole_count": 0,
+        "hidden_line_count": 850,
+        "omitted_hidden_line_count": 0,
+        "gap_count": 1,
+        "derived_count": 0,
+        "unplaced_count": 0
+      },
+      "dimension_sha256": "5e380f50e5de581cb7ebc8b7f17ea8635a3150e139de8f9132d097a0d29ebb4b",
+      "extra_sha256": null
+    },
+    "AS1small": {
+      "counts": {
+        "dimension_count": 0,
+        "section_count": 0,
+        "supplement_dimension_count": 0,
+        "supplement_section_count": 0,
+        "local_section_count": 0,
+        "sectioned_hole_count": 0,
+        "hidden_line_count": 269,
+        "omitted_hidden_line_count": 0,
+        "gap_count": 1,
+        "derived_count": 0,
+        "unplaced_count": 0
+      },
+      "dimension_sha256": "d73137b2c86a33b155c9017ab13bc183d8f199079f280341c406e9027c49ab32",
+      "extra_sha256": null
+    }
+  },
+  "public_summary": {
+    "dimension_count": 318,
+    "section_count": 25,
+    "supplement_dimension_count": 41,
+    "supplement_section_count": 23,
+    "local_section_count": 0,
+    "sectioned_hole_count": 99,
+    "hidden_line_count": 6169,
+    "omitted_hidden_line_count": 7787,
+    "gap_count": 1132,
+    "derived_count": 2,
+    "unplaced_count": 19
+  }
+}

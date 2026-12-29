@@ -142,7 +142,16 @@ class Layout:
         for e in doc.modelspace():
             if e.dxftype() in ("TEXT", "MTEXT"):
                 self.labels.append(text_bounds(e, scale))
-            elif e.dxf.layer in ("OUTLINE", "SECTION", "CUT", "CENTER", "HIDDEN"):
+            elif e.dxf.layer in (
+                "OUTLINE",
+                "SECTION",
+                "CUT",
+                "CENTER",
+                "HIDDEN",
+                "BREAK",
+                "THREAD",
+                "THREAD_END",
+            ):
                 line = stroke(e, scale)
                 if line is not None:
                     obstacles.append(line)
@@ -157,7 +166,7 @@ class Layout:
         headers = {
             e.dxf.text: e.dxf.align_point.y * scale
             for e in doc.modelspace().query("TEXT")
-            if e.dxf.text in ("A-A", "B-B", "C-C", "D-D")
+            if e.dxf.text.replace("—", "-") in ("A-A", "B-B", "C-C", "D-D", "E-E")
         }
         bottom = 46
         for code, height in sorted(headers.items(), key=lambda t: t[1]):

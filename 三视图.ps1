@@ -47,12 +47,15 @@ if ($Mode) { $arguments += $Mode.ToLowerInvariant() }
 $output = & $python -X utf8 -B (Join-Path $cad 'project.py') @arguments
 if ($LASTEXITCODE) { exit $LASTEXITCODE }
 $result = $output | ConvertFrom-Json
-"$($result.draft_state)  $($result.mode)  主图尺寸 $($result.dimension_count) 项  已复算 $($result.derived_count) 项  排布缺项 $($result.unplaced_count) 项  断面 $($result.section_count) 个  待核 $($result.gap_count) 项"
+"$($result.draft_state)  $($result.mode)  主图尺寸 $($result.dimension_count) 项  已复算 $($result.derived_count) 项  排布缺项 $($result.unplaced_count) 项  主图剖视或断面 $($result.section_count) 个  局部剖视 $($result.local_section_count) 个  待核 $($result.gap_count) 项"
+if ($result.sectioned_hole_count -or $result.unsectioned_holes.Count) {
+    "已过轴核查 $($result.sectioned_hole_count) 孔  待补剖视 $($result.unsectioned_holes.Count) 孔"
+}
 $result.next_action
 Join-Path $PSScriptRoot $result.files.'sheet.pdf'
 Join-Path $PSScriptRoot $result.files.'sheet.dxf'
-if ($result.supplement_dimension_count) {
-    "补页尺寸 $($result.supplement_dimension_count) 项  断面 $($result.supplement_section_count) 个"
+if ($result.supplement_section_count) {
+    "补页尺寸 $($result.supplement_dimension_count) 项  剖视或断面 $($result.supplement_section_count) 个"
     Join-Path $PSScriptRoot $result.files.'supplement.pdf'
     Join-Path $PSScriptRoot $result.files.'supplement.dxf'
 }

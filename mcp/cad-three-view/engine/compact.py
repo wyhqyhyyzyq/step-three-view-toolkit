@@ -7,6 +7,16 @@ from annotation import TOL, support, verify_axis, verify_pitch, witness
 from ezdxf.math import Vec2
 
 
+def group_stations(items, coordinate):
+    """Use the actual first axis in a row, not rounded coordinates that can split a rotated row."""
+    groups = {}
+    for item in items:
+        at = coordinate(item)
+        station = next((k for k in groups if abs(k - at) <= TOL), at)
+        groups.setdefault(station, []).append(item)
+    return groups
+
+
 def stations_with_pitch(stations, j, family):
     """A centered slot or extra end holes must not split a row of equal-pitch holes."""
     cols, slots = [], []
@@ -189,8 +199,9 @@ def connect_centers(select):
     for name, points in select.located.items():
         for j in (0, 1):
             rows = {}
-            for pt, key, _ in points:
-                rows.setdefault((round(pt[j], 6), key[1]), []).append((pt, key))
+            for coord, group in group_stations(points, lambda t, j=j: t[0][j]).items():
+                for pt, key, _ in group:
+                    rows.setdefault((coord, key[1]), []).append((pt, key))
             for row in rows.values():
                 if len(row) < 2:
                     continue

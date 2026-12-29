@@ -1,6 +1,7 @@
 """End-to-end automatic draft, kept separate from the existing manual jobs."""
 
 from collections import Counter
+from dataclasses import dataclass, replace
 from pathlib import Path
 from tempfile import TemporaryDirectory
 
@@ -20,11 +21,15 @@ from job import (
     read,
     write,
 )
+from local_sections import local_sections
 from placement import Layout
 from project_step import project, read_step
 from recognition import advise, choose_views, face_info, round_path, volume_check
-from sections import draw_sections, plan_sections
+from section_choice import measured_counterbores
+from section_visibility import simplify, verify_visibility
+from sections import additional_cuts, draw_sections, mark_local_bores, plan_sections
 from selection import Selection, View, alternatives, hole_center
+from thread_views import drawing_shape, has_side_view, thread_marks, verify_threads
 from witness_choices import axial_planes
 
 
@@ -48,7 +53,31 @@ def input_checks(features, volumes, shape, gaps):
     return None
 
 
-def place_dimensions(select, layout, plan):
+@dataclass
+class Supplement:
+    select: Selection
+    meta: dict
+    sections: list
+    layout: Layout
+    items: list
+
+    def place(self, spec):
+        # Only references from the very same projected parent survive transfer.
+        # Created axes and dimensions in the primary DXF have different handles.
+        if "axes" in spec or spec["view"] != self.sections[0]["parent"]:
+            return False
+        if not spec["feature"].startswith(("holes/", "slots/", "fillets/")):
+            return False
+        for choice in (spec, *alternatives(spec, self.select.views)):
+            item = self.layout.place(self.select.doc, choice)
+            if item is not None:
+                verify(self.select.doc, item)
+                self.items.append(item)
+                return True
+        return False
+
+
+def place_dimensions(select, layout, plan, supplement):
     derived = []
     doc, views = select.doc, select.views
     items = []
@@ -91,6 +120,9 @@ def place_dimensions(select, layout, plan):
                 item = layout.place(doc, choice_spec)
                 if item is not None:
                     break
+        if item is None and supplement and supplement.place(direct if original else spec):
+            select.items.remove(spec)
+            continue
         if item is None:
             select.gaps.append(spec["feature"] + " 未能无冲突排布")
         else:
@@ -98,26 +130,38 @@ def place_dimensions(select, layout, plan):
     return items, derived
 
 
-def save_draft(select, meta, sections, stage, volume=None):
+def prepare_draft(select, meta, sections, volume=None, *, supplement=None, local=()):
     doc, scale = select.doc, meta["scale"]
     if sections and any(i["kind"] == "diameter" for i in select.items):
         raise ValueError("有断面时禁止在圆视图重复标直径。")
     limits = {k: v.bounds for k, v in select.views.items()}
+    evidence = [*sections, *local]
+    other = supplement.sections if supplement else []
+    visibility = simplify(select, [*evidence, *other], single=volume is not None or bool(evidence))
+    meta["hidden_lines"] = visibility
+    meta["thread_marks"] = thread_marks(select, select.threads)
     connect_centers(select)
     plan = {**symmetry_plan(select, volume), **aligned_plan(select)} if volume else {}
     layout = Layout(doc, scale, limits)
-    items, derived = place_dimensions(select, layout, plan)
+    items, derived = place_dimensions(select, layout, plan, supplement)
+    return layout, items, derived
+
+
+def save_draft(select, meta, evidence, stage, layout, items, derived):
+    doc, scale = select.doc, meta["scale"]
     doc.saveas(stage / "sheet.dxf")
     reopened = ezdxf.readfile(stage / "sheet.dxf")
     if reopened.units != 4 or reopened.audit().has_errors:
         raise ValueError("DXF 回读单位或图元异常。")
-    verify_hatches(reopened, sections, doc)
+    verify_hatches(reopened, evidence, doc)
+    verify_visibility(reopened, select.views, meta["hidden_lines"], evidence)
+    verify_threads(reopened, meta["thread_marks"])
     for item in items:
         verify(reopened, item)
         if item.get("rounding_tie"):
             select.gaps.append(f"{item['feature']} 原值处于两位小数舍入边界，复核显示值")
     verify_derived(reopened, items, derived)
-    Layout(reopened, scale, limits).check_saved(reopened, items)
+    Layout(reopened, scale, layout.limits).check_saved(reopened, items)
     meta["base_sha256"] = meta["sheet_sha256"]
     meta["sheet_sha256"] = digest(stage / "sheet.dxf")
     if meta["base_sha256"] != digest(stage / "base.dxf"):
@@ -133,59 +177,100 @@ def save_draft(select, meta, sections, stage, volume=None):
     return items, len(derived)
 
 
-def extra_sheet(select, stage, cuts, pending, faces, start):
+def extra_sheet(select, stage, folder, cuts, pending, faces, start):
     """One extra sheet for the remaining bores, independently scaled from the same projection."""
     parent = cuts[0].parent
     remaining = pending.copy()
-    with TemporaryDirectory(dir=stage) as tmp:
-        folder = Path(tmp)
-        meta = make_sheet(folder, read(stage / "geometry.json"), auto=True, cuts=cuts, source_dir=stage)
-        (folder / "sheet.dxf").rename(folder / "base.dxf")
-        doc = ezdxf.readfile(folder / "base.dxf")
-        view = View(doc, parent.geo, parent.name, meta)
-        extra = Selection(doc, {view.name: view}, {"dimensions": select.proposals})
-        for group in select.hole_groups:
-            for row, v, _, _ in group:
-                if v is parent:
-                    p = row["parameters"]
-                    hole_center(doc, view, view.point(p["location"]), p)
-        for cut in cuts:
-            cut.parent = view
-        sections = draw_sections(extra, cuts, remaining, faces, False, [], start)
-        items, _ = save_draft(extra, meta, sections, folder)
-        if not items or {i["view"] for i in items} != {"section_" + s["id"][0] for s in sections}:
-            return None
-        for path in folder.iterdir():
-            name = path.name.removeprefix("sheet") if path.name.startswith("sheet") else "_" + path.name
-            path.rename(stage / ("supplement" + name))
+    meta = make_sheet(folder, read(stage / "geometry.json"), auto=True, cuts=cuts, source_dir=stage)
+    (folder / "sheet.dxf").rename(folder / "base.dxf")
+    doc = ezdxf.readfile(folder / "base.dxf")
+    view = View(doc, parent.geo, parent.name, meta)
+    # Keep the witness lanes free on busy enlarged parent views.
+    if len(select.items) > 24:
+        view.mark_setback = [min(24, view.bounds[0] - 35), min(42, 235 - view.bounds[2])]
+    extra = Selection(doc, {view.name: view}, {"dimensions": select.proposals})
+    extra.threads = select.threads
+    for group in select.hole_groups:
+        for row, v, _, _ in group:
+            if v is parent:
+                p = row["parameters"]
+                hole_center(doc, view, view.point(p["location"]), p)
+    prepared = [replace(cut, parent=view) for cut in cuts]
+    sections = draw_sections(extra, prepared, remaining, faces, False, [], start, supplement=True)
+    layout, items, _ = prepare_draft(extra, meta, sections)
+    if len(sections) != len(cuts) or len(items) != len(extra.items):
+        return None
+    if not items and not any(s["bores"] for s in sections):
+        return None
     pending[:] = remaining
-    select.gaps.extend(extra.gaps)
     select.matched.update(extra.matched)
     heading = next(e for e in select.doc.modelspace().query("TEXT") if e.dxf.text == "机械零件三视图")
-    heading.dxf.text = "机械零件三视图    1 / 2    另见补充断面图"
+    title = "补充剖视图" if all(s["kind"] == "section_view" for s in sections) else "补充剖视与断面"
+    heading.dxf.text = "机械零件三视图    1 / 2    另见" + title
+    label = next(e for e in doc.modelspace().query("TEXT") if "与主图合用" in e.dxf.text)
+    label.dxf.text = label.dxf.text.replace("补充剖视图", title)
+    return Supplement(extra, meta, sections, layout, items)
+
+
+def save_extra(select, stage, folder, page):
+    meta, sections, items = page.meta, page.sections, page.items
+    save_draft(page.select, meta, sections, folder, page.layout, items, [])
+    for path in folder.iterdir():
+        name = path.name.removeprefix("sheet") if path.name.startswith("sheet") else "_" + path.name
+        path.rename(stage / ("supplement" + name))
+    select.gaps.extend(page.select.gaps)
     return {
         "print_scale": meta["scale"],
         "section_count": len(sections),
         "dimension_count": len(items),
         "sections": sections,
+        "hidden_lines": meta["hidden_lines"],
+        "thread_marks": meta["thread_marks"],
         "by_view": dict(Counter(i["view"] for i in items)),
         "verified_handles": [i["dimension_handle"] for i in items],
     }
 
 
-def annotate_sections(select, stage, shape, faces, axial, holes):
+def annotate_sections(select, stage, folder, shape, faces, axial, holes, path):
     pending = [r for r in select.items if r["kind"] == "diameter"]
-    main, more = plan_sections(select, shape, faces, axial, pending)
-    sections = draw_sections(select, main, pending, faces, axial, holes) if main else []
+    main, more = plan_sections(select, shape, faces, axial, pending, holes, path)
+    # Leave both sides of a stepped central bore clear. The repeated bolt
+    # diameter can use a different verified pair of walls on the second sheet.
+    deferred = []
+    if len(main) == 1 and len(main[0].proven) > 2 and more:
+        shared = main[0].proven.intersection(*(c.proven for c in more))
+        deferred = [d for i, d in enumerate(pending) if i in shared and d.get("count", 1) > 1]
+        pending = [d for d in pending if d not in deferred]
+    sections = draw_sections(select, main, pending, faces, axial, holes, path=path) if main else []
+    pending.extend(deferred)
+    if sections:
+        select.items[:] = [r for r in select.items if r["kind"] != "diameter"]
+    # A repeated isolated hole needs no second sheet if a clear local cut suffices.
+    local = None
+    if more and not pending and all(len(c.features) == 1 for c in more):
+        local = local_sections(select, shape, faces, sections)
+        shown = {b["hole"] for s in local for b in s["bores"]}
+        more = [c for c in more if c.features[0]["id"] not in shown]
+    extra = extra_sheet(select, stage, folder, more, pending, faces, len(sections)) if more else None
+    if local is None and not axial:
+        local = local_sections(select, shape, faces, sections + (extra.sections if extra else []))
+    if not more and not axial and not path:
+        shown = {b["hole"] for s in sections + local for b in s["bores"]}
+        missing = [h for h in holes if h["id"] not in shown]
+        cuts = additional_cuts(select, shape, faces, missing, pending)
+        if cuts:
+            extra = extra_sheet(select, stage, folder, cuts, pending, faces, len(sections))
+    if local and pending:
+        mark_local_bores(select, local, pending, holes)
     if not sections:
-        select.gaps.append("本次未取得可用的轴向断面，孔深和内部结构需补核")
-        return [], None
-    select.items[:] = [r for r in select.items if r["kind"] != "diameter"]
-    extra = extra_sheet(select, stage, more, pending, faces, len(sections)) if more else None
-    if not axial:
+        select.items[:] = [r for r in select.items if r["kind"] != "diameter" or r in pending]
+        if not extra and not local:
+            select.gaps.append("本次未取得可用的轴向断面，孔深和内部结构需补核")
+        return [], extra, local or []
+    if not axial and not path:
         for d in pending:
             select.gaps.append(d["feature"] + " 未在可用断面中核实，需补充轴向视图")
-    return sections, extra
+    return sections, extra, local or []
 
 
 def draft_state(items, gaps):
@@ -211,16 +296,20 @@ def auto_job(req, stage):
     features = tools.get("quiddity", {}).get("data", {})
     proposal = tools.get("draftwright", {}).get("data", {})
     rows = features.get("records", [])
-    records = [r for r in rows if r.get("evidence_status") == "verified"]
-    dirs, choice = choose_views(faces, records, req, path, shape)
-    project(source, stage, dirs, loaded=loaded)
+    records = list(measured_counterbores((r for r in rows if r.get("evidence_status") == "verified"), faces))
+    display, threads = drawing_shape(shape, faces, records, volumes[0]["volume_mm3"])
+    dirs, choice = choose_views(faces, records, req, path, display)
+    project(source, stage, dirs, loaded=(display, units, volumes))
     geo = read(stage / "geometry.json")
-    geo.update(path=path, choice=choice)
+    if any(not has_side_view(geo["views"], thread) for thread in threads):
+        display, threads = shape, []
+        project(source, stage, dirs, loaded=loaded)
+        geo = read(stage / "geometry.json")
+    geo.update(path=path, choice=choice, thread_conventions=threads)
     write(stage / "geometry.json", geo)
     holes = [r for r in records if r["family"] == "holes"]
     axial = choice["method"] == "coaxial"
-    section_needed = any(p["bottom"] != "through" or p.get("cbore") for p in (r["parameters"] for r in holes))
-    section_planned = not path and (section_needed or (req["mode"] == "professional" and bool(holes)))
+    section_planned = bool(holes) or sum(r["family"] == "slots" for r in records) > 1
     axes = [Vec3(h["parameters"]["axis"]) for h in holes] if section_planned else []
     perpendicular = any(abs(axes[0].dot(a)) < 1e-8 for a in axes[1:])
     meta = make_sheet(stage, geo, auto=True, section=section_planned, perpendicular_bores=perpendicular)
@@ -229,23 +318,45 @@ def auto_job(req, stage):
     scale = meta["scale"]
     views = {k: View(doc, v, k, meta) for k, v in geo["views"].items()}
     select = Selection(doc, views, proposal, axial_planes(views["front"], faces) if axial else ())
+    select.threads = threads
     gaps = select.gaps
     notices = [info["warning"] for info in tools.values() if "warning" in info]
     gaps.extend(notices)
     assembly = input_checks(features, volumes, shape, gaps)
     if single:
-        select.select(records, axial, path, section_planned)
-    sections, extra = [], None
-    if single and section_planned:
-        sections, extra = annotate_sections(select, stage, shape, faces, axial, holes)
-    items, derived_count = save_draft(select, meta, sections, stage, geo["net_volume_mm3"])
+        select.select([r for r in records if r["family"] != "modelled_threads"], axial, path, section_planned)
+        for row in records:
+            if row["family"] == "modelled_threads":
+                if any(t["id"] == row["id"] for t in threads):
+                    gaps.append(row["id"] + " 已按外螺纹简画，螺纹代号、有效长度及公差需按设计依据复核")
+                else:
+                    gaps.append(row["id"] + " 螺纹边界未核实，保留原始投影，需专项复核")
+    sections, page, local = [], None, []
+    with TemporaryDirectory(dir=stage) as tmp:
+        folder = Path(tmp)
+        if single and section_planned:
+            sections, page, local = annotate_sections(
+                select, stage, folder, display, faces, axial, holes, path
+            )
+            if not holes:
+                shown = {p["slot"] for s in sections for p in s["slots"]}
+                if any(r["id"] not in shown for r, v in select.slots):
+                    gaps.append("部分槽未取得通过中心的剖视，保留相应虚线，需补核")
+        prepared = prepare_draft(select, meta, sections, geo["net_volume_mm3"], supplement=page, local=local)
+        items, derived_count = save_draft(select, meta, sections + local, stage, *prepared)
+        extra = save_extra(select, stage, folder, page) if page else None
+    supplement = extra["sections"] if extra else []
+    covered = {b["hole"] for s in sections + supplement + local for b in s["bores"]}
+    missing = [h["id"] for h in holes if h["id"] not in covered]
+    if missing:
+        gaps.append("未通过过轴剖切与孔壁复核，需补剖视：" + "、".join(missing))
     if digest(source) != sha or geo["sha256"] != sha:
         raise ValueError("运行期间源文件发生变化，结果作废。")
     state, action = draft_state(items, gaps)
     summary = {
         "draft_state": state,
         "gap_count": len(gaps),
-        "next_action": action + (" 请与 supplement.pdf 补充断面图一并查看。" if extra else ""),
+        "next_action": action + (" 请与补页 supplement.pdf 一并查看。" if extra else ""),
         "source": source.name,
         "source_sha256": sha,
         "mode": req["mode"],
@@ -258,6 +369,12 @@ def auto_job(req, stage):
         "dimension_count": len(items),
         "by_view": dict(Counter(i["view"] for i in items)),
         "section_count": len(sections),
+        "local_section_count": len(local),
+        "thread_count": len(threads),
+        "hidden_line_count": meta["hidden_lines"]["kept"],
+        "omitted_hidden_line_count": len(meta["hidden_lines"]["omitted"]),
+        "sectioned_hole_count": len(covered),
+        "unsectioned_holes": missing,
         "supplement_dimension_count": extra["dimension_count"] if extra else 0,
         "supplement_section_count": extra["section_count"] if extra else 0,
         "requested_dimensions": len(select.items),
@@ -278,6 +395,10 @@ def auto_job(req, stage):
         },
         "section": sections[0] if sections else None,
         "sections": sections,
+        "local_sections": local,
+        "hidden_lines": meta["hidden_lines"],
+        "thread_conventions": threads,
+        "thread_marks": meta["thread_marks"],
         "supplement": extra,
         "view_choice": choice,
         "features": dict(Counter(r["family"] for r in records)),

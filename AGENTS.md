@@ -10,7 +10,7 @@
 
 已有 STEP/STP 时，优先运行 `.\三视图.ps1 ".\input\零件.stp"` 或调用 `cad_auto_three_view`，只需提供当前工作区内的源文件路径。明确用途可追加 `quote` 或 `professional`。不要凭图片估算尺寸或自行编造视向、切面和边句柄。
 
-先看 `draft_state`、`gap_count`、`next_action` 及本次返回的文件路径。`projection_only` 是未标注底图，`partial` 还有待核项，`ready_for_review` 仍需审图。若 `supplement_dimension_count` 大于零，主图与 `supplement.pdf`、`supplement.dxf`、`supplement.png` 同时核查，分别说明主图与补页的尺寸项数。命令失败时保留错误，禁止引用上一次生成的文件当作本次结果。
+先看 `draft_state`、`gap_count`、`next_action` 及本次返回的文件路径。`projection_only` 是未标注底图，`partial` 还有待核项，`ready_for_review` 仍需审图。逐孔检查 `unsectioned_holes` 和 `coverage_gaps`。若 `supplement_section_count` 大于零，即使补页没有新增尺寸，也要将主图与 `supplement.pdf`、`supplement.dxf`、`supplement.png` 同时核查，分别说明主图与补页的尺寸项数。命令失败时保留错误，禁止引用上一次生成的文件当作本次结果。
 
 ## 工作顺序
 

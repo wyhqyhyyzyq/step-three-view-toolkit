@@ -69,7 +69,7 @@ def draw_frame(doc, geometry, scale, auto, parent=None):
     model.add_lwpolyline([point(a,b),point(c,b),point(c,d),point(a,d)],close=True,dxfattribs={"layer":"FRAME"})
     line(a,267,c,267)
     line(a,43,c,43)
-    label("补充断面图    2 / 2    与主图合用" if parent else "机械零件三视图",33,277,5)
+    label("补充剖视图    2 / 2    与主图合用" if parent else "机械零件三视图",33,277,5)
     label("第一角投影",401,277,4,TextEntityAlignment.MIDDLE_RIGHT)
     if parent:
         label({"front":"主视图", "top":"俯视图", "left":"左视图"}[parent],123,257,4,TextEntityAlignment.MIDDLE_CENTER)
@@ -96,13 +96,18 @@ def draw_frame(doc, geometry, scale, auto, parent=None):
             label(f"L_c = {geometry['path']['length_mm']:.2f} mm",129,31,4,style="NUM")
 
 
+def detail_scale(width, height, cuts):
+    depth = max(c.height for c in cuts) / cuts[0].parent.scale
+    width = max(width, *(c.bounds().size.x for c in cuts))
+    room = {1: 135, 2: 55, 3: 36}[len(cuts)]
+    return drawing_scale(min(143 / width, 164 / height, room / depth))
+
+
 def sheet_layout(bounds, auto, section, perpendicular_bores, cuts):
     if cuts:
         name = cuts[0].parent.name
         xmin, ymin, xmax, ymax = bounds[name]
-        height = max(c.height for c in cuts) / cuts[0].parent.scale
-        room = 135 if len(cuts) == 1 else 55
-        scale = drawing_scale(min(143 / (xmax-xmin), 164 / (ymax-ymin), room / height))
+        scale = detail_scale(xmax - xmin, ymax - ymin, cuts)
         return scale, {name: (123 - scale * (xmin+xmax)/2, 151 - scale * (ymin+ymax)/2)}
 
     f, t, left_bounds = (bounds[k] for k in ("front", "top", "left"))

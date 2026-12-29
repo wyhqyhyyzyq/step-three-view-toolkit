@@ -1,10 +1,16 @@
 # 报价三视图
 
+### v2.1.1 → v2.1.1-功能修改2（本地预览，未发布）
+
+原报价版用一条孔径引线表达四个通孔，主图有 65 条隐藏线。现在 A—A、B—B 分别通过两排孔，保留 8 项尺寸和长槽所需的 4 条虚线。[原图](../docs/section-preview/plate-quote-before.png) · [新图](../docs/section-preview/plate-quote.png) · [核查记录](../docs/section-preview/README.md)
+
+仍需复核未剖孔、孔槽连通和螺纹规格。请按 `supplement_section_count` 检查补页，即使该页没有新增尺寸。下方下载链接仍为 v2.1.1。
+
 用于询价、核料和加工难度判断。将影响材料用量、装夹或工序的几何信息放在一张主图上。交付内容包括三视图和测量记录，价格、费率和采购余量由报价人员另行确认。
 
 [下载报价版 ZIP](https://github.com/wyhqyhyyzyq/step-three-view-toolkit/raw/refs/heads/main/downloads/v2.1.1/step-three-view-quote.zip) · [更新记录](../docs/更新记录.md) · [安装和自测](../docs/使用指南.md) · [报价技能](../.agents/skills/mechanical-quote-essentials/SKILL.md)
 
-### v2.1.0 → v2.1.1
+### 历史记录 · v2.1.0 → v2.1.1
 
 - **孔槽板从 12 项减到 8 项。** 主视图 5 → 3，俯视图 4 → 3，左视图 3 → 2。外形、孔槽规格、孔距和净体积保留，省去 4 个可由对称关系复算的定位尺寸。
 - **新增复算明细。** 以往直接标出四项定位，现在可在 `dimensions.json` 查看算式与基准。程序把可复算的尺寸和排版没放下的尺寸分开报告。
@@ -13,13 +19,13 @@
 
 ### 运行方式
 
-在工具包根目录用 PowerShell 7 运行 `.\三视图.ps1 ".\input\part.stp" quote`。首次自动安装本地依赖，运行环境见[使用指南](../docs/使用指南.md)。外形和孔距按投影关系分配到三幅视图。普通通孔可在显圆的视图标一次孔径，识别到盲孔、柱形沉孔时尝试补轴向断面。有断面时，孔径移到经核实的轴向轮廓。
+在工具包根目录用 PowerShell 7 运行 `.\三视图.ps1 ".\input\part.stp" quote`。首次自动安装本地依赖，运行环境见[使用指南](../docs/使用指南.md)。通孔、盲孔和柱形沉孔都优先尝试过轴剖切。孔径标在核实过的两侧孔壁之间，定位尺寸按投影关系分配。
 
 输入模型路径即可自动生成审图稿。见[回测与代码审查](../docs/回测与代码审查.md)了解已验证范围和待核项目。
 
-![无断面的四孔长圆槽板](../docs/v2.1.1/plate-quote.png)
+![两排孔分别剖开，长槽的必要虚线保留](../docs/section-preview/plate-quote.png)
 
-本件 8 项尺寸按主视、俯视、左视分布。四孔共用 4×Ø7.00，槽长和孔距即便同为 28.00 仍分别标明。可复算的定位保存在 `dimensions.json`。另见[相同双槽](../docs/v2.1.1/twin-slots.png)和[四角尺寸不同](../docs/v2.1.1/mixed-corners.png)。
+本件 8 项尺寸分布在主视图、俯视图、左视图及 A—A。四孔共用 4×Ø7.00，槽长和孔距即便同为 28.00 仍分别标明。可复算的定位保存在 `dimensions.json`。
 
 ## 可以直接发给助手
 
