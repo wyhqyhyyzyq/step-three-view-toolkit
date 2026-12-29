@@ -633,12 +633,13 @@ def build_draft(req, stage, sha, loaded, faces, gear, gear_issue):
             # Workers reopen the raw STEP. Keep all simplified thread views on the same solid.
             for direction in dirs.values():
                 curves_for(*direction)
-        project(source, stage, dirs, loaded=(display, units, volumes), probed=probed)
+        raw_threads = display is shape and any(r["family"] == "modelled_threads" for r in records)
+        project(source, stage, dirs, loaded=(display, units, volumes), probed=probed, raw_threads=raw_threads)
         probed.clear()
     geo = read(stage / "geometry.json")
     if any(not has_side_view(geo["views"], thread) for thread in threads):
         display, threads = shape, []
-        project(source, stage, dirs, loaded=loaded)
+        project(source, stage, dirs, loaded=loaded, raw_threads=True)
         geo = read(stage / "geometry.json")
     geo.update(path=path, choice=choice, thread_conventions=threads)
     if gear:

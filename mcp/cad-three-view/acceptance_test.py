@@ -143,6 +143,16 @@ class FileChecks(unittest.TestCase):
         for a, b in pts:
             self.assertAlmostEqual(((a*x + b*y)/80)**2 + ((b*x - a*y)/14)**2, 1, places=9)
 
+    def test_windows_keeps_parallel_hlr_for_unsimplified_threads(self):
+        with patch.object(project_step.os, "name", "nt"), patch.object(project_step.os, "cpu_count", return_value=8):
+            for faces, ordinary, threaded in ((79, 0, 0), (80, 0, 2), (99, 0, 2), (664, 0, 2), (665, 2, 2)):
+                self.assertEqual(project_step.projection_workers(faces, False), ordinary)
+                self.assertEqual(project_step.projection_workers(faces, True), threaded)
+        with patch.object(project_step.os, "name", "posix"), patch.object(project_step.os, "cpu_count", return_value=2):
+            self.assertEqual(project_step.projection_workers(80, False), 1)
+        with patch.object(project_step.os, "cpu_count", return_value=1):
+            self.assertEqual(project_step.projection_workers(99, True), 0)
+
     def test_parallel_projection_matches_serial_and_reuses_probe(self):
         with TemporaryDirectory() as temp:
             path = Path(temp) / "body.step"

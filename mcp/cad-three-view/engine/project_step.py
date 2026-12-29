@@ -144,7 +144,14 @@ def digest(source):
         return hashlib.file_digest(stream, "sha256").hexdigest()
 
 
-def project(source, destination, directions, *, loaded=None, probed=None):
+def projection_workers(faces, raw_threads):
+    # A few unsimplified helical faces can dominate exact HLR even on small parts.
+    # Otherwise, reuse the loaded shape on Windows up to the largest measured fixture.
+    parallel = faces >= 80 and (os.name != "nt" or faces > 664 or raw_threads)
+    return min(2, (os.cpu_count() or 1) - 1) if parallel else 0
+
+
+def project(source, destination, directions, *, loaded=None, probed=None, raw_threads=False):
     source_sha = digest(source)
     shape, source_units, volumes = loaded if loaded is not None else read_step(source)
     doc = ezdxf.new("R2018")
@@ -154,11 +161,7 @@ def project(source, destination, directions, *, loaded=None, probed=None):
     doc.layers.new("HIDDEN", dxfattribs={"linetype": "GBT_HIDDEN", "lineweight": 25})
     doc.layers.new("OUTLINE", dxfattribs={"lineweight": 50})
     views, groups, bounds = {}, {}, {}
-    # On Windows, spawning and rereading STEP was slower through the largest
-    # measured public fixture (CTC02, 664 faces). Keep v3 scheduling above it.
-    faces = len(shapes(shape, TopAbs_FACE))
-    parallel = faces >= 80 and (os.name != "nt" or faces > 664)
-    workers = min(2, (os.cpu_count() or 1) - 1) if parallel else 0
+    workers = projection_workers(len(shapes(shape, TopAbs_FACE)), raw_threads)
     projections = project_views(source, source_sha, shape, directions, probed or {}, workers)
     for name, (normal, right) in directions.items():
         curves = projections[normal, right]
