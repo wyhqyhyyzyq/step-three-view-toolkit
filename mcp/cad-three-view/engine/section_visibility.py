@@ -21,45 +21,51 @@ def bore_proofs(cut, edges, faces, axial=False):
         edges = [(h, Vec2(a.y, a.x), Vec2(b.y, b.x)) for h, a, b in edges]
     proofs = []
     for row in cut.features:
-        p = row["parameters"]
-        pos = Vec3(p["location"]) - o
-        delta = abs(pos.dot(x.cross(y)))
-        if delta > TOL or Vec3(p["axis"]).cross(y).magnitude > TOL:
-            continue
-        parts = []
-        simple = p["bottom"] in ("flat", "through") and not any(
-            p.get(k) for k in ("csink", "spotface", "far_steps")
-        )
-        for part in filter(None, (p.get("cbore"), p)):
-            result = match(edges, faces, row, o, x, y, part["diameter"])
-            if not result and part is p and parts:
-                # A conical transition can separate two coaxial straight portions.
-                # Certify the second wall only on its own named faces. Do not
-                # infer the shoulder depth or suppress the intervening lines.
-                pair = pair_in_section(edges, 0, pos.dot(x), part["diameter"])
-                walls = pair and source_walls(faces, pair, o, x, y, pos.dot(x), part["diameter"])
-                if walls and set(walls).issubset(p.get("bore_faces", [])):
-                    result = pair, walls[0], None
-                    simple = False
-            if not result:
-                break
-            pair, cylinder, hint = result
-            center = o + x * pos.dot(x)
-            if hint and not hint["dimensioned_depth"]:
-                simple = False  # Intersections may interrupt a wall in another projection.
-            parts.append(
-                {
-                    "cylinder_face": cylinder,
-                    "walls": [wall[0] for wall in pair],
-                    "diameter_mm": abs(pair[1][1].x - pair[0][1].x),
-                    "ends_3d": [list(center + y * pt.y) for pt in pair[0][1:]],
-                }
-            )
-            if "diameter_hint_mm" in part:
-                parts[-1]["diameter_hint_mm"] = part["diameter_hint_mm"]
-        else:
-            proofs.append({"hole": row["id"], "axis_offset_mm": delta, "parts": parts, "simple": simple})
+        proof = prove_bore(edges, faces, row, o, x, y)
+        if proof:
+            proofs.append(proof[0])
     return proofs
+
+
+def prove_bore(edges, faces, row, o, x, y):
+    """Return the full section record and its matched main walls in the bore frame."""
+    p = row["parameters"]
+    pos = Vec3(p["location"]) - o
+    delta = abs(pos.dot(x.cross(y)))
+    if delta > TOL or Vec3(p["axis"]).cross(y).magnitude > TOL:
+        return None
+    parts = []
+    simple = p["bottom"] in ("flat", "through") and not any(
+        p.get(k) for k in ("csink", "spotface", "far_steps")
+    )
+    for part in filter(None, (p.get("cbore"), p)):
+        result = match(edges, faces, row, o, x, y, part["diameter"])
+        if not result and part is p and parts:
+            # A conical transition can separate two coaxial straight portions.
+            # Certify the second wall only on its own named faces. Do not
+            # infer the shoulder depth or suppress the intervening lines.
+            pair = pair_in_section(edges, 0, pos.dot(x), part["diameter"])
+            walls = pair and source_walls(faces, pair, o, x, y, pos.dot(x), part["diameter"])
+            if walls and set(walls).issubset(p.get("bore_faces", [])):
+                result = pair, walls[0], None
+                simple = False
+        if not result:
+            return None
+        pair, cylinder, hint = result
+        center = o + x * pos.dot(x)
+        if hint and not hint["dimensioned_depth"]:
+            simple = False  # Intersections may interrupt a wall in another projection.
+        parts.append(
+            {
+                "cylinder_face": cylinder,
+                "walls": [wall[0] for wall in pair],
+                "diameter_mm": abs(pair[1][1].x - pair[0][1].x),
+                "ends_3d": [list(center + y * pt.y) for pt in pair[0][1:]],
+            }
+        )
+        if "diameter_hint_mm" in part:
+            parts[-1]["diameter_hint_mm"] = part["diameter_hint_mm"]
+    return {"hole": row["id"], "axis_offset_mm": delta, "parts": parts, "simple": simple}, result
 
 
 def uncovered(a, b, spans):

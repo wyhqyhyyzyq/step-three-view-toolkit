@@ -13,6 +13,7 @@ sys.path.insert(0, str(Path(__file__).resolve().parent / "engine"))
 from annotation import create, verify, witness
 from automatic import auto_job
 from job import draw_frame, read
+from section_visibility import verify_walls
 
 
 class DrawingWitnesses(unittest.TestCase):
@@ -137,6 +138,35 @@ class MachinedFeatures(unittest.TestCase):
         self.assertCountEqual(pocket, [("腔长", "36.00"), ("腔宽", "24.00"), ("腔深", "6.00")])
         self.assertEqual(self.review["unplaced_count"], 0)
         self.assertEqual(self.review["supplement_section_count"], 1)
+
+    def test_pocket_cuts_prove_blind_and_intersecting_side_bores(self):
+        body = cut(box(120, 80, 40), cylinder(42, 40, -1, 8, 55))
+        for x in (14, 72):
+            for y in (14, 66):
+                body = cut(body, cylinder(x, y, -1, 3.3, 45))
+                body = cut(body, cylinder(x, y, 34, 5.5, 8))
+        body = cut(body, cylinder(42, -1, 18, 5, 43, (0, 1, 0)))
+        body = cut(body, cylinder(-1, 40, 18, 6, 26, (1, 0, 0)))
+        self.draw(cut(body, box(40, 32, 9, (22, 24, -1))), "professional")
+        self.assertFalse(self.review["unsectioned_holes"])
+        self.assertEqual(self.review["sectioned_hole_count"], 7)
+        self.assertFalse(any("需补剖视" in g for g in self.review["coverage_gaps"]))
+        reasons = set(self.report["hidden_lines"]["omitted"].values())
+        for label, simple in (("Ø12.00 ↧ 25.00", True), ("Ø10.00", False)):
+            dim = next(d for d in self.extra if d["displayed"] == [label])
+            sec = next(s for s in self.report["supplement"]["sections"] if s["id"][0] == dim["view"][-1])
+            bore, = [b for b in sec["bores"] if b["hole"] == dim["sources"][0]]
+            self.assertEqual(bore["simple"], simple)
+            self.assertEqual(sec["id"] + "/" + bore["hole"] in reasons, simple)
+            part, = bore["parts"]
+            self.assertEqual(dim["cylinder_face"], part["cylinder_face"])
+            verify_walls(self.supplement, sec)
+            edge = self.supplement.entitydb[part["walls"][0]]
+            original = edge.dxf.end
+            edge.dxf.end = original + (0.1, 0, 0)
+            with self.assertRaisesRegex(ValueError, "断面两侧孔壁或孔深"):
+                verify_walls(self.supplement, sec)
+            edge.dxf.end = original
 
     def test_fractional_bore_and_oblique_chamfer(self):
         plate = chamfered_plate(80, 60, 12, 4, 4, 7 / 4)

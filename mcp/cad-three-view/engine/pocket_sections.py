@@ -4,7 +4,8 @@ from annotation import TOL
 from cut_regions import plane_regions
 from ezdxf.math import Vec2, Vec3
 from machining import diameter
-from section_choice import Cut, match, pair_in_section
+from section_choice import Cut, pair_in_section
+from section_visibility import prove_bore
 from sections import centerline, depth_label
 
 AXES = (Vec3(1, 0, 0), Vec3(0, 1, 0), Vec3(0, 0, 1))
@@ -207,10 +208,10 @@ def mark_cross_bores(select, sec, o, x, y, faces, pending, missing):
             continue
         j = int(abs(x.dot(p["axis"])) > 1 - 1e-9)
         edges = [(h, Vec2(a.y, a.x), Vec2(b.y, b.x)) for h, a, b in sec.edges] if j else sec.edges
-        proof = match(edges, faces, row, o, y if j else x, x if j else y, p["diameter"])
+        proof = prove_bore(edges, faces, row, o, y if j else x, x if j else y)
         if not proof:
             continue
-        pair, face, wall = proof
+        evidence, (pair, face, wall) = proof
         if j:
             pair = [(h, Vec2(a.y, a.x), Vec2(b.y, b.x)) for h, a, b in pair]
         side = -1 if (x if j else y).dot(p["axis"]) > 0 else 1
@@ -219,6 +220,8 @@ def mark_cross_bores(select, sec, o, x, y, faces, pending, missing):
         )
         if not result:
             continue
+        if not any(b["hole"] == name for b in sec.evidence["bores"]):
+            sec.evidence["bores"].append(evidence)
         mid = (Vec3(p["location"]) - o).dot(y if j else x)
         a, b = (Vec2(pt.x, mid) if j else Vec2(mid, pt.y) for pt in pair[0][1:])
         delta = (b - a).normalize(2 / sec.scale)
@@ -230,7 +233,7 @@ def mark_cross_bores(select, sec, o, x, y, faces, pending, missing):
         ):
             h = pair[0][0]
             select.linear(
-                sec, name + " 孔深", 1 - j, (h, "start"), (h, "end"), -1, expected=p["depth"], sources=[name]
+                sec, name + " 孔深", 1 - j, (h, "start"), (h, "end"), -1, expected=a.distance(b), sources=[name]
             )
         if wall:
             result["bore_wall_check"] = wall
