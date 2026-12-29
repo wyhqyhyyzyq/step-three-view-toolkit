@@ -15,10 +15,13 @@ from OCP.collections import IndexedMap_TopoDS_Shape_TopTools_ShapeMapHasher as S
 from OCP.GeomAbs import GeomAbs_BSplineCurve, GeomAbs_Circle, GeomAbs_Cylinder
 from OCP.gp import gp_Ax2, gp_Dir, gp_Pnt
 from OCP.GProp import GProp_GProps
-from OCP.TopAbs import TopAbs_EDGE, TopAbs_SHELL
+from OCP.TopAbs import TopAbs_EDGE, TopAbs_FORWARD, TopAbs_SHELL
 from OCP.TopoDS import TopoDS
 from project_step import shapes
 from section_visibility import uncovered
+
+# Sampling uncertainty of the thread recognizer and its helical curves only.
+SAMPLE_MM = 0.0015
 
 
 def winding(curve, origin, axis, radius, lead):
@@ -33,13 +36,13 @@ def winding(curve, origin, axis, radius, lead):
         p = Vec3(curve.Value(lo + (hi - lo) * i / n).Coord()) - origin
         z = p.dot(axis)
         radial = p - axis * z
-        if abs(radial.magnitude - radius) > 0.0015:
+        if abs(radial.magnitude - radius) > SAMPLE_MM:
             return 0
         if prev is None:
             start = z
         else:
             angle += atan2(axis.dot(prev.cross(radial)), prev.dot(radial))
-            if abs(z - start - lead * angle / tau) > 0.0015:
+            if abs(z - start - lead * angle / tau) > SAMPLE_MM:
                 return 0
         prev = radial
     if abs(angle) > 1e-5:
@@ -47,16 +50,41 @@ def winding(curve, origin, axis, radius, lead):
     return None
 
 
+def crest_radius(row, faces, origin, axis):
+    """Use a sampled radius only to identify one coaxial set of external cylinders."""
+    p = row["parameters"]
+    indices = p.get("crest_faces")
+    if not indices or not set(indices).issubset(row["faces"]):
+        return None
+    radii = []
+    for i in indices:
+        if not 0 <= i < len(faces):
+            return None
+        _, face, surface, _ = faces[i]
+        if surface.GetType() != GeomAbs_Cylinder or face.Orientation() != TopAbs_FORWARD:
+            return None
+        cylinder = surface.Cylinder()
+        if (
+            (Vec3(cylinder.Location().Coord()) - origin).cross(axis).magnitude > TOL
+            or axis.cross(cylinder.Axis().Direction().Coord()).magnitude > TOL
+            or not abs(cylinder.Radius() - p["major_diameter"] / 2) <= SAMPLE_MM
+        ):
+            return None
+        radii.append(cylinder.Radius())
+    return radii[0] if max(radii) - min(radii) <= TOL else None
+
+
 def envelope(row, faces):
     """Replace just the tooth faces between two complete, coaxial crest rings."""
     p = row["parameters"]
     axis = Vec3(p["axis"]["direction"]).normalize()
     origin = Vec3(p["axis"]["point"])
-    crest, root = p["major_diameter"] / 2, p["minor_diameter"] / 2
+    crest, root = crest_radius(row, faces, origin, axis), p["minor_diameter"] / 2
     lead = p["pitch"] * p["starts"] * (-1 if p["hand"] == "left" else 1)
     if (
         p["side"] != "external"
         or p["hand"] not in ("left", "right")
+        or crest is None
         or not 0 < root < crest
         or not p["end"] > p["start"]
         or abs(lead) <= TOL
@@ -65,11 +93,7 @@ def envelope(row, faces):
     keys = ShapeMap()
     counts = Counter()
     for i in row["faces"]:
-        _, face, surface, _ = faces[i]
-        if i in p["crest_faces"] and (
-            surface.GetType() != GeomAbs_Cylinder or abs(surface.Cylinder().Radius() - crest) > TOL
-        ):
-            return None
+        _, face, _, _ = faces[i]
         counts.update(keys.Add(e) for e in shapes(face, TopAbs_EDGE))
     rings = {}
     turns = [0.0, 0.0]
@@ -100,7 +124,7 @@ def envelope(row, faces):
     lo, hi = sorted(rings)
     if lo > p["start"] + TOL or hi < p["end"] - TOL:
         return None
-    if max(abs(min(limits) - p["start"]), abs(max(limits) - p["end"])) > 0.0015:
+    if max(abs(min(limits) - p["start"]), abs(max(limits) - p["end"])) > SAMPLE_MM:
         return None
     base = origin + axis * lo
     side = BRepPrimAPI_MakeCylinder(gp_Ax2(gp_Pnt(*base), gp_Dir(*axis)), crest, hi - lo).Face()
@@ -109,6 +133,8 @@ def envelope(row, faces):
         "source_faces": row["faces"],
         "side": p["side"],
         "crest_radius_mm": crest,
+        "crest_radius_hint_mm": p["major_diameter"] / 2,
+        "crest_faces": p["crest_faces"],
         "root_radius_mm": root,
         "pitch_mm": p["pitch"],
         "hand": p["hand"],

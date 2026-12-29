@@ -117,7 +117,10 @@ def check_thread(root):
     row = next(r for r in rows if r["family"] == "modelled_threads")
     faces = list(face_info(source))
     assert not has_side_view({"front": read(path / "geometry.json")["views"]["front"]}, thread)
-    for key, value in (("pitch", 1.3), ("hand", "left"), ("minor_diameter", 42.6), ("start", 22)):
+    for key, value in (
+        ("pitch", 1.3), ("hand", "left"), ("minor_diameter", 42.6), ("start", 22),
+        ("major_diameter", 44.004), ("crest_faces", []), ("crest_faces", row["parameters"]["root_faces"]),
+    ):
         wrong = {**row, "parameters": {**row["parameters"], key: value}}
         display, threads = drawing_shape(source, faces, [wrong], volumes[0]["volume_mm3"])
         assert not threads and display is source

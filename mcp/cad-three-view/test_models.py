@@ -47,10 +47,10 @@ def fuse(a, b):
     return BRepAlgoAPI_Fuse(a, b).Shape()
 
 
-def flange(thread, bolts=0):
+def flange(thread, bolts=0, crest=22):
     """A real helical groove and a control with six ordinary annular grooves."""
     part = fuse(cylinder(0, 0, 0, 30, 6), cylinder(0, 0, 6, 23, 15))
-    part = fuse(part, cylinder(0, 0, 21, 22, 13))
+    part = fuse(part, cylinder(0, 0, 21, crest, 13))
     part = cut(cut(part, cylinder(0, 0, -1, 8, 36)), cylinder(0, 0, 30, 11, 5))
     if bolts:
         for i in range(bolts):
@@ -62,15 +62,15 @@ def flange(thread, bolts=0):
                 part = cut(part, cylinder(x, y, -1, 2, 8))
     if not thread:
         for z in range(22, 33, 2):
-            part = cut(part, cut(cylinder(0, 0, z, 24, 1), cylinder(0, 0, z - 1, 21.2, 3)))
+            part = cut(part, cut(cylinder(0, 0, z, crest + 2, 1), cylinder(0, 0, z - 1, crest - 0.8, 3)))
         return part
-    surface = Geom_CylindricalSurface(gp_Ax3(gp_Pnt(), gp_Dir(0, 0, 1)), 22)
+    surface = Geom_CylindricalSurface(gp_Ax3(gp_Pnt(), gp_Dir(0, 0, 1)), crest)
     path = Geom2d_Line(gp_Pnt2d(0, 22), gp_Dir2d(math.tau, 1.5))
     edge = BRepBuilderAPI_MakeEdge(path, surface, 0, 7 * math.hypot(math.tau, 1.5)).Edge()
     BRepLib.BuildCurves3d_s(edge, 1e-7)
     poly = BRepBuilderAPI_MakePolygon()
-    for r, dz in ((21.2, -0.09), (21.2, 0.09), (22.2, 0.66735), (22.2, -0.66735)):
-        poly.Add(gp_Pnt(r, 0, 22 + dz))
+    for dr, dz in ((-0.8, -0.09), (-0.8, 0.09), (0.2, 0.66735), (0.2, -0.66735)):
+        poly.Add(gp_Pnt(crest + dr, 0, 22 + dz))
     poly.Close()
     sweep = BRepOffsetAPI_MakePipeShell(BRepBuilderAPI_MakeWire(edge).Wire())
     sweep.SetMode(True)

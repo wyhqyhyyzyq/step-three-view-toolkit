@@ -10,6 +10,7 @@ from unittest.mock import patch
 
 import ezdxf
 from test_models import box, chamfered_plate, cut, cylinder, four_rows, fuse, rotate, save
+from test_models import flange as threaded_flange
 
 sys.path.insert(0, str(Path(__file__).resolve().parent / "engine"))
 from annotation import create, verify, witness
@@ -17,6 +18,7 @@ from automatic import auto_job
 from job import detail_scale, draw_frame, read
 from recognition import advise
 from section_visibility import verify_walls
+from thread_views import verify_threads
 
 
 class DrawingWitnesses(unittest.TestCase):
@@ -327,6 +329,28 @@ class MachinedFeatures(unittest.TestCase):
         seats = [i for i in self.items if i["feature"].endswith("沉孔直径")]
         self.assertEqual(len({i["view"] for i in seats}), 2)
         self.assertTrue(all(i.get("count", 1) == 1 and i["measured_mm"] == 12 for i in seats))
+
+    def test_fractional_thread_uses_the_analytic_crest(self):
+        crest = 25.4 * 5 / 6
+        shape = threaded_flange(True, crest=crest)
+
+        hint = crest - 0.000015
+
+        def sampled(*args):
+            tools = advise(*args)
+            row, = [r for r in tools["quiddity"]["data"]["records"] if r["family"] == "modelled_threads"]
+            row["parameters"]["major_diameter"] = 2 * hint
+            return tools
+
+        with patch("automatic.advise", side_effect=sampled):
+            self.draw(shape, "professional", front=None)
+        thread, = self.report["thread_conventions"]
+        self.assertAlmostEqual(thread["crest_radius_mm"], crest)
+        self.assertAlmostEqual(thread["crest_radius_hint_mm"], hint)
+        self.assertTrue(self.report["thread_marks"])
+        verify_threads(self.file, self.report["thread_marks"])
+        self.assertAlmostEqual(self.report["section"]["material_area_mm2"],
+                               60 * 6 + 46 * 15 + 2 * crest * 13 - 16 * 30 - 22 * 4)
 
     def test_shorter_rulers_stay_inside_the_overall_height(self):
         self.draw(four_rows(), "professional")
