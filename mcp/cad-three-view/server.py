@@ -5,10 +5,10 @@ import argparse
 import json
 import logging
 import os
-from pathlib import Path
 import subprocess
 import sys
 import tempfile
+from pathlib import Path
 from typing import Annotated, Literal
 from uuid import uuid4
 
@@ -17,7 +17,8 @@ from mcp.types import ToolAnnotations
 from pydantic import BaseModel, ConfigDict, Field
 
 server = FastMCP("cad-three-view", instructions=(
-    "先用 cad_project_step 生成第一角三视底图，用 cad_projection_edges 读取可见边句柄。"
+    "用 cad_auto_three_view 自动选择视向和尺寸、排版并回读。查看覆盖缺口和人工复核项。"
+    "手动流程先用 cad_project_step 生成第一角三视底图，用 cad_projection_edges 读取可见边句柄。"
     "需要标注时按实际设计选择几何引用，用 cad_dimension_projection 生成新的图纸。"
     "cad_render_sheet 可单独渲染已排版的毫米 DXF。输入、输出均在当前工程目录内。"))
 READ = ToolAnnotations(readOnlyHint=True, destructiveHint=False, idempotentHint=True, openWorldHint=False)
@@ -35,7 +36,7 @@ class Dimension(BaseModel):
     """Use a visible DXF handle from the chosen view and a label position in A3 paper mm."""
     model_config = ConfigDict(extra="forbid", allow_inf_nan=False)
     view: View
-    kind: Literal["horizontal", "vertical", "diameter"]
+    kind: Literal["horizontal", "vertical", "diameter", "radius", "angular"]
     edge_a: str
     point_a: PointKind | None = None
     edge_b: str | None = None
@@ -83,7 +84,7 @@ def run_job(operation: str, request: dict) -> dict:
             proc = subprocess.run(
                 [sys.executable, "-B", str(ENGINE / "job.py"), operation, str(stage)],
                 cwd=WORKSPACE, input=json.dumps(request, ensure_ascii=False), capture_output=True,
-                text=True, encoding="utf-8", errors="replace", env=env, timeout=600,
+                text=True, encoding="utf-8", errors="replace", env=env, timeout=600, check=False,
                 creationflags=getattr(subprocess, "CREATE_NO_WINDOW", 0),
             )
         except subprocess.TimeoutExpired as exc:
@@ -98,6 +99,25 @@ def run_job(operation: str, request: dict) -> dict:
         (stage / "result.json").write_text(json.dumps(info, ensure_ascii=False, indent=2), encoding="utf-8")
         stage.rename(target)
     return info
+
+
+def default_mode() -> str:
+    skills = ENGINE.parents[2] / ".agents" / "skills"
+    return "professional" if ((skills / "gbt-precision-drawing").is_dir() and
+                              not (skills / "mechanical-quote-essentials").is_dir()) else "quote"
+
+
+@server.tool(annotations=WRITE)
+def cad_auto_three_view(source: str, mode: Literal["quote", "professional"] | None = None,
+                        front: Vector | None = None, right: Vector | None = None) -> dict:
+    """从 STEP/STP 生成带尺寸的 A3 第一角审图稿。自动选视向，或同时给 front/right。核查 review.json 的缺项；不推断公差。"""
+    path = source_file(source, {".step", ".stp"})
+    if (front is None) != (right is None):
+        raise ValueError("固定视向时请同时给出 front 和 right。")
+    mode = mode or default_mode()
+    if mode not in ("quote", "professional"):
+        raise ValueError("请选择 quote 或 professional。")
+    return run_job("auto", {"source": str(path), "mode": mode, "front": front, "right": right})
 
 
 @server.tool(annotations=WRITE)

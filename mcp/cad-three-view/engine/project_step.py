@@ -8,19 +8,18 @@ from pathlib import Path
 
 import ezdxf
 from ezdxf import bbox
+from hlr_curves import collect, shapes
 from OCP.BRep import BRep_Tool
 from OCP.BRepCheck import BRepCheck_Analyzer
 from OCP.BRepGProp import BRepGProp
+from OCP.collections import Sequence_TCollection_AsciiString
+from OCP.gp import gp_Ax2, gp_Dir, gp_Pnt
 from OCP.GProp import GProp_GProps
 from OCP.HLRAlgo import HLRAlgo_Projector
 from OCP.HLRBRep import HLRBRep_Algo, HLRBRep_HLRToShape
 from OCP.IFSelect import IFSelect_RetDone
 from OCP.STEPControl import STEPControl_Reader
 from OCP.TopAbs import TopAbs_SHELL, TopAbs_SOLID
-from OCP.collections import Sequence_TCollection_AsciiString
-from OCP.gp import gp_Ax2, gp_Dir, gp_Pnt
-
-from hlr_curves import collect, shapes
 
 
 def unit(vector):
@@ -104,9 +103,9 @@ def draw_curve(layout, curve, layer):
     raise ValueError(f"未知曲线类型 {kind}")
 
 
-def project(source, destination, directions):
+def project(source, destination, directions, *, loaded=None):
     digest = hashlib.sha256(source.read_bytes()).hexdigest()
-    shape, source_units, volumes = read_step(source)
+    shape, source_units, volumes = loaded if loaded is not None else read_step(source)
     doc = ezdxf.new("R2018")
     doc.units = 4
     doc.header["$MEASUREMENT"] = 1
@@ -151,7 +150,7 @@ def project(source, destination, directions):
     doc.saveas(dxf_path)
     reopened = ezdxf.readfile(dxf_path)
     expected = {e.dxf.handle for items in groups.values() for e in items}
-    if reopened.units != 4 or set(e.dxf.handle for e in reopened.modelspace()) != expected:
+    if reopened.units != 4 or {e.dxf.handle for e in reopened.modelspace()} != expected:
         raise ValueError("DXF 回读单位或投影实体记录与写入结果不一致。")
     (destination / "geometry.json").write_text(
         json.dumps(evidence, ensure_ascii=False, indent=2), encoding="utf-8"

@@ -2,7 +2,9 @@
 
 用于工程审图、技术沟通和加工前的图样核对。先核实模型、版本和设计依据，再用三视图、必要的剖视与详图交代结构。专业版同时检查尺寸来源、关联状态和打印后的可读性。
 
-[下载专业版 ZIP](https://github.com/wyhqyhyyzyq/step-three-view-toolkit/releases/latest/download/step-three-view-professional.zip) · [安装和自测](../docs/使用指南.md) · [专业制图技能](../.agents/skills/gbt-precision-drawing/SKILL.md)
+[下载专业版 ZIP](https://github.com/wyhqyhyyzyq/step-three-view-toolkit/raw/refs/heads/main/downloads/v2.0.0/step-three-view-professional.zip) · [更新记录](../docs/更新记录.md) · [安装和自测](../docs/使用指南.md) · [专业制图技能](../.agents/skills/gbt-precision-drawing/SKILL.md)
+
+解压安装后运行 `& $py .\mcp\cad-three-view\project.py .\input\part.step --auto professional`。对可识别的通孔也尝试补过轴断面。孔径从两侧真实孔壁标一次，圆形视图保留中心和必要定位。外形、孔距和槽尺寸分视图放置。[查看孔槽板样例](../docs/孔槽板分视图标注.jpg)
 
 ## 可以直接发给助手
 
@@ -26,4 +28,4 @@
 
 ## 何时仍需复核
 
-随附 MCP 支持基础三视投影和指定的水平、垂直、整圆直径尺寸。真实剖切、局部详图、角度或半径标注、完整标题栏及模型动态关联需在具备相应能力的 CAD 环境中补做并验证。缺少证据时保留待复核状态。制造放行由负责工程师确认。
+自动模式处理具备真实几何引用的线性、直径、半径与角度尺寸，并按条件增加移出断面。完整剖视、局部详图、完整标题栏及模型动态关联需在具备相应能力的 CAD 环境中补做并验证。缺少证据时保留待复核状态。制造放行由负责工程师确认。

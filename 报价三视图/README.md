@@ -2,7 +2,9 @@
 
 用于询价、核料和加工难度判断。将影响材料用量、装夹或工序的几何信息放在一张主图上。交付内容包括三视图和测量记录，价格、费率和采购余量由报价人员另行确认。
 
-[下载报价版 ZIP](https://github.com/wyhqyhyyzyq/step-three-view-toolkit/releases/latest/download/step-three-view-quote.zip) · [安装和自测](../docs/使用指南.md) · [报价技能](../.agents/skills/mechanical-quote-essentials/SKILL.md)
+[下载报价版 ZIP](https://github.com/wyhqyhyyzyq/step-three-view-toolkit/raw/refs/heads/main/downloads/v2.0.0/step-three-view-quote.zip) · [更新记录](../docs/更新记录.md) · [安装和自测](../docs/使用指南.md) · [报价技能](../.agents/skills/mechanical-quote-essentials/SKILL.md)
+
+解压安装后运行 `& $py .\mcp\cad-three-view\project.py .\input\part.stp --auto quote`。外形和孔距按投影关系分配到三幅视图。普通通孔可在显圆的视图标一次孔径，识别到盲孔、柱形沉孔时尝试补轴向断面。有断面时，孔径移到经核实的轴向轮廓。
 
 ## 可以直接发给助手
 
@@ -27,4 +29,4 @@
 
 - 按[报价特征清单](../.agents/skills/mechanical-quote-essentials/references/quote-coverage.md)逐项核对，详细算法见[体积精度](../.agents/skills/mechanical-quote-essentials/references/volume-accuracy.md)和[展开与真长](../.agents/skills/mechanical-quote-essentials/references/unfolding-and-length.md)。
 - 回读 DXF 尺寸的定义点、基准、方向、数值与显示。放大 PDF 检查引线落点和短尺寸避让，确认图上单位、比例和体积。
-- 列出缺失或冲突的依据、未完成的原生关联检查和原始警告。MCP 只生成基础投影和明确指定的尺寸。中心线分段、工艺展开和剖视需按实际结构单独完成。
+- 列出缺失或冲突的依据、未完成的原生关联检查和原始警告。自动模式对可验证的等截面圆管、圆杆直段与圆弧计算中心线长度。复杂过渡、实际下料补偿及未能核实的剖面须另核。

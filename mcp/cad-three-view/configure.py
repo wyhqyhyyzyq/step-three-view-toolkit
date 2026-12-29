@@ -1,41 +1,52 @@
 """Configure and verify this stdio server for a Windows Codex project."""
 import argparse
 import asyncio
-from datetime import timedelta
 import json
 import os
-from pathlib import Path
 import struct
 import subprocess
 import sys
 import tempfile
 import tomllib
-
+from datetime import timedelta
+from pathlib import Path
 
 NAME = "cad-three-view"
 HERE = Path(__file__).resolve().parent
-TOOLS = {"cad_project_step", "cad_projection_edges", "cad_dimension_projection", "cad_render_sheet"}
+TOOLS = {"cad_auto_three_view", "cad_project_step", "cad_projection_edges", "cad_dimension_projection", "cad_render_sheet"}
 
 
 async def connect(settings):
-    from mcp import ClientSession, StdioServerParameters
     from mcp.client.stdio import stdio_client
+
+    from mcp import ClientSession, StdioServerParameters
     launch = StdioServerParameters(command=settings["command"], args=settings["args"],
                                    env={"PYTHONIOENCODING":"utf-8"})
-    async with stdio_client(launch) as (reader, writer):
-        async with ClientSession(reader, writer, read_timeout_seconds=timedelta(seconds=90)) as session:
-            init = await session.initialize()
-            names = sorted(t.name for t in (await session.list_tools()).tools)
-            if set(names) != TOOLS or init.serverInfo.name != NAME:
-                raise RuntimeError("MCP 标识或工具清单与本包不符。")
-            return {"server":init.serverInfo.name, "transport":"stdio",
-                    "protocol":init.protocolVersion, "tools":names}
+    async with (
+        stdio_client(launch) as (reader, writer),
+        ClientSession(reader, writer, read_timeout_seconds=timedelta(seconds=90)) as session,
+    ):
+        init = await session.initialize()
+        names = sorted(t.name for t in (await session.list_tools()).tools)
+        if set(names) != TOOLS or init.serverInfo.name != NAME:
+            raise RuntimeError("MCP 标识或工具清单与本包不符。")
+        return {"server":init.serverInfo.name, "transport":"stdio",
+                "protocol":init.protocolVersion, "tools":names}
 
 
 def can_import(exe, libraries):
-    check = "import sys; sys.path[:0]=sys.argv[1:]; import OCP, ezdxf, pymupdf"
+    check = """import sys, sysconfig
+from pathlib import Path
+from importlib.metadata import version
+sys.path[:0]=sys.argv[1:]
+import OCP, ezdxf, pymupdf, shapely
+for name in ("quiddity","draftwright"):
+    version(name)
+    if not (Path(sysconfig.get_path("scripts")) / (name+".exe")).is_file():
+        sys.exit(1)
+"""
     for code, paths in [("from mcp.server.fastmcp import FastMCP", []), (check, libraries)]:
-        process = subprocess.run([str(exe), "-B", "-c", code, *map(str, paths)], capture_output=True)
+        process = subprocess.run([str(exe), "-B", "-c", code, *map(str, paths)], capture_output=True, check=False)
         if process.returncode:
             return False
     return True
@@ -60,6 +71,10 @@ def setup(root, libraries):
     current = tomllib.loads(raw).get("mcp_servers", {}).get(NAME)
     server_args = ["-B", str(HERE/"server.py"), "--workspace", str(root)]
     if current and current.get("args", [])[:4] == server_args and not libraries:
+        args=current["args"][4:]
+        extra=[args[i+1] for i,arg in enumerate(args[:-1]) if arg=="--python-libs"]
+        if not can_import(current["command"],extra):
+            raise ValueError("当前项目已配置旧环境，请先用该环境的 Python 按本版 requirements.txt 安装依赖。")
         info = verify(current)
         print(json.dumps(info, ensure_ascii=False))
         print(f"连接配置已通过复查：{config}")
@@ -102,7 +117,7 @@ def setup(root, libraries):
         finally:
             draft.unlink(missing_ok=True)
     print(json.dumps(info, ensure_ascii=False))
-    print(f"已验证四个工具并配置此工程：{config}")
+    print(f"已验证五个工具并配置此工程：{config}")
 
 
 if __name__ == "__main__":

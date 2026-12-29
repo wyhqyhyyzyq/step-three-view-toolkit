@@ -1,12 +1,11 @@
-"""Run all four MCP tools on a synthetic off-centre through hole, over real stdio."""
+"""Run manual and automatic MCP tools on a synthetic off-centre through hole, over real stdio."""
 import argparse
 import asyncio
 import hashlib
 import json
 import math
-import os
-from pathlib import Path
 import sys
+from pathlib import Path
 
 
 def save(path, data):
@@ -34,12 +33,14 @@ def make_model(path):
 
 
 async def check(root, libraries):
-    import ezdxf
-    from ezdxf import bbox
-    import pymupdf
-    from mcp import ClientSession, StdioServerParameters
-    from mcp.client.stdio import stdio_client
     from importlib.metadata import version
+
+    import ezdxf
+    import pymupdf
+    from ezdxf import bbox
+    from mcp.client.stdio import stdio_client
+
+    from mcp import ClientSession, StdioServerParameters
 
     flags = []
     for lib in libraries:
@@ -54,7 +55,7 @@ async def check(root, libraries):
     async with stdio_client(transport) as (r,w), ClientSession(r,w) as session:
         init = await session.initialize()
         names = sorted(t.name for t in (await session.list_tools()).tools)
-        assert names == ["cad_dimension_projection","cad_project_step","cad_projection_edges","cad_render_sheet"]
+        assert names == ["cad_auto_three_view","cad_dimension_projection","cad_project_step","cad_projection_edges","cad_render_sheet"]
 
         async def call(name, **args):
             reply = await session.call_tool(name,args)
@@ -107,7 +108,7 @@ async def check(root, libraries):
             return [px+x*v["paper_mm_per_model_mm"]+dx,py+y*v["paper_mm_per_model_mm"]+dy]
 
         def linear(view, kind, a, b, pos):
-            return dict(view=view,kind=kind,edge_a=a[0],point_a=a[1],edge_b=b[0],point_b=b[1],paper_at_mm=pos)
+            return {"view": view,"kind": kind,"edge_a": a[0],"point_a": a[1],"edge_b": b[0],"point_b": b[1],"paper_at_mm": pos}
 
         circle = next(c for c in views["top"]["edges"] if c["type"]=="circle" and
                       math.dist(c["center"],(7,4))<1e-6 and abs(c["radius"]-2)<1e-6)
@@ -116,7 +117,7 @@ async def check(root, libraries):
           linear("front","horizontal",endpoint("front",(0,10)),endpoint("front",(30,10)),paper("front",15,10,0,13)),
           linear("front","vertical",endpoint("front",(0,0)),endpoint("front",(0,10)),paper("front",0,5,-14,0)),
           linear("top","vertical",endpoint("top",(0,0)),endpoint("top",(0,20)),paper("top",0,10,-22,0)),
-          dict(view="top",kind="diameter",edge_a=hole[0],paper_at_mm=paper("top",7,4,62,38)),
+          {"view": "top","kind": "diameter","edge_a": hole[0],"paper_at_mm": paper("top",7,4,62,38)},
           linear("top","horizontal",endpoint("top",(0,0)),hole,paper("top",3.5,0,0,-13)),
           linear("top","vertical",endpoint("top",(0,0)),hole,paper("top",0,2,-10,0)),
         ]
@@ -149,7 +150,21 @@ async def check(root, libraries):
                 if max(abs(a-b) for a,b in zip(vals,[px,py,w_expected,w_expected]))<.04:
                     matches.append(vals)
             assert matches,"Offset bore in PDF did not match its calculated physical location and diameter."
+        automatic = await call("cad_auto_three_view",source=path.name,mode="professional")
+        review = read(root/automatic["files"]["review.json"])
+        auto_dims = read(root/automatic["files"]["dimensions.json"])["items"]
+        assert review["source_sha256"] == digest and not review["coverage_gaps"]
+        assert review["manual_review_required"] and not review["model_association_verified"]
+        assert all(info["ok"] for info in review["engines"].values()) and len(review["engines"]) == 2
+        assert sorted(round(d["measured_mm"],6) for d in auto_dims) == [4,4,7,10,20,30]
+        assert all(d["kind"]!="diameter" and d["points_verified"] for d in auto_dims)
+        assert [(d["view"],d["displayed"]) for d in auto_dims if d.get("true_diameter")] == [("section_A",["Ø4.00"])]
+        assert math.isclose(review["section"]["material_area_mm2"],260.,abs_tol=1e-6)
+        assert set(review["by_view"])=={"front","top","left","section_A"}
+        assert set(calls) == set(names)
         before = set(root.joinpath("output").iterdir())
+        missing_dir = await session.call_tool("cad_auto_three_view",{"source":path.name,"front":[0,0,1]})
+        assert missing_dir.isError
         wrong = await session.call_tool("cad_dimension_projection",{"job":job,"dimensions":[{**specs[3],"view":"front"}]})
         escaped = await session.call_tool("cad_project_step",{"source":"../outside.step"})
         assert wrong.isError and escaped.isError and before==set(root.joinpath("output").iterdir())
@@ -164,6 +179,8 @@ async def check(root, libraries):
               "dimension_values_mm":[v["measured_mm"] for v in ds],"dimension_display":[v["displayed"] for v in ds],
               "frame_edge_lengths_mm":report["pdf_frame_edge_lengths_mm"],"fresh_render_pixel_match":True,
               "invalid_reference_rejected":True,"source_unchanged":True,"outside_workspace_rejected":True,
+              "auto_job":automatic["job"],"automatic":{"engines":review["engines"],"by_view":review["by_view"],
+                  "cut_area_mm2":review["section"]["material_area_mm2"],"dimensions":[d["displayed"][0] for d in auto_dims]},
               "projection_job":job,"dimension_job":drawing["job"],"print_job":printed["job"],
               "status":"review_required","manual_review_required":True,"warnings":drawing["warnings"],
               "base_warnings":base["warnings"]}
@@ -173,6 +190,8 @@ async def check(root, libraries):
 
 
 if __name__ == "__main__":
+    if not __debug__:
+        raise RuntimeError("运行自测时请启用断言，去掉 -O。")
     parser=argparse.ArgumentParser(description="离线自测：通过 MCP 构建偏心孔样件三视图")
     parser.add_argument("--workspace",required=True,type=Path,help="新的测试目录")
     parser.add_argument("--python-libs",type=Path,action="append",default=[])

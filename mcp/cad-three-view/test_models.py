@@ -1,0 +1,135 @@
+"""Isolated regression fixtures. The physical dimensions here are never supplied to the planner."""
+
+import math
+
+from OCP.BRep import BRep_Tool
+from OCP.BRepAlgoAPI import BRepAlgoAPI_Cut, BRepAlgoAPI_Fuse
+from OCP.BRepBuilderAPI import (
+    BRepBuilderAPI_MakeFace,
+    BRepBuilderAPI_MakePolygon,
+    BRepBuilderAPI_Transform,
+)
+from OCP.BRepFilletAPI import BRepFilletAPI_MakeFillet
+from OCP.BRepPrimAPI import (
+    BRepPrimAPI_MakeBox,
+    BRepPrimAPI_MakeCylinder,
+    BRepPrimAPI_MakePrism,
+    BRepPrimAPI_MakeTorus,
+)
+from OCP.gp import gp_Ax1, gp_Ax2, gp_Dir, gp_Pnt, gp_Trsf, gp_Vec
+from OCP.IFSelect import IFSelect_RetDone
+from OCP.ShapeUpgrade import ShapeUpgrade_UnifySameDomain
+from OCP.STEPControl import STEPControl_AsIs, STEPControl_Writer
+from OCP.TopAbs import TopAbs_EDGE, TopAbs_VERTEX
+from OCP.TopExp import TopExp_Explorer
+from OCP.TopoDS import TopoDS
+
+
+def box(w, h, t, origin=(0, 0, 0)):
+    return BRepPrimAPI_MakeBox(gp_Pnt(*origin), w, h, t).Shape()
+
+
+def cylinder(x, y, z, r, h, axis=(0, 0, 1)):
+    return BRepPrimAPI_MakeCylinder(gp_Ax2(gp_Pnt(x, y, z), gp_Dir(*axis)), r, h).Shape()
+
+
+def cut(a, b):
+    return BRepAlgoAPI_Cut(a, b).Shape()
+
+
+def fuse(a, b):
+    return BRepAlgoAPI_Fuse(a, b).Shape()
+
+
+def plate():
+    p = box(94, 46, 7)
+    for x in (12, 82):
+        for y in (9, 37):
+            p = cut(p, cylinder(x, y, -1, 3.5, 10))
+    slot = fuse(fuse(box(18, 10, 10, (38, 18, -1)), cylinder(38, 23, -1, 5, 10)), cylinder(56, 23, -1, 5, 10))
+    return cut(p, slot)
+
+
+def elbow(r):
+    curve = BRepPrimAPI_MakeTorus(32.0, r, math.pi / 2).Shape()
+    a = cylinder(32, -28, 0, r, 28, (0, 1, 0))
+    b = cylinder(-16, 32, 0, r, 16, (1, 0, 0))
+    return fuse(fuse(a, curve), b)
+
+
+def rounded():
+    block = box(72, 36, 7)
+    maker = BRepFilletAPI_MakeFillet(block)
+    edges = TopExp_Explorer(block, TopAbs_EDGE)
+    added = set()
+    while edges.More():
+        edge = TopoDS.Edge(edges.Current())
+        vertices = TopExp_Explorer(edge, TopAbs_VERTEX)
+        points = []
+        while vertices.More():
+            pt = BRep_Tool.Pnt_s(TopoDS.Vertex(vertices.Current()))
+            points.append(pt.Coord())
+            vertices.Next()
+        if points[0][:2] == points[1][:2] and points[0][:2] not in added:
+            maker.Add(5.0, edge)
+            added.add(points[0][:2])
+        edges.Next()
+    return maker.Shape()
+
+
+def bevel():
+    path = BRepBuilderAPI_MakePolygon()
+    for x, y in [(0, 0), (60, 0), (60, 25), (52, 33), (0, 33)]:
+        path.Add(gp_Pnt(x, y, 0))
+    path.Close()
+    return BRepPrimAPI_MakePrism(BRepBuilderAPI_MakeFace(path.Wire()).Face(), gp_Vec(0, 0, 8)).Shape()
+
+
+def rotate(shape):
+    t = gp_Trsf()
+    t.SetRotation(gp_Ax1(gp_Pnt(0, 0, 0), gp_Dir(1, 2, 3)), 0.642)
+    t.SetTranslationPart(gp_Vec(-125, 63, 32))
+    return BRepBuilderAPI_Transform(shape, t, True).Shape()
+
+
+def save(shape, path):
+    unify = ShapeUpgrade_UnifySameDomain(shape, True, True, True)
+    unify.Build()
+    w = STEPControl_Writer()
+    if (
+        w.Transfer(unify.Shape(), STEPControl_AsIs) != IFSelect_RetDone
+        or w.Write(str(path)) != IFSelect_RetDone
+    ):
+        raise RuntimeError("无法写入测试样件。")
+
+
+def build(out):
+    out.mkdir(parents=True, exist_ok=False)
+    plain = box(60, 36, 12)
+    eccentric = cut(plain, cylinder(14, 8, -1, 3, 14))
+    for name, shape in [
+        ("plain", plain),
+        ("off", eccentric),
+        ("rotate", rotate(eccentric)),
+        ("array-slot", plate()),
+        ("bevel", bevel()),
+        ("blind", cut(plain, cylinder(21, 14, 5, 4.5, 10))),
+        ("step", cut(cut(plain, cylinder(20, 15, -1, 3, 14)), cylinder(20, 15, 8, 6, 6))),
+        ("bush", cut(cylinder(0, 0, -12, 11, 35), cylinder(0, 0, -14, 6, 38))),
+        ("shaft", fuse(cylinder(0, 0, 0, 14, 12), cylinder(0, 0, 12, 8, 54))),
+        ("tube", cut(elbow(6), elbow(4.5))),
+        ("bar", elbow(4)),
+        (
+            "dense",
+            cut(
+                cut(cut(plain, cylinder(10, 10, -1, 2, 14)), cylinder(17, 16, -1, 2, 14)),
+                cylinder(21, 23, -1, 2, 14),
+            ),
+        ),
+        ("round", rounded()),
+        ("rotate-slot", rotate(plate())),
+        ("pair", cut(cut(plain, cylinder(15, 9, -1, 3, 14)), cylinder(42, 27, -1, 5, 14))),
+        ("blind-bush", cut(cylinder(0, 0, 0, 12, 55), cylinder(0, 0, 35, 6, 22))),
+        ("two", fuse(plain, box(10, 8, 16, (90, 0, 0)))),
+    ]:
+        save(shape, out / (name + ".step"))

@@ -13,6 +13,7 @@
   "ezdxf": "1.4.4",
   "pymupdf": "1.27.2.3",
   "tools": [
+    "cad_auto_three_view",
     "cad_dimension_projection",
     "cad_project_step",
     "cad_projection_edges",
@@ -25,9 +26,10 @@
     "cad_projection_edges",
     "cad_projection_edges",
     "cad_dimension_projection",
-    "cad_render_sheet"
+    "cad_render_sheet",
+    "cad_auto_three_view"
   ],
-  "source_sha256": "a5936beffe4bbfa90047a88caa44c5c00d587719fcaafdd3a840699d47da78f3",
+  "source_sha256": "a0196e348f165cf89575205ae28ec189689b09e9f17aa9f3661815e88921e4ff",
   "geometry": {
     "model_mm": [
       30,
@@ -96,6 +98,33 @@
   "invalid_reference_rejected": true,
   "source_unchanged": true,
   "outside_workspace_rejected": true,
+  "automatic": {
+    "engines": {
+      "quiddity": {
+        "version": "0.7.5",
+        "ok": true
+      },
+      "draftwright": {
+        "version": "0.6.1",
+        "ok": true
+      }
+    },
+    "by_view": {
+      "left": 2,
+      "section_A": 1,
+      "front": 1,
+      "top": 2
+    },
+    "cut_area_mm2": 260.0,
+    "dimensions": [
+      "4.00",
+      "Ø4.00",
+      "7.00",
+      "10.00",
+      "20.00",
+      "30.00"
+    ]
+  },
   "status": "review_required",
   "manual_review_required": true,
   "warnings": [
@@ -103,5 +132,523 @@
   ],
   "base_warnings": [
     "投影底图需补标零件尺寸、完成图纸排版并复核。DXF 与源 STEP 的动态关联未验证。"
-  ]
+  ],
+  "regression": {
+    "models": 17,
+    "cases_passed": 24,
+    "cases": [
+      {
+        "case": "plain",
+        "mode": "professional",
+        "views": {
+          "top": 1,
+          "left": 1,
+          "front": 1
+        },
+        "labels": [
+          "12.00",
+          "36.00",
+          "60.00"
+        ],
+        "cut_area_mm2": [],
+        "coverage_gaps": []
+      },
+      {
+        "case": "off",
+        "mode": "professional",
+        "views": {
+          "section_A": 1,
+          "left": 2,
+          "front": 1,
+          "top": 2
+        },
+        "labels": [
+          "Ø6.00",
+          "8.00",
+          "14.00",
+          "12.00",
+          "36.00",
+          "60.00"
+        ],
+        "cut_area_mm2": [
+          648
+        ],
+        "coverage_gaps": []
+      },
+      {
+        "case": "rotate",
+        "mode": "professional",
+        "views": {
+          "section_A": 1,
+          "left": 2,
+          "front": 1,
+          "top": 2
+        },
+        "labels": [
+          "Ø6.00",
+          "8.00",
+          "14.00",
+          "12.00",
+          "36.00",
+          "60.00"
+        ],
+        "cut_area_mm2": [
+          648
+        ],
+        "coverage_gaps": []
+      },
+      {
+        "case": "array-slot",
+        "mode": "professional",
+        "views": {
+          "section_A": 1,
+          "left": 3,
+          "front": 4,
+          "top": 4
+        },
+        "labels": [
+          "4×Ø7.00",
+          "9.00",
+          "10.00",
+          "12.00",
+          "23.00",
+          "28.00",
+          "28.00",
+          "47.00",
+          "70.00",
+          "7.00",
+          "46.00",
+          "94.00"
+        ],
+        "cut_area_mm2": [
+          560
+        ],
+        "coverage_gaps": []
+      },
+      {
+        "case": "rotate-slot",
+        "mode": "professional",
+        "views": {
+          "section_A": 1,
+          "left": 3,
+          "front": 4,
+          "top": 4
+        },
+        "labels": [
+          "4×Ø7.00",
+          "9.00",
+          "10.00",
+          "12.00",
+          "23.00",
+          "28.00",
+          "28.00",
+          "47.00",
+          "70.00",
+          "7.00",
+          "46.00",
+          "94.00"
+        ],
+        "cut_area_mm2": [
+          560
+        ],
+        "coverage_gaps": []
+      },
+      {
+        "case": "pair",
+        "mode": "professional",
+        "views": {
+          "section_B": 1,
+          "left": 3,
+          "section_A": 1,
+          "top": 3,
+          "front": 1
+        },
+        "labels": [
+          "Ø6.00",
+          "9.00",
+          "Ø10.00",
+          "15.00",
+          "27.00",
+          "42.00",
+          "12.00",
+          "36.00",
+          "60.00"
+        ],
+        "cut_area_mm2": [
+          600,
+          648
+        ],
+        "coverage_gaps": []
+      },
+      {
+        "case": "blind",
+        "mode": "professional",
+        "views": {
+          "section_A": 2,
+          "left": 2,
+          "front": 1,
+          "top": 2
+        },
+        "labels": [
+          "7.00",
+          "Ø9.00",
+          "14.00",
+          "21.00",
+          "12.00",
+          "36.00",
+          "60.00"
+        ],
+        "cut_area_mm2": [
+          657
+        ],
+        "coverage_gaps": []
+      },
+      {
+        "case": "step",
+        "mode": "professional",
+        "views": {
+          "section_A": 3,
+          "left": 2,
+          "front": 1,
+          "top": 2
+        },
+        "labels": [
+          "4.00",
+          "Ø6.00",
+          "Ø12.00",
+          "15.00",
+          "20.00",
+          "12.00",
+          "36.00",
+          "60.00"
+        ],
+        "cut_area_mm2": [
+          624
+        ],
+        "coverage_gaps": []
+      },
+      {
+        "case": "bush",
+        "mode": "professional",
+        "views": {
+          "section_A": 1,
+          "front": 1,
+          "top": 1
+        },
+        "labels": [
+          "Ø12.00",
+          "Ø22.00",
+          "35.00"
+        ],
+        "cut_area_mm2": [
+          350
+        ],
+        "coverage_gaps": []
+      },
+      {
+        "case": "blind-bush",
+        "mode": "professional",
+        "views": {
+          "section_A": 2,
+          "front": 1,
+          "top": 1
+        },
+        "labels": [
+          "Ø12.00",
+          "20.00",
+          "Ø24.00",
+          "55.00"
+        ],
+        "cut_area_mm2": [
+          1080
+        ],
+        "coverage_gaps": []
+      },
+      {
+        "case": "shaft",
+        "mode": "professional",
+        "views": {
+          "top": 1,
+          "front": 1,
+          "left": 2
+        },
+        "labels": [
+          "12.00",
+          "66.00",
+          "Ø28.00",
+          "Ø16.00"
+        ],
+        "cut_area_mm2": [],
+        "coverage_gaps": []
+      },
+      {
+        "case": "bevel",
+        "mode": "professional",
+        "views": {
+          "front": 2,
+          "top": 2,
+          "left": 1
+        },
+        "labels": [
+          "45.00°",
+          "8.00",
+          "8.00",
+          "33.00",
+          "60.00"
+        ],
+        "cut_area_mm2": [],
+        "coverage_gaps": []
+      },
+      {
+        "case": "round",
+        "mode": "professional",
+        "views": {
+          "top": 2,
+          "left": 1,
+          "front": 1
+        },
+        "labels": [
+          "7.00",
+          "36.00",
+          "72.00",
+          "4×R5.00"
+        ],
+        "cut_area_mm2": [],
+        "coverage_gaps": []
+      },
+      {
+        "case": "dense",
+        "mode": "professional",
+        "views": {
+          "section_A": 1,
+          "top": 4,
+          "left": 3,
+          "front": 2
+        },
+        "labels": [
+          "3×Ø4.00",
+          "10.00",
+          "10.00",
+          "16.00",
+          "17.00",
+          "21.00",
+          "23.00",
+          "12.00",
+          "36.00",
+          "60.00"
+        ],
+        "cut_area_mm2": [
+          672
+        ],
+        "coverage_gaps": []
+      },
+      {
+        "case": "tube",
+        "mode": "professional",
+        "views": {
+          "top": 1,
+          "front": 2,
+          "left": 2
+        },
+        "labels": [
+          "54.00",
+          "66.00",
+          "R32.00",
+          "Ø12.00",
+          "Ø9.00"
+        ],
+        "cut_area_mm2": [],
+        "coverage_gaps": [
+          "未证实的特征 interior_voids/0",
+          "识别器有 2 个未解释曲面"
+        ]
+      },
+      {
+        "case": "bar",
+        "mode": "professional",
+        "views": {
+          "top": 1,
+          "front": 2,
+          "left": 1
+        },
+        "labels": [
+          "52.00",
+          "64.00",
+          "R32.00",
+          "Ø8.00"
+        ],
+        "cut_area_mm2": [],
+        "coverage_gaps": [
+          "识别器有 1 个未解释曲面"
+        ]
+      },
+      {
+        "case": "two",
+        "mode": "professional",
+        "views": {},
+        "labels": [],
+        "cut_area_mm2": [],
+        "coverage_gaps": [
+          "多实体需先拆件及核查重叠，仅输出整组投影。"
+        ]
+      },
+      {
+        "case": "array-slot",
+        "mode": "quote",
+        "views": {
+          "left": 3,
+          "front": 5,
+          "top": 4
+        },
+        "labels": [
+          "9.00",
+          "10.00",
+          "12.00",
+          "23.00",
+          "28.00",
+          "28.00",
+          "47.00",
+          "70.00",
+          "7.00",
+          "46.00",
+          "94.00",
+          "4×Ø7.00"
+        ],
+        "cut_area_mm2": [],
+        "coverage_gaps": []
+      },
+      {
+        "case": "rotate-slot",
+        "mode": "quote",
+        "views": {
+          "left": 3,
+          "front": 5,
+          "top": 4
+        },
+        "labels": [
+          "9.00",
+          "10.00",
+          "12.00",
+          "23.00",
+          "28.00",
+          "28.00",
+          "47.00",
+          "70.00",
+          "7.00",
+          "46.00",
+          "94.00",
+          "4×Ø7.00"
+        ],
+        "cut_area_mm2": [],
+        "coverage_gaps": []
+      },
+      {
+        "case": "off",
+        "mode": "quote",
+        "views": {
+          "left": 2,
+          "front": 2,
+          "top": 2
+        },
+        "labels": [
+          "8.00",
+          "14.00",
+          "12.00",
+          "36.00",
+          "60.00",
+          "Ø6.00"
+        ],
+        "cut_area_mm2": [],
+        "coverage_gaps": []
+      },
+      {
+        "case": "blind",
+        "mode": "quote",
+        "views": {
+          "section_A": 2,
+          "left": 2,
+          "front": 1,
+          "top": 2
+        },
+        "labels": [
+          "7.00",
+          "Ø9.00",
+          "14.00",
+          "21.00",
+          "12.00",
+          "36.00",
+          "60.00"
+        ],
+        "cut_area_mm2": [
+          657
+        ],
+        "coverage_gaps": []
+      },
+      {
+        "case": "blind-bush",
+        "mode": "quote",
+        "views": {
+          "section_A": 2,
+          "front": 1,
+          "top": 1
+        },
+        "labels": [
+          "Ø12.00",
+          "20.00",
+          "Ø24.00",
+          "55.00"
+        ],
+        "cut_area_mm2": [
+          1080
+        ],
+        "coverage_gaps": []
+      },
+      {
+        "case": "step",
+        "mode": "quote",
+        "views": {
+          "section_A": 3,
+          "left": 2,
+          "front": 1,
+          "top": 2
+        },
+        "labels": [
+          "4.00",
+          "Ø6.00",
+          "Ø12.00",
+          "15.00",
+          "20.00",
+          "12.00",
+          "36.00",
+          "60.00"
+        ],
+        "cut_area_mm2": [
+          624
+        ],
+        "coverage_gaps": []
+      },
+      {
+        "case": "specified-top",
+        "mode": "professional",
+        "views": {
+          "section_A": 1,
+          "left": 2,
+          "top": 2,
+          "front": 1
+        },
+        "labels": [
+          "Ø6.00",
+          "8.00",
+          "14.00",
+          "12.00",
+          "36.00",
+          "60.00"
+        ],
+        "cut_area_mm2": [
+          648
+        ],
+        "coverage_gaps": []
+      }
+    ]
+  }
 }
