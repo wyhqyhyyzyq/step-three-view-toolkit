@@ -4,6 +4,15 @@
 
 [下载专业版 ZIP](https://github.com/wyhqyhyyzyq/step-three-view-toolkit/raw/refs/heads/main/downloads/v2.1.1/step-three-view-professional.zip) · [更新记录](../docs/更新记录.md) · [安装和自测](../docs/使用指南.md) · [专业制图技能](../.agents/skills/gbt-precision-drawing/SKILL.md)
 
+### v2.1.0 → v2.1.1
+
+- **孔槽板从 12 项减到 8 项。** 主视图 4 → 2，俯视图 4 → 3，左视图 3 → 2。A-A 断面仍只标一次 `4×Ø7.00`。
+- **D906 散热板从 2 个断面增至 3 个。** 原来分开的 `1.27` 和 `45.00°` 合成 `4×C1.27`。两档沉孔各标在对应断面，四个通孔改在 [C-C 补页](../docs/v2.1.1/D906-C.png) 表达。
+
+[上一版出图](../docs/v2.1.0/plate.png) · [本版出图](../docs/v2.1.1/plate.png) · [完整对比与待核项](../docs/更新记录.md)
+
+### 运行方式
+
 在工具包根目录用 PowerShell 7 运行 `.\三视图.ps1 ".\input\part.stp" professional`。首次自动安装本地依赖，运行环境见[使用指南](../docs/使用指南.md)。对可识别的通孔也尝试补过轴断面。孔径从两侧真实孔壁标一次，圆形视图保留中心和必要定位。外形、孔距和槽尺寸分视图放置。[查看孔槽板样例](../docs/v2.1.1/plate.png)
 
 输入模型路径即可自动生成审图稿。见[回测与代码审查](../docs/回测与代码审查.md)了解已验证范围和待核项目。

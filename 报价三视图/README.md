@@ -4,6 +4,15 @@
 
 [下载报价版 ZIP](https://github.com/wyhqyhyyzyq/step-three-view-toolkit/raw/refs/heads/main/downloads/v2.1.1/step-three-view-quote.zip) · [更新记录](../docs/更新记录.md) · [安装和自测](../docs/使用指南.md) · [报价技能](../.agents/skills/mechanical-quote-essentials/SKILL.md)
 
+### v2.1.0 → v2.1.1
+
+- **孔槽板从 12 项减到 8 项。** 主视图 5 → 3，俯视图 4 → 3，左视图 3 → 2。外形、孔槽规格、孔距和净体积保留，省去 4 个可由对称关系复算的定位尺寸。
+- **新增复算明细。** 以往直接标出四项定位，现在可在 `dimensions.json` 查看算式与基准。程序把可复算的尺寸和排版没放下的尺寸分开报告。
+
+[上一版出图](../docs/v2.1.0/plate-quote.png) · [本版出图](../docs/v2.1.1/plate-quote.png) · [完整对比与待核项](../docs/更新记录.md)
+
+### 运行方式
+
 在工具包根目录用 PowerShell 7 运行 `.\三视图.ps1 ".\input\part.stp" quote`。首次自动安装本地依赖，运行环境见[使用指南](../docs/使用指南.md)。外形和孔距按投影关系分配到三幅视图。普通通孔可在显圆的视图标一次孔径，识别到盲孔、柱形沉孔时尝试补轴向断面。有断面时，孔径移到经核实的轴向轮廓。
 
 输入模型路径即可自动生成审图稿。见[回测与代码审查](../docs/回测与代码审查.md)了解已验证范围和待核项目。

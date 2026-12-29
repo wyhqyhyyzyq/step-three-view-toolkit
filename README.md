@@ -4,6 +4,21 @@
 
 **v2.1.1 · Windows · Python 3.12 · 第一角投影 · 本地运行**
 
+## v2.1.1 相比 v2.1.0 更新了什么
+
+**同一块孔槽板从 12 项精简到 8 项。** 省去的是能从对称轴和其他尺寸复算的 4 项定位。两个 `28.00` 分别控制槽长和孔距，仍然都标。
+
+| 变化 | 上一版 v2.1.0 | 当前版 v2.1.1 |
+| --- | --- | --- |
+| 四个相同倒角 | 散热板左下角分标 `1.27` 和 `45.00°` | 合成 `4×C1.27`，移到右下角。尺寸不同的角另标 |
+| 等距孔和同形槽 | 同一孔列逐段标距，部分槽尺寸挤不下 | 孔距写成 `3×22.00(=66.00)`。同形槽合并长宽，各自高度保留 |
+| 散热板 D906 | `19.51` 靠近 A-A，四个通孔占用 B-B | `19.51` 移到俯视图。A-A、B-B 分别标沉孔，通孔见 [C-C 补页](docs/v2.1.1/D906-C.png) |
+| 同一批 18 件公开模型 | 80 项尺寸没排下，实绘 32 个断面 | 50 项没排下，实绘 34 个断面。16 个单件仍需补核，2 个装配仅出投影 |
+
+**从上次正式发布的 v1.0.0 升级**，现在只需把模型路径交给 `三视图.ps1`，程序会自动选边、布置尺寸并尝试补断面。原来的手动标注工具仍可用。
+
+[新旧图逐项对比](docs/更新记录.md) · [GitHub 发布页](https://github.com/wyhqyhyyzyq/step-three-view-toolkit/releases) · [报价版下载](https://github.com/wyhqyhyyzyq/step-three-view-toolkit/raw/refs/heads/main/downloads/v2.1.1/step-three-view-quote.zip) · [专业版下载](https://github.com/wyhqyhyyzyq/step-three-view-toolkit/raw/refs/heads/main/downloads/v2.1.1/step-three-view-professional.zip) · [回测范围与限制](docs/回测与代码审查.md)
+
 ## 一条命令生成审图稿
 
 在解压目录打开 PowerShell 7。把 STEP/STP 放到 `input` 文件夹，替换下面的文件名。首次使用需安装 64 位 Python 3.12 和 `py` 启动器，脚本会在本目录准备依赖。以后可以离线运行，无需 AI、API 密钥或桌面 CAD。
@@ -14,7 +29,7 @@
 
 完整仓库默认报价模式，两个 ZIP 各自采用对应模式。需要指定用途时在路径后面加 `quote` 或 `professional`。运行结束后打开打印出的 `sheet.pdf` 和 `review.json`。如果另有 `supplement.pdf`，两页要一起看。有缺项先补核，只有投影时须另做零件标注。所有结果都需要工程师审图。
 
-[36 组回归与公开样件对照](docs/回测与代码审查.md) · [机器可读结果](docs/verification.json) · [版本记录](docs/更新记录.md) · [发布核对与安装板复现](docs/v2.1.1/发布核对.md)
+[36 组回归记录](docs/verification.json) · [发布核对与安装板复现](docs/v2.1.1/发布核对.md)
 
 ## 实际出图
 
