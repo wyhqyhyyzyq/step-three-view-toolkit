@@ -21,9 +21,14 @@ def read(path):
 
 
 def write(path, data):
-    # Public regression fixtures pin dimension hashes. Keep that format and the human review.
-    options = {"indent": 2} if path.name in {"dimensions.json", "review.json"} else {"separators": (",", ":")}
-    with path.open("w", encoding="utf-8") as stream:
+    # Preserve the pinned dimension bytes. Keep the review readable, even in deep arrays.
+    if path.name == "review.json":
+        options = {"indent": "\t"}
+    elif path.name == "dimensions.json":
+        options = {"indent": 2}
+    else:
+        options = {"separators": (",", ":")}
+    with path.open("w", encoding="utf-8", newline="\n" if path.name == "review.json" else None) as stream:
         json.dump(data, stream, ensure_ascii=False, allow_nan=False, **options)
 
 

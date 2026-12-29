@@ -1,8 +1,11 @@
 """Build the two offline distributions from the current Git worktree, without publishing."""
+import argparse
 import hashlib
+import io
 import posixpath
 import re
 import subprocess
+import tarfile
 import zipfile
 from pathlib import Path
 from tempfile import TemporaryDirectory
@@ -74,7 +77,7 @@ def package_files(edition, tracked):
             data = data.replace(b"](../", b"](")
         elif name == "AGENTS.md":
             intro = f"本包默认使用{title}。先读[本版说明](README.md)和[专项技能](.agents/skills/{skill}/SKILL.md)。"
-            data, count = re.subn(r"<!-- edition -->.*?<!-- /edition -->", intro, data.decode(), flags=re.S)
+            data, count = re.subn(r"<!-- edition -->.*?<!-- /edition -->", intro, data.decode(), flags=re.DOTALL)
             if count != 1:
                 raise ValueError("AGENTS.md 的版本段落缺失或重复")
             data = data.encode()
@@ -95,33 +98,62 @@ def package_files(edition, tracked):
 
 
 def main():
+    parser = argparse.ArgumentParser(description=__doc__)
+    parser.add_argument("--compact", action="store_true", help="用构建环境的 zopflipy 生成更小的标准 Deflate 包")
+    parser.add_argument("--xz", action="store_true", help="另生成同内容的 tar.xz，使用标准库整包压缩")
+    args = parser.parse_args()
     paths = subprocess.check_output(["git", "ls-files", "-z"], cwd=ROOT).decode().split("\0")
     DIST.mkdir(exist_ok=True)
-    # Validate both editions before replacing the three named outputs in dist/.
+    # Validate both editions before replacing the named outputs in dist/.
     with TemporaryDirectory(dir=DIST) as folder:
         stage = Path(folder)
-        build(stage, set(filter(None, paths)))
+        build(stage, set(filter(None, paths)), compact=args.compact, xz=args.xz)
         for path in sorted(stage.iterdir()):
             path.replace(DIST / path.name)
 
 
-def build(stage, tracked):
+def solid_archive(stage, folder, files):
+    archive = stage / (folder + ".tar.xz")
+    with tarfile.open(archive, "x:xz") as tar:
+        for name, data in sorted(files.items()):
+            info = tarfile.TarInfo(f"{folder}/{name}")
+            info.size = len(data)
+            info.mtime = 315532800  # Match ZIP's fixed 1980-01-01 date.
+            tar.addfile(info, io.BytesIO(data))
+    with tarfile.open(archive, "r:xz") as tar:
+        if tar.getnames() != [f"{folder}/{name}" for name in sorted(files)] or any(
+            tar.extractfile(f"{folder}/{name}").read() != data for name, data in sorted(files.items())
+        ):
+            raise ValueError(f"回读不一致 {archive}")
+    return archive
+
+
+def build(stage, tracked, *, compact=False, xz=False):
+    writer = zipfile.ZipFile
+    if compact:
+        # Only the build environment needs Zopfli. Unpack with ordinary ZIP tools.
+        from zopfli import ZipFile as writer
     archives = {}
     for edition in EDITIONS:
         files = package_files(edition, tracked)
         folder = f"step-three-view-{edition}"
         archive = stage / (folder + ".zip")
-        with zipfile.ZipFile(archive, "x") as z:
+        with writer(archive, "x", compresslevel=9) as z:
             for name, data in sorted(files.items()):
                 # Fixed timestamps keep builds reproducible. Windows Explorer supports Deflate.
                 entry = zipfile.ZipInfo(f"{folder}/{name}")
                 entry.create_system = 0
-                z.writestr(entry, data, zipfile.ZIP_DEFLATED, 9)
+                entry.compress_type = zipfile.ZIP_DEFLATED
+                z.writestr(entry, data, compresslevel=9)
         with zipfile.ZipFile(archive) as z:
             if len(z.infolist()) != len(files) or any(z.read(f"{folder}/{k}") != v for k, v in files.items()):
                 raise ValueError(f"回读不一致 {archive}")
-        archives[archive.name] = archive.read_bytes()
-        print(archive.name, len(files), len(archives[archive.name]))
+        paths = [archive]
+        if xz:
+            paths.append(solid_archive(stage, folder, files))
+        for path in paths:
+            archives[path.name] = path.read_bytes()
+            print(path.name, len(files), len(archives[path.name]))
     with (stage / "step-three-view-SHA256SUMS.txt").open("xb") as output:
         output.write(checksums(archives))
 
