@@ -352,6 +352,29 @@ def auto_job(req, stage):
             gear_issue = f"疑似齿圈未通过验证，保留原轮廓。{exc}"
     if req.get("gear") is not None and gear is None:
         raise ValueError("未能从单实体核实完整直齿圆柱齿轮，请检查齿圈与端面。")
+    if gear and req.get("gear") is None:
+        # Keep provisional DXF layers, projection geometry and evidence together.
+        # Only promote a fully verified gear job; retry on the original solid.
+        with TemporaryDirectory(dir=stage) as tmp:
+            trial = Path(tmp)
+            try:
+                summary = build_draft(req, trial, sha, loaded, faces, gear, None)
+            except ValueError as exc:
+                if digest(source) != sha:
+                    raise
+                gear = None
+                gear_issue = f"疑似齿圈未通过专项标注验证，已回退普通三视图投影。{exc}"
+            else:
+                for file in list(trial.iterdir()):
+                    file.rename(stage / file.name)
+                return summary
+    return build_draft(req, stage, sha, loaded, faces, gear, gear_issue)
+
+
+def build_draft(req, stage, sha, loaded, faces, gear, gear_issue):
+    source = Path(req["source"])
+    shape, units, volumes = loaded
+    single = len(volumes) == 1
     path = round_path(faces, volumes[0]["volume_mm3"]) if single and not gear else None
     tools = advise(source, sha, stage) if single and not gear else {}
     for name, info in tools.items():

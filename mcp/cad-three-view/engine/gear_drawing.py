@@ -11,7 +11,7 @@ from machining import diameter, lines, mark_orbit
 from OCP.GeomAbs import GeomAbs_Cylinder, GeomAbs_Plane
 from project_step import projected_curves
 from section_choice import Cut, pair_in_section
-from sections import draw
+from sections import draw, fits_section
 from shapely import box, unary_union
 
 
@@ -95,11 +95,20 @@ def section(select, shape, gear, u, normal):
     error = area.difference(bands).symmetric_difference(core).area
     if error > max(TOL, core.area * 1e-6):
         raise ValueError("齿根内的断面与原模型切面不符。")
-    sec = draw(select.doc, Cut(top, origin, x, u, loops), top.scale, "A", 87, 129, 4.5)
-    sec.evidence.update(bores=[], slots=[])
+    caption_y = 129
+    sec = draw(select.doc, Cut(top, origin, x, u, loops), top.scale, "A", 87, caption_y, 4.5)
     if sec is None or Vec3(sec.evidence["normal_toward_viewer"]).distance(normal) > TOL:
         raise ValueError("齿轮轴向剖面超出可用图幅或剖切方向不符。")
+    # The unhatched teeth can extend beyond the cut through the core.
+    tip = gear.data["tip_diameter_mm"] / 2
+    sec.lo = Vec2(sec.lo.x, min(sec.lo.y, sec.origin.y - tip))
+    sec.hi = Vec2(sec.hi.x, max(sec.hi.y, sec.origin.y + tip))
+    if not fits_section(sec.lo, sec.hi, top.scale, caption_y):
+        raise ValueError("齿轮轴向剖面超出可用图幅，齿顶超出剖面范围。")
+    sec.bounds = [s * top.scale for s in (*sec.lo, *sec.hi)]
     sec.evidence.update(
+        bores=[],
+        slots=[],
         original_cut_mm2=area.area,
         excluded_teeth_mm2=area.intersection(bands).area,
         material_difference_mm2=error,
@@ -289,9 +298,6 @@ def annotate(select, shape, faces, gear):
             line("SECTION", sec.origin + Vec2(x, sign * root), sec.origin + Vec2(x, sign * tip))
         h = line("SECTION", sec.origin + a, sec.origin + b)
         tooth_edges.append((h, a, b))
-    sec.lo = Vec2(sec.lo.x, min(sec.lo.y, sec.origin.y - tip))
-    sec.hi = Vec2(sec.hi.x, max(sec.hi.y, sec.origin.y + tip))
-    sec.bounds = [s * scale for s in (*sec.lo, *sec.hi)]
     sec.evidence["outline"].extend(m["handle"] for m in evidence if m["layer"] == "SECTION")
     tips = tooth_edges if internal else pair_in_section(body_edges, 1, 0, 2 * tip, (0, width))
     # Put a projecting hub's diameter on its own side, with the outside

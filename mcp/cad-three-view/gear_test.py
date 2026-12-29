@@ -215,6 +215,37 @@ class GearDrawings(unittest.TestCase):
         self.assertTrue(any("保留原轮廓" in g for g in self.review["coverage_gaps"]))
         self.assertCountEqual(self.labels, ["10.00", "20.00", "30.00"])
 
+    def test_missing_section_is_a_controlled_error(self):
+        with patch("gear_drawing.draw", return_value=None):
+            with self.assertRaisesRegex(ValueError, "齿轮轴向剖面超出可用图幅或剖切方向不符。"):
+                self.run_part(wheel(), gear={"module_mm": 2})
+
+    def test_section_must_fit_the_teeth_as_well_as_the_root(self):
+        # At this scale the root reaches 113.875 mm, but the tooth tip
+        # reaches 119.5 mm, inside the caption reserve (129 - 10).
+        with patch("job.drawing_scale", return_value=1.25):
+            with self.assertRaisesRegex(ValueError, "齿轮轴向剖面超出可用图幅"):
+                self.run_part(wheel(), gear={"module_mm": 2})
+
+    def test_flange_obscuring_teeth_falls_back_only_without_design(self):
+        body = cut(fuse(wheel(), cylinder(0, 0, 15, 34, 3)), cylinder(0, 0, -1, 7, 25))
+        self.assertIsNone(self.run_part(body))
+        self.assertTrue(any("回退普通三视图" in g and "齿顶圆" in g for g in self.review["coverage_gaps"]))
+        self.assertEqual(self.review["draft_state"], "partial")
+        self.assertNotEqual(self.review["view_choice"]["method"], "spur gear")
+        self.assertIn("quiddity", self.review["engines"])
+        self.assertFalse(any(layer.dxf.name.startswith("GEAR_") for layer in self.file.layers))
+        self.assertTrue(any(t.dxf.text == "机械零件三视图" for t in self.file.modelspace().query("TEXT")))
+        with self.assertRaisesRegex(ValueError, "齿顶圆"):
+            self.run_part(body, gear={"module_mm": 2})
+
+    def test_failed_gear_projection_obeys_the_same_contract(self):
+        with patch("gear_drawing.projections", side_effect=ValueError("齿圈投影不完整")):
+            self.assertIsNone(self.run_part(wheel()))
+            self.assertTrue(any("回退普通三视图" in g and "齿圈投影不完整" in g for g in self.review["coverage_gaps"]))
+            with self.assertRaisesRegex(ValueError, "齿圈投影不完整"):
+                self.run_part(wheel(), gear={"module_mm": 2})
+
 
 class GearTransport(unittest.IsolatedAsyncioTestCase):
     async def test_mcp_design_and_rejection(self):

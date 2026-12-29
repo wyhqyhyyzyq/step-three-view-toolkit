@@ -18,6 +18,14 @@ from section_visibility import bore_proofs, draw_rear, retained_edges
 from witness_choices import section_details
 
 
+def fits_section(lo, hi, scale, caption_y):
+    return (
+        (hi.x - lo.x) * scale <= 143.001
+        and lo.y * scale >= 45.5
+        and hi.y * scale <= caption_y - 10 + TOL
+    )
+
+
 def draw(doc, cut, scale, letter, cy, caption_y, lettering):
     parent, loops, o, x, y = cut.parent, cut.regions, cut.origin, cut.x, cut.y
     m = doc.modelspace()
@@ -26,9 +34,7 @@ def draw(doc, cut, scale, letter, cy, caption_y, lettering):
             doc.layers.new(name, dxfattribs={"lineweight": w, "color": 7})
     lo, hi = cut.bounds()
     offset = Vec2(321, cy) / scale - lo.lerp(hi)
-    if (hi.x - lo.x) * scale > 143.001 or (hi.y + offset.y) * scale > caption_y - 10 + TOL:
-        return None
-    if (lo.y + offset.y) * scale < 45.5:
+    if not fits_section(lo + offset, hi + offset, scale, caption_y):
         return None
     hatches, edges, outline = material(m, loops, offset, scale)
     rear = draw_rear(m, cut, edges, offset, cut.rear or ())
