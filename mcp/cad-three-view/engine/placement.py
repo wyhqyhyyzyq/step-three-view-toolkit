@@ -317,11 +317,15 @@ class Layout:
         if options is None:
             options = candidates(spec, doc, scale, bounds, demand, refine=refine)
         if previous is not None:
-            lines, radial_indices = previous
+            lines, radial_indices, kinds = previous
             old = set(self.rulers.query(lines, predicate="crosses"))
             targets = old if radial_indices is None else old & radial_indices
             if not targets:
                 return None
+            protected = [
+                ruling(kinds[j], self.ink[j]) for j in targets if j in kinds
+                and not ruling(spec["kind"], lines).crosses(ruling(kinds[j], self.ink[j]))
+            ]
             max_ink = len(self.lines.query(lines, predicate="crosses"))
             if radial_indices is None:
                 foot = max((s.length for s in lines.geoms if s.bounds[3] - s.bounds[1] < 1e-7), default=0)
@@ -341,7 +345,7 @@ class Layout:
             block = dim.dxf.geometry
             try:
                 metric = self.assess(dim)
-                if metric is not None and (previous is not None or leaders is not None) and (
+                if metric is not None and (refine or previous is not None or leaders is not None) and (
                     self.hits_arrow(*metric[2:]) or any(line.crosses(metric[2]) for line in leaders or ())
                 ):
                     continue
@@ -351,6 +355,7 @@ class Layout:
                         if crossed:
                             continue
                     elif (not crossed <= old or targets <= crossed
+                          or any(ruling(item["kind"], metric[2]).crosses(s) for s in protected)
                           or len(self.lines.query(metric[2], predicate="crosses")) > max_ink):
                         continue
                 if metric is not None and (best is None or metric[0] + cost < best[0]):
@@ -425,36 +430,55 @@ class Layout:
         )
         return self.plan(doc, item, options=options, leaders=leaders)
 
+    def open_lanes(self, doc, spec):
+        bounds = self.limits[spec["view"]]
+        for args, cost in candidates(spec, doc, self.scale, bounds, refine=True):
+            rule = self.ruler(doc, spec | args)
+            if rule and any(1e-6 < abs(d - rule[1][2]) < 5 for _, _, d in self.spans.get(rule[0], ())):
+                continue
+            yield args, cost
+
     def separate_rulers(self, doc, items):
-        """Move only outside text on a crossed ruler, keeping both measured anchors and its lane."""
-        if not {"horizontal", "vertical"} <= {d["kind"] for d in items}:
-            return
-        lines = [
-            geometry(doc.entitydb[d["dimension_handle"]], self.scale)[1]
-            if d["kind"] in ("horizontal", "vertical") else None for d in items
-        ]
-        pairs = linear_pairs(items, lines)
+        """Repair only actual intersections. Never sacrifice an existing dimension for clearance."""
+        if len(items) < 2:
+            return {}
+        shapes = [geometry(doc.entitydb[d["dimension_handle"]], self.scale) for d in items]
+        lines = [s[1] for s in shapes]
+        pairs, arrows = linear_pairs(items, lines), arrow_pairs(shapes)
         for i, old in enumerate(items):
-            if not pairs:
+            if not pairs and not arrows:
                 break
-            if not old.get("text_at_mm") or not any(i in pair for pair in pairs):
+            crossed = any(i in pair for pair in pairs)
+            obstructed = any(i in pair for pair in arrows)
+            if not (crossed and old.get("text_at_mm") or obstructed) or old["kind"] == "angular":
                 continue
             trial, leaders = self.rebuild(doc, items[:i] + items[i + 1:])
-            moved = trial.flip_text(doc, old, leaders)
+            if crossed and old.get("text_at_mm"):
+                moved = trial.flip_text(doc, old, leaders)
+            elif old["kind"] in ("horizontal", "vertical"):
+                moved = trial.plan(doc, old, options=trial.open_lanes(doc, old), leaders=leaders)
+            else:
+                # A replacement leader must miss the ink of every other dimension.
+                opts = trial.routes(doc, old, self.limits[old["view"]], set(), 0)
+                moved = trial.plan(doc, old, options=opts, leaders=lines[:i] + lines[i + 1:])
             if not moved:
                 continue
             new_lines = trial.ink[-2]
-            if len(self.lines.query(new_lines, predicate="crosses")) > len(self.lines.query(lines[i], predicate="crosses")):
+            before = len(self.lines.query(lines[i], predicate="crosses"))
+            if len(self.lines.query(new_lines, predicate="crosses")) > before:
                 continue
             remaining = linear_pairs(items, lines[:i] + [new_lines] + lines[i + 1:])
-            if not remaining.keys() < pairs.keys():
+            if not remaining.keys() <= pairs.keys() or (crossed and remaining.keys() == pairs.keys()):
                 continue
             moved["dimension_handle"] = create(doc, moved, self.scale).dxf.handle
             verify(doc, moved)
             remove_dimension(doc, old)
             items[i], lines[i], pairs = moved, new_lines, remaining
+            # plan() rejects any penetration in either direction against all fixed objects.
+            arrows = {pair: pts for pair, pts in arrows.items() if i not in pair}
             self.ink, self.labels, self.spans = trial.ink, trial.labels, trial.spans
             self.refresh()
+        return arrows
 
     def fit_chain(self, doc, items, chain):
         """Free a shared datum by moving outside text to the other end of its own ruler."""
@@ -548,12 +572,7 @@ class Layout:
 
     def arrow_clash(self, doc, group, items):
         shapes = [geometry(doc.entitydb[d["dimension_handle"]], self.scale) for d in items]
-        interiors = [tips.buffer(-1e-6) for _, _, tips in shapes]
-        return any(
-            interiors[i].intersects(other) or interiors[j].intersects(shapes[i][1])
-            for i, d in enumerate(items) if d in group
-            for j, (_, other, _) in enumerate(shapes) if i != j
-        )
+        return any(items[i] in group or items[j] in group for i, j in arrow_pairs(shapes))
 
     def distribute(self, doc, items, group):
         """Pack a shared row on either side. Return any requests that need the parent view."""
@@ -608,13 +627,13 @@ class Layout:
                 blocked.add(i)
             else:
                 hits.setdefault(i, set()).add(j)
-        possible = (i for i in range(len(choices)) if i not in blocked and hits.get(i, set()) != old)
+        possible = (i for i in range(len(choices)) if i not in blocked and (not old or hits.get(i, set()) != old))
         for i in sorted(possible, key=lambda i: (len(hits.get(i, ())), choices[i][1]))[:160]:
             yield choices[i]
 
     def check_saved(self, doc, items):
         """Read actual dimension blocks. A soft layout penalty is not a clearance check."""
-        lines = []
+        shapes = []
         for item in items:
             dim = doc.entitydb[item["dimension_handle"]]
             self.remember(doc, {**item, "paper_at_mm": Vec2(dim.dxf.defpoint) * self.scale})
@@ -622,26 +641,53 @@ class Layout:
             if metric is None:
                 raise ValueError(f"重新打开 DXF 后发现尺寸冲突 {item['dimension_handle']}。")
             self.reserve(metric)
-            lines.append(metric[2])
-        leaders = leader_crossings(items, lines)
-        return leaders + [
+            shapes.append(metric[1:])
+        lines = [s[1] for s in shapes]
+        return leader_crossings(items, lines) + [
             crossing(items, pair, sorted(points), "linear")
             for pair, points in sorted(linear_pairs(items, lines).items())
+        ] + [
+            crossing(items, pair, sorted(points), "arrow")
+            for pair, points in sorted(arrow_pairs(shapes).items())
         ]
+
+
+def arrow_pairs(shapes):
+    """One pair per two DIMENSION objects. Keep hits inside the actual arrow solids."""
+    pairs = {}
+    for kind in (1, 2):
+        tree = STRtree([s[kind] for s in shapes])
+        for i, (_, _, tips) in enumerate(shapes):
+            inside = tips.buffer(-1e-6)
+            for j in tree.query(inside, predicate="intersects"):
+                if i == j or (kind == 2 and j < i):
+                    continue
+                overlap = inside.intersection(shapes[j][kind])
+                for part in getattr(overlap, "geoms", [overlap]):
+                    pt = part.representative_point()
+                    pairs.setdefault(tuple(sorted((i, int(j)))), set()).add((pt.x, pt.y))
+    return pairs
+
+
+def ruling(kind, lines):
+    """A change from an extension-only hit to a hit on the ruler is a new conflict."""
+    if kind not in ("horizontal", "vertical"):
+        return lines
+    fixed = int(kind == "horizontal")
+    return MultiLineString([
+        s for s in getattr(lines, "geoms", [lines])
+        if abs(s.bounds[fixed] - s.bounds[fixed + 2]) < 1e-6
+    ])
 
 
 def linear_pairs(items, lines):
     """Use the rendered dimension lines, including outside tails. Ignore extension lines."""
     owners, segments = [], []
     for i, (item, shape) in enumerate(zip(items, lines, strict=True)):
-        if item["kind"] not in ("horizontal", "vertical"):
-            continue
-        fixed = int(item["kind"] == "horizontal")
-        for line in getattr(shape, "geoms", [shape]):
-            bounds = line.bounds
-            if abs(bounds[fixed] - bounds[fixed + 2]) < 1e-6:
+        if item["kind"] in ("horizontal", "vertical"):
+            for segment in ruling(item["kind"], shape).geoms:
                 owners.append(i)
-                segments.append(line)
+                segments.append(segment)
     pairs = {}
     if segments:
         for a, b in STRtree(segments).query(segments, predicate="crosses").T:
@@ -718,10 +764,11 @@ def reroute_leaders(doc, layout, items, *, transfer=None):
         # Projected outlines, cut marks and view extents never move.
         trial = copy(empty)
         trial.labels, trial.ink, trial.spans = empty.labels.copy(), empty.ink.copy(), {}
-        leaders = set()
+        leaders, kinds = set(), {}
         for k, (text, lines, arrows) in enumerate(shapes):
             if k == i:
                 continue
+            kinds[len(trial.ink)] = items[k]["kind"]
             if k in radial:
                 leaders.add(len(trial.ink))
             if i not in radial:
@@ -729,7 +776,7 @@ def reroute_leaders(doc, layout, items, *, transfer=None):
             trial.labels.append(text)
             trial.ink.extend((lines, arrows))
         trial.refresh()
-        prior = shapes[i][1], None if i in radial else leaders
+        prior = shapes[i][1], None if i in radial else leaders, kinds
         replacement = trial.place(doc, spec, previous=prior)
         if replacement:
             remove_dimension(doc, spec)

@@ -58,6 +58,12 @@ if ($result.sectioned_hole_count -or $missing) {
 if ($result.leader_crossing_count) {
     "引线交叉待核 $($result.leader_crossing_count) 对，见 review.json 的 leader_crossings"
 }
+if ($result.linear_crossing_count) {
+    "线性尺寸线交叉待核 $($result.linear_crossing_count) 对，见 review.json 的 linear_crossings"
+}
+if ($result.arrow_obstruction_count) {
+    "箭头遮挡待核 $($result.arrow_obstruction_count) 对，见 review.json 的 arrow_obstructions"
+}
 if ($Assist) {
     foreach ($entry in $result.checks.PSObject.Properties) {
         "$($entry.Name)  $($entry.Value.count) 项  $($entry.Value.action)"

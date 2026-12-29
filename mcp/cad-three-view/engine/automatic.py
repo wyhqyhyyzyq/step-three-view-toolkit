@@ -27,7 +27,13 @@ from job import (
 )
 from local_sections import local_sections
 from machining import unresolved_levels
-from placement import Layout, geometry, reroute_leaders
+from placement import (
+    Layout,
+    geometry,
+    linear_pairs,
+    remove_dimension,
+    reroute_leaders,
+)
 from pocket_sections import add_pocket_cuts, annotate_recesses, rectangular_pockets
 from project_step import project, read_step
 from recognition import (
@@ -134,6 +140,9 @@ class Supplement:
         moved = trial.plan(doc, item, leaders=leaders)
         if not moved:
             return False
+        lines = [s[1] for s in shapes] + [trial.ink[-2]]
+        if any(len(self.items) in pair for pair in linear_pairs([*self.items, moved], lines)):
+            return False
         moved["dimension_handle"] = create(doc, moved, trial.scale).dxf.handle
         verify(doc, moved)
         self.layout = trial
@@ -171,6 +180,19 @@ class Supplement:
                 for spec, _ in targets:
                     select.items.remove(spec)
             layout.replace(doc, items, group, added)
+
+    def restore_centres(self, select, items, originals, required, blocked):
+        """Only after local reflow fails, use the verified parent circle instead of a projected axis."""
+        for i, d in enumerate(items.copy()):
+            if not any(i in pair for pair in blocked) or d["feature"] not in originals:
+                continue
+            _, direct = originals[d["feature"]]
+            if (d["kind"] == direct["kind"] and direct["point_b"] == "center"
+                    and any(axis["circle"] == direct["edge_b"] for axis in d["axes"])
+                    and self.transfer_location(select, direct, required)):
+                remove_dimension(select.doc, d)
+                items.remove(d)
+                blocked = {pair for pair in blocked if i not in pair}
 
     def recover(self, select, recovered):
         # Reuse a matching parent before making an extra page for one callout.
@@ -287,8 +309,11 @@ def place_dimensions(select, layout, plan, supplement=None, recovered=None):
             doc, layout, items, transfer=lambda item: supplement.transfer_location(select, item, required)
         )
         supplement.separate_arrows(select, layout, items, originals, required)
+    blocked = layout.separate_rulers(doc, items)
+    if supplement:
+        if blocked:
+            supplement.restore_centres(select, items, originals, required, blocked)
         supplement.layout.separate_rulers(supplement.select.doc, supplement.items)
-    layout.separate_rulers(doc, items)
     return items, derived
 
 
@@ -334,8 +359,8 @@ def save_draft(select, meta, evidence, stage, layout, items, derived, *, crossin
     hits = Layout(reopened, scale, layout.limits).check_saved(reopened, items)
     for hit in hits:
         crossings.append({"sheet": sheet, **hit})
-        label = "线性尺寸线" if hit["kind"] == "linear" else "引线"
-        select.gaps.append(f"{sheet}.dxf {label}交叉待核 " + " / ".join(
+        label = {"linear": "线性尺寸线交叉", "leader": "引线交叉", "arrow": "箭头遮挡"}[hit["kind"]]
+        select.gaps.append(f"{sheet}.dxf {label}待核 " + " / ".join(
             f"{name} {' '.join(text)} [{handle}]"
             for name, text, handle in zip(hit["features"], hit["displayed"], hit["handles"], strict=True)
         ))
@@ -362,9 +387,16 @@ def extra_sheet(select, stage, folder, cuts, pending, faces, start, holes, pocke
     (folder / "sheet.dxf").rename(folder / "base.dxf")
     doc = ezdxf.readfile(folder / "base.dxf")
     view = View(doc, parent.geo, parent.name, meta)
-    # Keep the witness lanes free on busy enlarged parent views.
-    if not detail and len(select.items) > 24:
-        view.mark_setback = [min(24, view.bounds[0] - 35), min(42, 235 - view.bounds[2])]
+    # More than two ordinates within one 4 mm arrow length cannot simply
+    # alternate sides. Keep a parent lane clear of the cutting symbols.
+    ordinates = sorted({
+        d["expected_mm"] * parent.scale for d in select.items
+        if d.get("_original", {}).get("view") == parent.name and d["feature"].endswith(" 定位Y")
+    })
+    crowded = any(b - a < 4 for a, b in zip(ordinates, ordinates[2:], strict=False))
+    setbacks = [min(24, view.bounds[0] - 35), min(42, 235 - view.bounds[2])]
+    if not detail and (len(select.items) > 24 or crowded and min(setbacks) >= 6):
+        view.mark_setback = setbacks
     extra = Selection(doc, {view.name: view}, {"dimensions": select.proposals})
     extra.threads = select.threads
     for group in select.hole_groups:
@@ -474,12 +506,14 @@ def annotate_sections(select, stage, folder, shape, faces, axial, holes, path, p
 
 def clearance_report(crossings, has_dimensions):
     """Keep ruler/ruler pairs separate from leaders on every saved sheet."""
-    details = {"leader_crossings": [], "linear_crossings": []}
+    details = {"leader_crossings": [], "linear_crossings": [], "arrow_obstructions": []}
     for hit in crossings:
-        details[hit["kind"] + "_crossings"].append(hit)
+        name = hit["kind"]
+        details["arrow_obstructions" if name == "arrow" else name + "_crossings"].append(hit)
     return {
         "leader_crossing_count": len(details["leader_crossings"]),
         "linear_crossing_count": len(details["linear_crossings"]),
+        "arrow_obstruction_count": len(details["arrow_obstructions"]),
         "dxf_dimension_clearance_check": (
             "review_required" if crossings else "passed" if has_dimensions else "not_applicable"
         ),
@@ -609,12 +643,12 @@ def auto_job(req, stage):
             select, meta, sections, geo["net_volume_mm3"], supplement=page, local=local, recovered=recovered
         )
         crossings = []
-        if req.get("assist"):
-            if not page:
-                reroute_leaders(doc, prepared[0], prepared[1])
-            else:
+        if page:
+            if recovered is not None:
                 page.recover(select, recovered)
-                reroute_leaders(page.select.doc, page.layout, page.items)
+            reroute_leaders(page.select.doc, page.layout, page.items)
+        elif recovered is not None:
+            reroute_leaders(doc, prepared[0], prepared[1])
         items, derived_count = save_draft(select, meta, sections + local, stage, *prepared, crossings=crossings)
         extra = save_extra(select, stage, folder, page, crossings=crossings) if page else None
     if single and not path and not gear:

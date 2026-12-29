@@ -214,6 +214,7 @@ def check(path, stage, mode, **options):
     assert summary["gap_count"] == len(report["coverage_gaps"])
     assert summary["leader_crossing_count"] == len(report["leader_crossings"]) == int(name == "tube")
     assert summary["linear_crossing_count"] == len(report["linear_crossings"]) == 0
+    assert summary["arrow_obstruction_count"] == len(report["arrow_obstructions"]) == 0
     clearance = "review_required" if name == "tube" else "passed" if items else "not_applicable"
     assert summary["dxf_dimension_clearance_check"] == report["dxf_dimension_clearance_check"] == clearance
     if name == "tube":
@@ -545,6 +546,7 @@ def compare_baseline(before, after):
                     b.pop("leader_crossings")
                     b.pop("leader_crossing_count")
                     assert b.pop("linear_crossings") == [] and b.pop("linear_crossing_count") == 0
+                    assert b.pop("arrow_obstructions") == [] and b.pop("arrow_obstruction_count") == 0
                 assert a == b, p
             elif p.suffix == ".png":
                 with Image.open(p) as a, Image.open(q) as b:

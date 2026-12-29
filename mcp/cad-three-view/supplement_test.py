@@ -13,7 +13,7 @@ import ezdxf
 sys.path.insert(0, str(Path(__file__).resolve().parent / "engine"))
 
 from annotation import create, verify
-from automatic import Supplement, place_dimensions
+from automatic import Supplement, clearance_report, place_dimensions
 from job import draw_frame
 from placement import Layout, reroute_leaders
 
@@ -186,14 +186,15 @@ class SupplementTests(unittest.TestCase):
         )
         self.assertFalse(Layout(doc, 1, extra.layout.limits).check_saved(doc, extra.items))
 
-    def test_shared_axis_arrows_split_without_changing_their_tangents(self):
+    def shared_axes(self):
         main, extra = drawing(300), drawing(300)
-        doc, layout = main.select.doc, main.layout
+        doc = main.select.doc
         model = doc.modelspace()
         group, originals = [], {}
         for i, spec in enumerate(main.select.items[1:3]):
             y, x = 105 + i * 2, 207 + i * 7
-            doc.entitydb[spec["edge_b"]].dxf.center = (125 + i * 20, y)
+            for page in (main, extra):
+                page.select.doc.entitydb[spec["edge_b"]].dxf.center = (125 + i * 20, y)
             axis = model.add_line((140, y), (160, y), dxfattribs={"layer": "CENTER"})
             record = {
                 "circle": spec["edge_b"],
@@ -215,6 +216,33 @@ class SupplementTests(unittest.TestCase):
             verify(doc, d)
             originals[spec["feature"]] = (spec, spec.copy())
             group.append(d)
+        return main, extra, group, originals
+
+    def test_arrow_transfer_requires_original_circle_and_no_dependency(self):
+        main, extra, items, originals = self.shared_axes()
+        first, second = list(originals)
+        blocked = {(0, 1)}
+        extra.restore_centres(main.select, items, originals, set(originals), blocked)
+        self.assertFalse(extra.items)
+        direct = originals[first][1]
+        real_circle = direct["edge_b"]
+        direct["edge_b"] = originals[second][1]["edge_b"]
+        extra.restore_centres(main.select, items, originals, {second}, blocked)
+        self.assertFalse(extra.items)
+        direct["edge_b"] = real_circle
+        extra.restore_centres(main.select, items, originals, {second}, blocked)
+        [moved] = extra.items
+        self.assertEqual(moved["edge_b"], real_circle)
+        self.assertEqual(moved["point_b"], "center")
+        self.assertEqual(moved["sources"], direct["sources"])
+        self.assertEqual(moved["displayed"], ["5.00"])
+        self.assertEqual(len(items), 1)
+        self.assertEqual(len(main.select.doc.modelspace().query("DIMENSION")), 1)
+        verify(extra.select.doc, moved)
+
+    def test_shared_axis_arrows_split_without_changing_their_tangents(self):
+        main, extra, group, originals = self.shared_axes()
+        doc, layout = main.select.doc, main.layout
         axes = [d["axes"] for d in group]
         self.assertTrue(layout.arrow_clash(doc, group, group))
         extra.separate_arrows(main.select, layout, group, originals, set())
@@ -256,6 +284,20 @@ class SupplementTests(unittest.TestCase):
             items.append(item)
         layout = Layout(doc, 1, {"section_A": (236, 125, 286, 137)})
         self.assertTrue(layout.arrow_clash(doc, items, items))
+        with TemporaryDirectory() as folder:
+            path = Path(folder) / "arrows.dxf"
+            doc.saveas(path)
+            prior = ezdxf.readfile(path)
+            hits = Layout(prior, 1, layout.limits).check_saved(prior, items)
+            [hit] = hits
+            self.assertEqual(hit["kind"], "arrow")
+            self.assertEqual(len(hit["points_paper_mm"]), 2)
+            summary, details = clearance_report(hits, True)
+            self.assertEqual(summary["leader_crossing_count"], 0)
+            self.assertEqual(summary["linear_crossing_count"], 0)
+            self.assertEqual(summary["arrow_obstruction_count"], 1)
+            self.assertEqual(summary["dxf_dimension_clearance_check"], "review_required")
+            self.assertEqual(details["arrow_obstructions"], [hit])
         layout.separate_counterbores(doc, items)
         self.assertFalse(layout.arrow_clash(doc, items, items))
         self.assertEqual({d["measured_mm"] for d in items}, {3, 5})

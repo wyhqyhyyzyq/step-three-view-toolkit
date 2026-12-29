@@ -49,7 +49,7 @@ class FeatureChecks(unittest.TestCase):
         self.assertTrue(self.brief["manual_review_required"])
         self.assertEqual(self.brief["warnings"], report["warnings"])
         self.assertEqual(self.brief["linear_crossing_count"], 0)
-        for category_name in ("crossings", "linear_crossings"):
+        for category_name in ("crossings", "linear_crossings", "arrows"):
             self.assertEqual(inspect_job(self.root, self.job, category_name)["items"], [])
         self.assertEqual(category("sheet.dxf 线性尺寸线交叉待核"), "layout")
         [hole] = inspect_job(self.root, self.job, "holes/0")["items"]

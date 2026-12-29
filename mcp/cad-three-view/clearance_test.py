@@ -14,7 +14,7 @@ sys.path.insert(0, str(Path(__file__).resolve().parent / "engine"))
 from annotation import create
 from automatic import clearance_report, draft_state, save_draft
 from job import digest, draw_frame, read
-from placement import Layout, leader_crossings
+from placement import Layout, leader_crossings, ruling
 
 
 class ClearanceTests(unittest.TestCase):
@@ -161,7 +161,7 @@ class ClearanceTests(unittest.TestCase):
                 summary["dxf_dimension_clearance_check"], "review_required"
             )
             self.assertEqual(
-                findings, {"leader_crossings": [], "linear_crossings": hits}
+                findings, {"leader_crossings": [], "linear_crossings": hits, "arrow_obstructions": []}
             )
             self.assertEqual(hit["points_paper_mm"], [[110, 71]])
             self.assertEqual(hit["displayed"], [["Ø16.93"], ["8.47"]])
@@ -195,6 +195,14 @@ class ClearanceTests(unittest.TestCase):
                     "measured_mm",
                 ):
                     self.assertEqual(a[key], b[key])
+
+    def test_reroute_must_not_promote_a_witness_only_hit_to_the_ruler(self):
+        lines = MultiLineString([[(1, 1), (8, 1)], [(1, -3), (1, 3)]])
+        witness_only = LineString([(0, -1), (3, -1)])
+        new_hit = LineString([(4, -1), (4, 2)])
+        self.assertTrue(witness_only.crosses(lines) and new_hit.crosses(lines))
+        self.assertFalse(witness_only.crosses(ruling("horizontal", lines)))
+        self.assertTrue(new_hit.crosses(ruling("horizontal", lines)))
 
     def test_linear_pairs_exclude_witness_lines_self_and_end_contacts(self):
         from placement import linear_pairs
