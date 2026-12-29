@@ -1,0 +1,171 @@
+"""Machined features must survive STEP export and editable DXF read-back."""
+
+import math
+import sys
+import unittest
+from pathlib import Path
+from tempfile import TemporaryDirectory
+
+import ezdxf
+from test_models import box, chamfered_plate, cut, cylinder, four_rows, fuse, save
+
+sys.path.insert(0, str(Path(__file__).resolve().parent / "engine"))
+from annotation import create, verify, witness
+from automatic import auto_job
+from job import draw_frame, read
+
+
+class DrawingWitnesses(unittest.TestCase):
+    def test_half_angle_and_polyline_extreme_after_save(self):
+        doc = ezdxf.new("R2018")
+        draw_frame(doc, {"sha256": "0" * 64, "net_volume_mm3": 0}, 1, True)
+        model = doc.modelspace()
+        first = model.add_line((55, 90), (75, 90))
+        other = model.add_line((55, 90), (75, 90 + 20 * math.tan(math.radians(45.005))))
+        spec = {
+            "kind": "angular",
+            "edge_a": first.dxf.handle,
+            "edge_b": other.dxf.handle,
+            "paper_at_mm": [80, 100],
+        }
+        spec["dimension_handle"] = create(doc, spec, 1).dxf.handle
+        poly = model.add_lwpolyline([(70, 70), (80, 55), (90, 60)])
+        with TemporaryDirectory() as tmp:
+            path = Path(tmp) / "corner.dxf"
+            doc.saveas(path)
+            check = ezdxf.readfile(path)
+        verify(check, spec)
+        self.assertEqual(spec["displayed"], ["45.01°"])
+        edge = check.entitydb[poly.dxf.handle]
+        self.assertEqual(tuple(witness(edge, "vertex:1")), (80, 55))
+        with self.assertRaises(ValueError):
+            witness(edge, "vertex:-1")
+
+
+def flange(perturb=0, square=False):
+    base = box(80, 80, 8, (-40, -40, 0)) if square else cylinder(0, 0, 0, 40, 8)
+    base = cut(base, cylinder(0, 0, -1, 9, 12))
+    for i in range(4):
+        angle = math.radians(45 + i * 90 + (perturb if i == 0 else 0))
+        base = cut(base, cylinder(30 * math.cos(angle), 30 * math.sin(angle), -1, 3, 12))
+    return base
+
+
+def block():
+    body = cut(box(110, 66, 30), box(29, 70, 15, (82, -2, 19)))
+    body = fuse(body, cylinder(36, 33, 30, 14, 8))
+    body = cut(body, cylinder(36, 33, -1, 6, 42))
+    return cut(body, box(36, 24, 7, (18, 21, -1)))
+
+
+class MachinedFeatures(unittest.TestCase):
+    def draw(self, body, mode="quote", front=(0, 0, 1)):
+        tmp = TemporaryDirectory()
+        self.addCleanup(tmp.cleanup)
+        p = Path(tmp.name)
+        source = p / "source.stp"
+        save(body, source)
+        out = p / "test"
+        out.mkdir()
+        self.review = auto_job({"source": source, "mode": mode, "front": front, "right": (1, 0, 0)}, out)
+        self.report = read(out / "review.json")
+        self.items = read(out / "dimensions.json")["items"]
+        self.extra = []
+        if self.review["supplement_dimension_count"]:
+            self.extra = read(out / "supplement_dimensions.json")["items"]
+            self.supplement = ezdxf.readfile(out / "supplement.dxf")
+            self.assertFalse(self.supplement.audit().has_errors)
+            self.assertEqual(len(self.extra), len(self.supplement.modelspace().query("DIMENSION")))
+            self.assertTrue(all(i["points_verified"] for i in self.extra))
+        self.file = ezdxf.readfile(out / "sheet.dxf")
+        self.assertFalse(self.file.audit().has_errors)
+        self.assertTrue(all(i["points_verified"] for i in self.items))
+        self.features = {d["feature"]: d["displayed"][0] for d in self.items}
+        self.labels = list(self.features.values())
+
+    def test_flange(self):
+        self.draw(flange())
+        self.assertEqual(self.labels.count("Ø80.00"), 1, self.features)
+        self.assertNotIn("80.00", self.labels)
+        self.assertNotIn("40.00", self.labels)
+        # At 1:2 the central cut is too close to either bolt row for shared arrows.
+        # Its unique diameter must use the two walls of the actual central through bore.
+        [bore] = [i for i in self.items + self.extra if i["displayed"] == ["Ø18.00"]]
+        page, doc = self.report, self.file
+        if bore in self.extra:
+            page, doc = self.report["supplement"], self.supplement
+        verify(doc, bore)
+        self.assertTrue(bore["true_diameter"])
+        self.assertAlmostEqual(bore["measured_mm"], 18)
+        [section] = [s for s in page["sections"] if bore["view"] == "section_" + s["id"].split("-")[0]]
+        [hole] = [b for b in section["bores"] if b["hole"] == bore["witness_id"]]
+        [part] = hole["parts"]
+        self.assertEqual(part["cylinder_face"], bore["cylinder_face"])
+        self.assertCountEqual(part["walls"], (bore["edge_a"], bore["edge_b"]))
+        self.assertAlmostEqual(part["diameter_mm"], 18)
+        for (x, y, z), height in zip(sorted(part["ends_3d"], key=lambda pt: pt[2]), (0, 8), strict=True):
+            self.assertAlmostEqual(math.hypot(x, y), 0)
+            self.assertAlmostEqual(z, height)
+        self.assertIn("4×Ø6.00 EQS", self.labels)
+        self.assertIn("Ø60.00", self.labels)
+        self.assertIn("45.00°", self.labels)
+        pcd = next(i for i in self.items if i["feature"].endswith("孔组分布圆"))
+        member = self.file.entitydb[pcd["bolt_circle"]["members"][-1]]
+        member.dxf.center += (0.02, 0, 0)
+        with self.assertRaisesRegex(ValueError, "孔心偏离"):
+            verify(self.file, pcd)
+
+    def test_irregular_pattern(self):
+        self.draw(flange(1))
+        self.assertNotIn("Ø60.00", self.labels)
+        self.assertTrue(any("定位" in key for key in self.features))
+
+    def test_square_plate_is_not_a_round_envelope(self):
+        self.draw(flange(square=True))
+        self.assertNotIn("Ø80.00", self.labels)
+        self.assertEqual(self.labels.count("80.00"), 2)
+
+    def test_boss_and_step(self):
+        self.draw(block(), "professional")
+        for expected in ("Ø28.00", "8.00", "28.00", "11.00", "110.00", "66.00", "38.00"):
+            self.assertIn(expected, self.labels, self.features)
+        pocket = [
+            (i["feature"].split()[-1], i["displayed"][0])
+            for i in self.items + self.extra
+            if i["feature"].startswith("pockets/")
+        ]
+        self.assertCountEqual(pocket, [("腔长", "36.00"), ("腔宽", "24.00"), ("腔深", "6.00")])
+        self.assertEqual(self.review["unplaced_count"], 0)
+        self.assertEqual(self.review["supplement_section_count"], 1)
+
+    def test_fractional_bore_and_oblique_chamfer(self):
+        plate = chamfered_plate(80, 60, 12, 4, 4, 7 / 4)
+        self.draw(cut(plate, cylinder(30, 26, -1, 12.7 / 3, 14)))
+        self.assertIn("4×29.74°", self.labels)
+        self.assertIn("4×4.00", self.labels)
+        bore = next(i for i in self.items if i["displayed"] == ["Ø8.47"])
+        self.assertAlmostEqual(bore["measured_mm"], 25.4 / 3, places=7)
+
+    def test_opposite_counterbores(self):
+        plate = box(100, 60, 16)
+        for x, y, z in [(20, 15, -1), (75, 40, 11)]:
+            plate = cut(cut(plate, cylinder(x, y, -1, 3, 18)), cylinder(x, y, z, 6, 6))
+        self.draw(plate, "professional")
+        seats = [i for i in self.items if i["feature"].endswith("沉孔直径")]
+        self.assertEqual(len({i["view"] for i in seats}), 2)
+        self.assertTrue(all(i.get("count", 1) == 1 and i["measured_mm"] == 12 for i in seats))
+
+    def test_shorter_rulers_stay_inside_the_overall_height(self):
+        self.draw(four_rows(), "professional")
+        outer = next(i for i in self.items if i["feature"] == "外形 Y")
+        offsets = [i for i in self.items if i["view"] == outer["view"] and i["feature"].endswith("定位Y")]
+        self.assertEqual(len(offsets), 4)
+        self.assertEqual(outer["view"], "left")
+        bound = outer["paper_at_mm"][0]
+        for item in offsets:
+            pos = item["paper_at_mm"][0]
+            self.assertLess((pos - bound) * (bound - 321), 0)
+
+
+if __name__ == "__main__":
+    unittest.main()

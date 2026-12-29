@@ -1,5 +1,4 @@
 """Place OCCT projections on a common first-angle sheet and retain DXF witnesses."""
-import hashlib
 import json
 import math
 import sys
@@ -9,7 +8,7 @@ import ezdxf
 from annotation import create, verify
 from ezdxf import bbox
 from ezdxf.enums import TextEntityAlignment
-from project_step import project, view_directions
+from project_step import digest, project, view_directions
 from render_sheet import render_sheet
 
 PAPER = (420.0, 297.0)
@@ -22,11 +21,10 @@ def read(path):
 
 
 def write(path, data):
-    path.write_text(json.dumps(data, ensure_ascii=False, indent=2, allow_nan=False), encoding="utf-8")
-
-
-def digest(path):
-    return hashlib.sha256(path.read_bytes()).hexdigest()
+    # Public regression fixtures pin dimension hashes. Keep that format and the human review.
+    options = {"indent": 2} if path.name in {"dimensions.json", "review.json"} else {"separators": (",", ":")}
+    with path.open("w", encoding="utf-8") as stream:
+        json.dump(data, stream, ensure_ascii=False, allow_nan=False, **options)
 
 
 def drawing_scale(limit):
@@ -69,7 +67,7 @@ def draw_frame(doc, geometry, scale, auto, parent=None):
     model.add_lwpolyline([point(a,b),point(c,b),point(c,d),point(a,d)],close=True,dxfattribs={"layer":"FRAME"})
     line(a,267,c,267)
     line(a,43,c,43)
-    label("补充断面图    2 / 2    与主图合用" if parent else "机械零件三视图",33,277,5)
+    label("补充剖视图    2 / 2    与主图合用" if parent else "机械零件三视图",33,277,5)
     label("第一角投影",401,277,4,TextEntityAlignment.MIDDLE_RIGHT)
     if parent:
         label({"front":"主视图", "top":"俯视图", "left":"左视图"}[parent],123,257,4,TextEntityAlignment.MIDDLE_CENTER)
@@ -96,13 +94,22 @@ def draw_frame(doc, geometry, scale, auto, parent=None):
             label(f"L_c = {geometry['path']['length_mm']:.2f} mm",129,31,4,style="NUM")
 
 
+def detail_scale(width, height, cuts):
+    sizes = [width, height, cuts[0].parent.scale, *(c.height for c in cuts)]
+    if any(not math.isfinite(size) or size <= 1e-10 for size in sizes):
+        raise ValueError("补页投影或断面范围退化，无法确定图纸比例。")
+    depth = max(c.height for c in cuts) / cuts[0].parent.scale
+    width = max(width, *(c.bounds().size.x for c in cuts))
+    cross = any(c.vertical for c in cuts)
+    room = {1: 135, 2: 80 if cross else 55, 3: 36}[len(cuts)]
+    return drawing_scale(min(143 / width, 164 / height, room / depth))
+
+
 def sheet_layout(bounds, auto, section, perpendicular_bores, cuts):
     if cuts:
         name = cuts[0].parent.name
         xmin, ymin, xmax, ymax = bounds[name]
-        height = max(c.height for c in cuts) / cuts[0].parent.scale
-        room = 135 if len(cuts) == 1 else 55
-        scale = drawing_scale(min(143 / (xmax-xmin), 164 / (ymax-ymin), room / height))
+        scale = detail_scale(xmax - xmin, ymax - ymin, cuts)
         return scale, {name: (123 - scale * (xmin+xmax)/2, 151 - scale * (ymin+ymax)/2)}
 
     f, t, left_bounds = (bounds[k] for k in ("front", "top", "left"))

@@ -2,9 +2,58 @@
 
 from collections import defaultdict
 
-from annotation import TOL
+from annotation import TOL, display_mm, support
 from ezdxf.math import Vec2, Vec3
+from interference import bounds
+from OCP.BRepBuilderAPI import BRepBuilderAPI_MakeFace
+from OCP.BRepExtrema import BRepExtrema_DistShapeShape
 from OCP.GeomAbs import GeomAbs_Plane, GeomAbs_Torus
+from OCP.gp import gp_Dir, gp_Pln, gp_Pnt
+
+
+def solid_span(shape, center, reach, direction):
+    """Use trimmed material, not a conservative box around an untrimmed surface."""
+    points = []
+    for side in (-1, 1):
+        origin = center + direction * (reach * side)
+        plane = gp_Pln(gp_Pnt(*origin), gp_Dir(*direction))
+        face = BRepBuilderAPI_MakeFace(plane, -reach, reach, -reach, reach).Face()
+        distance = BRepExtrema_DistShapeShape(shape, face)
+        if not distance.IsDone() or not distance.NbSolution():
+            return None
+        points.append(Vec3(distance.PointOnShape1(1).Coord()))
+    return points
+
+
+def check_curve_spans(select, shape):
+    """The polyline anchor and the independent solid measurement must print alike."""
+    if not any(e.dxftype() == "LWPOLYLINE" for v in select.views.values() for e in v.edges):
+        return
+    lo, hi = map(Vec3, bounds(shape))
+    center, reach = lo.lerp(hi), 1.5 * lo.distance(hi)
+    for item in list(select.items):
+        if not item["feature"].startswith("外形 "):
+            continue
+        v = select.views[item["view"]]
+        j = int(item["kind"] == "vertical")
+        direction = Vec3(v.geo[("screen_right", "screen_up")[j]])
+        ends = solid_span(shape, center, reach, direction)
+        anchors, value = support(select.doc, item)
+        if ends:
+            span = (ends[1] - ends[0]).dot(direction)
+            offsets = [v.point(p)[j] - a[j] for p, a in zip(ends, anchors, strict=True)]
+            # HLR tessellation has a 0.0015 mm chord error. Never round a
+            # disagreement away or override <> with a nominal measurement.
+            if max(map(abs, offsets)) <= 0.0015 + TOL and display_mm(span) == display_mm(value):
+                item["solid_extremes"] = {
+                    "axis": list(direction),
+                    "points_mm": [list(p) for p in ends],
+                    "span_mm": span,
+                    "projection_offsets_mm": offsets,
+                }
+                continue
+        select.items.remove(item)
+        select.gaps.append(item["feature"] + " 投影与实体极值未能相互核实，需检查实际端缘")
 
 
 def axial_planes(front, faces):

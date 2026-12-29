@@ -3,7 +3,11 @@ import argparse
 import hashlib
 import json
 import math
+import multiprocessing
+import os
 import tempfile
+from concurrent.futures import ProcessPoolExecutor
+from concurrent.futures.process import BrokenProcessPool
 from pathlib import Path
 
 import ezdxf
@@ -19,7 +23,7 @@ from OCP.HLRAlgo import HLRAlgo_Projector
 from OCP.HLRBRep import HLRBRep_Algo, HLRBRep_HLRToShape
 from OCP.IFSelect import IFSelect_RetDone
 from OCP.STEPControl import STEPControl_Reader
-from OCP.TopAbs import TopAbs_SHELL, TopAbs_SOLID
+from OCP.TopAbs import TopAbs_FACE, TopAbs_SHELL, TopAbs_SOLID
 
 
 def unit(vector):
@@ -88,6 +92,38 @@ def projected_curves(shape, normal, right):
     }
 
 
+def project_file_view(source, source_sha, direction):
+    # Reread the original STEP in an isolated OCCT process. Transferring a
+    # serialised intermediate shape can perturb the HLR coordinates.
+    if digest(source) != source_sha:
+        raise ValueError("投影期间源文件发生变化。")
+    shape, _, _ = read_step(source)
+    return projected_curves(shape, *direction)
+
+
+def project_views(source, source_sha, shape, directions, probed, workers):
+    pending = [d for d in directions.values() if d not in probed]
+    if workers and len(pending) > 1:
+        try:
+            with ProcessPoolExecutor(
+                max_workers=min(workers, len(pending) - 1), mp_context=multiprocessing.get_context("spawn")
+            ) as pool:
+                jobs = {d: pool.submit(project_file_view, source, source_sha, d) for d in pending[1:]}
+                probed[pending[0]] = projected_curves(shape, *pending[0])
+                for d, job in jobs.items():
+                    probed[d] = job.result()
+        except (BrokenProcessPool, OSError):
+            # A restricted host may not support worker processes. Keep exact
+            # projection for every missing view, with the same geometry checks.
+            pass
+    for d in pending:
+        if d not in probed:
+            probed[d] = projected_curves(shape, *d)
+    if digest(source) != source_sha:
+        raise ValueError("投影期间源文件发生变化。")
+    return probed
+
+
 def draw_curve(layout, curve, layer):
     attributes = {"layer": layer}
     kind = curve["type"]
@@ -103,8 +139,13 @@ def draw_curve(layout, curve, layer):
     raise ValueError(f"未知曲线类型 {kind}")
 
 
-def project(source, destination, directions, *, loaded=None):
-    digest = hashlib.sha256(source.read_bytes()).hexdigest()
+def digest(source):
+    with source.open("rb") as stream:
+        return hashlib.file_digest(stream, "sha256").hexdigest()
+
+
+def project(source, destination, directions, *, loaded=None, probed=None):
+    source_sha = digest(source)
     shape, source_units, volumes = loaded if loaded is not None else read_step(source)
     doc = ezdxf.new("R2018")
     doc.units = 4
@@ -113,8 +154,11 @@ def project(source, destination, directions, *, loaded=None):
     doc.layers.new("HIDDEN", dxfattribs={"linetype": "GBT_HIDDEN", "lineweight": 25})
     doc.layers.new("OUTLINE", dxfattribs={"lineweight": 50})
     views, groups, bounds = {}, {}, {}
+    # Process startup costs more than HLR on most small parts.
+    workers = min(2, (os.cpu_count() or 1) - 1) if len(shapes(shape, TopAbs_FACE)) >= 80 else 0
+    projections = project_views(source, source_sha, shape, directions, probed or {}, workers)
     for name, (normal, right) in directions.items():
-        curves = projected_curves(shape, normal, right)
+        curves = projections[normal, right]
         groups[name] = []
         for visibility, layer in (("hidden", "HIDDEN"), ("visible", "OUTLINE")):
             for curve in curves[visibility]:
@@ -139,12 +183,12 @@ def project(source, destination, directions, *, loaded=None):
     warnings = ["投影底图需补标零件尺寸、完成图纸排版并复核。DXF 与源 STEP 的动态关联未验证。"]
     if len(volumes) > 1:
         warnings.append("多实体分别列出体积；实体重叠与装配净体积需单独核查。")
-    evidence = {"source": source.name, "sha256": digest, "source_length_units": source_units,
+    evidence = {"source": source.name, "sha256": source_sha, "source_length_units": source_units,
                 "model_units": "mm", "solid_count": len(volumes), "bodies": volumes,
                 "net_volume_mm3": volumes[0]["volume_mm3"] if len(volumes) == 1 else None,
                 "curve_sampling_target_mm": 0.0015, "first_angle": True, "views": views,
                 "status": "review_required", "manual_review_required": True, "warnings": warnings}
-    if hashlib.sha256(source.read_bytes()).hexdigest() != digest:
+    if digest(source) != source_sha:
         raise ValueError("输入文件在读取期间发生变化，请重新运行。")
     dxf_path = destination / "projection.dxf"
     doc.saveas(dxf_path)
@@ -152,9 +196,8 @@ def project(source, destination, directions, *, loaded=None):
     expected = {e.dxf.handle for items in groups.values() for e in items}
     if reopened.units != 4 or {e.dxf.handle for e in reopened.modelspace()} != expected:
         raise ValueError("DXF 回读单位或投影实体记录与写入结果不一致。")
-    (destination / "geometry.json").write_text(
-        json.dumps(evidence, ensure_ascii=False, indent=2), encoding="utf-8"
-    )
+    with (destination / "geometry.json").open("w", encoding="utf-8") as stream:
+        json.dump(evidence, stream, ensure_ascii=False, separators=(",", ":"), allow_nan=False)
 
 
 def main():

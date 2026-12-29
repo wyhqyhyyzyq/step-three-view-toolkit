@@ -12,6 +12,9 @@ from zipfile import ZipFile
 
 ROOT = Path(__file__).resolve().parents[1]
 CASES = json.loads((ROOT / "docs/verification.json").read_text(encoding="utf-8"))["public_cases"]
+SECTIONS = json.loads((ROOT / "docs/section-preview/verification.json").read_text(encoding="utf-8"))[
+    "public_cases"
+]
 
 
 def checked(data, expected):
@@ -28,7 +31,7 @@ def prepare(name, folder, downloads, inputs):
             request = Request(
                 url,
                 headers={
-                    "User-Agent": "STEP-Three-View-Toolkit/2.1.1 (+https://github.com/wyhqyhyyzyq/step-three-view-toolkit)",
+                    "User-Agent": "STEP-Three-View-Toolkit/3.0.0 (+https://github.com/wyhqyhyyzyq/step-three-view-toolkit)",
                     "Accept": "application/zip,application/octet-stream,*/*",
                 },
             )
@@ -67,23 +70,20 @@ def run(name, root):
     job = root / json.loads(out)["job"]
     report = json.loads((job / "review.json").read_text(encoding="utf-8"))
     case = CASES[name]
+    expected = SECTIONS[name]
     extra = job / "supplement_dimensions.json"
     extra_sha = hashlib.sha256(extra.read_bytes()).hexdigest() if extra.is_file() else None
     matches = (
         report["solid_count"] == case["solids"]
-        and report["dimension_count"] == case["dimensions"]
-        and report["section_count"] == case["sections"]
-        and report["gap_count"] == case["gap_count"]
+        and all(report[key] == value for key, value in expected["counts"].items())
         and report["source_sha256"] == case["files"]["stp"][1]
         and (case["solids"] > 1 or set(report["engines"]) == {"quiddity", "draftwright"})
         and all(v["ok"] for v in report["engines"].values())
-        and report["supplement_dimension_count"] == case.get("extra_dimensions", 0)
-        and report["supplement_section_count"] == case.get("extra_sections", 0)
-        and extra_sha == case.get("extra_sha256")
-        and report["manual_review_required"] and report["status"] == "review_required"
+        and extra_sha == expected["extra_sha256"]
+        and report["manual_review_required"]
+        and report["status"] == "review_required"
         and report["draft_state"] == case["state"]
-        and hashlib.sha256((job / "dimensions.json").read_bytes()).hexdigest()
-        == case["dimension_sha256"]
+        and hashlib.sha256((job / "dimensions.json").read_bytes()).hexdigest() == expected["dimension_sha256"]
     )
     print(name, "一致" if matches else "有变化，请比较", report["draft_state"], job, flush=True)
     return matches

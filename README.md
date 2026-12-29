@@ -1,23 +1,32 @@
 # STEP / STP 转三视图
 
-将三维机械零件投影为同一张图上的主视、俯视和左视图。用模型几何计算体积，用投影边定位尺寸，交付可编辑 DXF、A3 PDF、PNG 和核查记录。
+**v3.0.0  ·  Windows  ·  Python 3.12**　从 STEP 实体生成第一角三视图、剖视与断面，输出可编辑的 DXF、A3 PDF、PNG 和逐项核查记录。
 
-**v2.1.1 · Windows · Python 3.12 · 第一角投影 · 本地运行**
+[报价版 ZIP](https://github.com/wyhqyhyyzyq/step-three-view-toolkit/releases/download/v3.0.0/step-three-view-quote.zip)　·　[专业版 ZIP](https://github.com/wyhqyhyyzyq/step-three-view-toolkit/releases/download/v3.0.0/step-three-view-professional.zip)　·　[SHA-256](https://github.com/wyhqyhyyzyq/step-three-view-toolkit/releases/download/v3.0.0/step-three-view-SHA256SUMS.txt)
 
-## v2.1.1 相比 v2.1.0 更新了什么
+## v3.0.0 相比上一正式版 v2.1.1
 
-**同一块孔槽板从 12 项精简到 8 项。** 省去的是能从对称轴和其他尺寸复算的 4 项定位。两个 `28.00` 分别控制槽长和孔距，仍然都标。
+**[NIST D906 散热板](https://www.nist.gov/document/nist-d2mi-modelszip)的主图从 20 项尺寸增加到 25 项，可见虚线从 337 条减到 99 条。** 两版使用同一份 STEP，主图均为 A3、1:1，净体积均为 22,869.37 mm³。下方是程序直接输出的两张图，点击可放大。
 
-| 变化 | 上一版 v2.1.0 | 当前版 v2.1.1 |
+| v2.1.1 · 原主图 | v3.0.0 · 新主图 |
+| --- | --- |
+| [![v2.1.1 散热板主图](docs/v3.0.0/D906-before.png)](docs/v3.0.0/D906-before.png) | [![v3.0.0 散热板主图](docs/v3.0.0/D906.png)](docs/v3.0.0/D906.png) |
+
+**看左下角俯视图和右上角左视图。** V3 为两个凸台各补出 Ø9.53 和高度 6.35，并在俯视图补出 C1.27。孔位由 60.32 显示为 60.33，实际测量值仍为 60.325 mm。与剖视或现有轮廓重复的 238 条虚线移入不打印的参考层。
+
+| 核对内容 | v2.1.1 | v3.0.0 |
 | --- | --- | --- |
-| 四个相同倒角 | 散热板左下角分标 `1.27` 和 `45.00°` | 合成 `4×C1.27`，移到右下角。尺寸不同的角另标 |
-| 等距孔和同形槽 | 同一孔列逐段标距，部分槽尺寸挤不下 | 孔距写成 `3×22.00(=66.00)`。同形槽合并长宽，各自高度保留 |
-| 散热板 D906 | `19.51` 靠近 A-A，四个通孔占用 B-B | `19.51` 移到俯视图。A-A、B-B 分别标沉孔，通孔见 [C-C 补页](docs/v2.1.1/D906-C.png) |
-| 同一批 18 件公开模型 | 80 项尺寸没排下，实绘 32 个断面 | 50 项没排下，实绘 34 个断面。16 个单件仍需补核，2 个装配仅出投影 |
+| D906 角孔 | [补页](docs/v3.0.0/D906-before-extra.png)只给一个断面 | [补页](docs/v3.0.0/D906-extra.png)分上、下排剖切，4×Ø3.25 只标一次 |
+| D906 复核 | 36 条待核记录 | 43 条待核记录。仍须核对台阶、重合倒角数量和凸台高度界线 |
+| 对向沉孔 | 两通孔合标，沉孔方向和深度缺失 | 两个断面各标 Ø6.00、沉孔 Ø12.00 和深度 5.00 |
+| 常用结构 | 齿形、螺旋线和密集孔群较难辨认 | 支持单件直齿内外齿轮的简化画法、外螺纹简画、均布孔和局部剖视。分度圆须有设计依据 |
+| 程序与安装 | 命令行与 MCP 一起安装，带 VTK | 默认无 VTK，MCP 按需安装。独立 ZIP 不带示例图库，运行时仍保留本地出图和回读脚本 |
 
-**从上次正式发布的 v1.0.0 升级**，现在只需把模型路径交给 `三视图.ps1`，程序会自动选边、布置尺寸并尝试补断面。原来的手动标注工具仍可用。
+**18 件公开样件复测**　主图和补页合计实绘尺寸 322 → 444，未排布 50 → 3，主图可见虚线 13,956 → 6,169。待核记录 1,152 → 1,205。16 个单件仍需补核，2 个装配只生成投影。尺寸排下后仍须核对孔壁、引线、基准与关联。
 
-[新旧图逐项对比](docs/更新记录.md) · [GitHub 发布页](https://github.com/wyhqyhyyzyq/step-three-view-toolkit/releases) · [报价版下载](https://github.com/wyhqyhyyzyq/step-three-view-toolkit/raw/refs/heads/main/downloads/v2.1.1/step-three-view-quote.zip) · [专业版下载](https://github.com/wyhqyhyyzyq/step-three-view-toolkit/raw/refs/heads/main/downloads/v2.1.1/step-three-view-professional.zip) · [回测范围与限制](docs/回测与代码审查.md)
+本地候选版 v2.1.2 未单独发布。V3 保留其对向沉孔、真形定位、半值进一和投影修复，进一步整合齿轮、加工特征、剖切与轻量化。若曾试用此候选版，建议新建独立环境，避免两种 OCP 混装。
+
+[逐件结果](docs/回测与代码审查.md)　·　[更新记录](docs/更新记录.md)　·　[齿轮与特征](docs/圆柱齿轮与特征标注.md)　·　[安装指南](docs/使用指南.md)
 
 ## 一条命令生成审图稿
 
@@ -29,66 +38,9 @@
 
 完整仓库默认报价模式，两个 ZIP 各自采用对应模式。需要指定用途时在路径后面加 `quote` 或 `professional`。运行结束后打开打印出的 `sheet.pdf` 和 `review.json`。如果另有 `supplement.pdf`，两页要一起看。有缺项先补核，只有投影时须另做零件标注。所有结果都需要工程师审图。
 
-[36 组回归记录](docs/verification.json) · [发布核对与安装板复现](docs/v2.1.1/发布核对.md)
-
-## 实际出图
-
-**组合沉孔长圆槽安装板** · 136.00 × 76.00 × 16.00 mm · A3 · 1:1
-
-![同一零件的三视图及两个过轴断面，四个相同倒角只标一次](docs/v2.1.1/mounting-plate.png)
-
-主图有 11 个可编辑尺寸。四处等边 45° 倒角写作 **4×C4.00**。三段等距孔标为 **3×36.00(=108.00)**。通孔、柱形沉孔和盲孔的规格放在 A-A、B-B。五项定位可从图面中心线与保留尺寸复算。按本件图面重建后，与原 STEP 的双向布尔差集均为空。
-
-| 查看原尺寸效果图 | 核对内容 |
-| --- | --- |
-| [三个相同倒角、一个不同](docs/v2.1.1/mixed-corners.png) · [四处圆角](docs/v2.1.1/round.png) · [非 45°](docs/v2.1.1/inclined-corners.png) | 3×C4.00 与 C6.00 分开，四个相同圆角用 4×R5.00，30.00° 保留角度和边长 |
-| [孔槽板专业版](docs/v2.1.1/plate.png) · [报价版](docs/v2.1.1/plate-quote.png) | 同一件 94.00 × 46.00 × 7.00 mm 板从 12 项减到 8 项。两处 28.00 分别控制槽长与纵向孔距 |
-| [相同双槽](docs/v2.1.1/twin-slots.png) · [FTC10 交叉孔](docs/v2.1.1/FTC10.png) | 槽长、槽宽合并数量。跨视图共用孔位前检查同一投影轴 |
-| [D906 散热板主图](docs/v2.1.1/D906.png) · [补充断面](docs/v2.1.1/D906-C.png) | 4×C1.27 与 98.27 分层，19.51 移至俯视图，C-C 补标 4×Ø3.25 |
-
-![NIST D906 上散热板，尺寸按视图和断面分布](docs/v2.1.1/D906.png)
-
-D906 为 [NIST 公开测试件](https://www.nist.gov/ctl/smart-connected-systems-division/smart-connected-manufacturing-systems-group/mbe-pmi-0)。本例另有一张补页，仍有 36 条待核记录，包含非平底孔、未解释的曲面与舍入边界。FTC10 也有未覆盖结构。两例用于检查自动排布和缺项提示。
-
 ## 选择用途
 
-|  | [报价三视图](报价三视图/README.md) | [专业三视图](专业三视图/README.md) |
-| --- | --- | --- |
-| 适用场景 | 询价、核料、评估加工难度 | 工程审图、设计沟通、加工前核对 |
-| 重点 | 端面总长、关键内外径、孔槽、壁厚、净体积、成形中心线 | 定形与定位尺寸、孔系与内腔、剖视与详图、基准和关联证据 |
-| 准备资料 | STEP/STP，已有报价表可用来交叉核对 | STEP/STP，已有设计图、版次和技术要求 |
-| 独立工具包 | **[下载报价版 ZIP](https://github.com/wyhqyhyyzyq/step-three-view-toolkit/raw/refs/heads/main/downloads/v2.1.1/step-three-view-quote.zip)** | **[下载专业版 ZIP](https://github.com/wyhqyhyyzyq/step-three-view-toolkit/raw/refs/heads/main/downloads/v2.1.1/step-three-view-professional.zip)** |
-
-两个安装包都带有投影引擎和 MCP 服务，解压任意一个即可按对应流程使用。克隆仓库可同时使用两版。首次安装需要下载 Python 依赖。[核对两个压缩包的 SHA-256](https://github.com/wyhqyhyyzyq/step-three-view-toolkit/raw/refs/heads/main/downloads/v2.1.1/step-three-view-SHA256SUMS.txt)
-
-## 先试一件偏心孔样件
-
-如需在使用前独立验证，下面的自测会构造一个偏心孔样件并检查五个 MCP 工具。已运行过启动器时，可直接使用 `.venv-cad-three-view` 中的 Python，跳过新建环境与装包。
-
-```powershell
-py -3.12 -m venv .venv
-$py = ".\.venv\Scripts\python.exe"
-& $py -m pip install -r .\mcp\cad-three-view\requirements.txt
-& $py .\mcp\cad-three-view\demo_test.py --workspace .\work\demo
-```
-
-打开 `work/demo/verification.json`，在 `auto_job` 指向的目录查看自动标注稿，在 `dimension_job` 指向的目录查看手动选边生成的 `sheet.pdf` 和 `sheet.dxf`。再次测试时换一个新目录。
-
-![偏心通孔测试件的第一角投影、六个尺寸与净体积](docs/v2.1.1/eccentric.png)
-
-测试件尺寸为 30.00 × 20.00 × 10.00 mm，通孔 Ø4.00 mm。孔心距左、下两边分别为 7.00 mm 和 4.00 mm。用偏心孔可以检查左右视向是否颠倒。实测体积为 **5874.34 mm³**，与长方体体积减去通孔体积的结果一致。[查看测试记录](docs/verification.json)
-
-## 换成自己的文件
-
-将模型放到 `input/`。在工作区根目录运行以下命令，生成本版的自动标注稿。单独解压的工具包默认采用对应模式，完整仓库默认采用报价模式。
-
-```powershell
-& $py .\mcp\cad-three-view\project.py .\input\part.stp --auto
-```
-
-到输出的 `output/auto-…` 目录打开 `sheet.pdf`、`sheet.png` 和 `sheet.dxf`，先查 `review.json` 的 `coverage_gaps`，再按 `dimensions.json` 核对尺寸。补页尺寸的几何证据保存在 `supplement_dimensions.json`。只需三视底图时省略 `--auto`。需要通过助手调用时运行 `& $py .\mcp\cad-three-view\configure.py`，只配置当前项目。
-
-[使用指南](docs/使用指南.md)介绍两种模式、五个 MCP 工具、图纸回读和测试。[技能目录与来源](docs/技能与来源.md)列出配套技能与依赖。
+[报价版](报价三视图/README.md) 优先核对净体积、孔槽和工序判断需要的尺寸。[专业版](专业三视图/README.md) 增加设计依据、图样与关联的审查要求。两版使用同一几何引擎，完整仓库可切换模式。
 
 ## 从底图到审图
 

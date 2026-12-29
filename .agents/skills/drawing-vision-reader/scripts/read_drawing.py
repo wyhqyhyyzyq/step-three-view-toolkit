@@ -15,12 +15,10 @@ import hashlib
 import json
 import math
 import re
-import sys
 import time
 from pathlib import Path
 from typing import Any
 
-import cv2
 import fitz  # PyMuPDF
 import numpy as np
 from PIL import Image
@@ -193,6 +191,8 @@ def _dedupe_items(items: list[dict[str, Any]]) -> list[dict[str, Any]]:
 
 
 def run_rapidocr_on_rgb(img_rgb: np.ndarray, tiled: bool = False) -> list[dict[str, Any]]:
+    import cv2
+
     ocr = get_ocr_engine()
     h, w = img_rgb.shape[:2]
 

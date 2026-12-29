@@ -9,7 +9,7 @@ from ezdxf.math import Vec2, Vec3
 from OCP.BRep import BRep_Tool
 from OCP.BRepAdaptor import BRepAdaptor_Curve
 from OCP.BRepAlgoAPI import BRepAlgoAPI_Common
-from OCP.BRepBuilderAPI import BRepBuilderAPI_MakeFace
+from OCP.BRepBuilderAPI import BRepBuilderAPI_MakeFace, BRepBuilderAPI_MakePolygon
 from OCP.BRepCheck import BRepCheck_Analyzer
 from OCP.BRepGProp import BRepGProp
 from OCP.BRepTools import BRepTools, BRepTools_WireExplorer
@@ -92,6 +92,18 @@ def sample_edge(edge, point, normal, tol):
     return sample, segment
 
 
+def join_wall(first, second):
+    """A seam can split a single straight wall. Never span a gap, a turn or a curve."""
+    if first[0] != "line" or second[0] != "line":
+        return False
+    a, b, c, d = *first[1:], *second[1:]
+    return (
+        b.distance(c) < 1e-7
+        and (b - a).dot(d - c) > 0
+        and abs((b - a).det(d - c)) < 1e-9 * (b - a).magnitude * (d - c).magnitude
+    )
+
+
 def boundary(face, wire, o, x, y, tol):
     normal = x.cross(y)
 
@@ -111,6 +123,8 @@ def boundary(face, wire, o, x, y, tol):
         sample, segment = sample_edge(edge, point, normal, tol)
         if edge.Orientation() == TopAbs_REVERSED:
             sample.reverse()
+            if segment[0] == "line":
+                segment = ("line", *sample)
         vertex = point(BRep_Tool.Pnt_s(walk.CurrentVertex()))
         if sample[0].distance(vertex) > TOL or (points and sample[0].distance(points[-1]) > TOL):
             raise ValueError("Broken section wire")
@@ -123,7 +137,14 @@ def boundary(face, wire, o, x, y, tol):
         or points[0].distance(points[-1]) > TOL
     ):
         raise ValueError("Open or incomplete wire")
-    return Boundary(points[:-1], segments)
+    outline = []
+    for seg in segments:
+        if outline and join_wall(outline[-1], seg):
+            seg = ("line", outline.pop()[1], seg[2])
+        outline.append(seg)
+    if len(outline) > 1 and join_wall(outline[-1], outline[0]):
+        outline[0] = ("line", outline.pop()[1], outline[0][2])
+    return Boundary(points[:-1], outline)
 
 
 def region(face, o, x, y):
@@ -145,12 +166,19 @@ def region(face, o, x, y):
     raise ValueError("Inconsistent material area")
 
 
-def plane_regions(shape, o, x, y, size, *, strict=False):
+def plane_regions(shape, o, x, y, size, *, strict=False, window=None):
     try:
         if max(abs(x.magnitude - 1), abs(y.magnitude - 1), abs(x.dot(y))) > 1e-9:
             raise ValueError("Invalid local axes")
         plane = gp_Pln(gp_Ax3(gp_Pnt(*o), gp_Dir(*x.cross(y)), gp_Dir(*x)))
-        surface = BRepBuilderAPI_MakeFace(plane, -size, size, -size, size).Face()
+        if window is None:
+            surface = BRepBuilderAPI_MakeFace(plane, -size, size, -size, size).Face()
+        else:
+            wire = BRepBuilderAPI_MakePolygon()
+            for p in window:
+                wire.Add(gp_Pnt(*(o + x * p.x + y * p.y)))
+            wire.Close()
+            surface = BRepBuilderAPI_MakeFace(plane, wire.Wire()).Face()
         common = BRepAlgoAPI_Common(shape, surface)
         if not common.IsDone() or not BRepCheck_Analyzer(common.Shape()).IsValid():
             raise ValueError("Invalid intersection")

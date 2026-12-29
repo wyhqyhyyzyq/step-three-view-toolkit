@@ -1,51 +1,65 @@
-"""True removed sections through measured axes. No projection line is used as a cut."""
+"""Sections through measured axes. Only exact material edges can witness dimensions."""
 
 from __future__ import annotations
 
+from itertools import combinations, pairwise
 from types import SimpleNamespace
 
 from annotation import TOL, support
+from compact import group_stations
 from cut_regions import material, plane_regions
 from ezdxf.enums import TextEntityAlignment
 from ezdxf.fonts import fonts
 from ezdxf.math import Vec2, Vec3
+from job import detail_scale
 from OCP.GeomAbs import GeomAbs_Cylinder
-from section_choice import Cut, find_cuts, match, pair_in_section
+from section_choice import Cut, best_bundle, cut_lines, find_cuts, match, pair_in_section, slot_proofs, source_walls
+from section_visibility import bore_proofs, draw_rear, retained_edges
 from witness_choices import section_details
 
 
-def draw(doc, parent, loops, o, x, y, scale, letter, cy, caption_y, lettering):
+def draw(doc, cut, scale, letter, cy, caption_y, lettering):
+    parent, loops, o, x, y = cut.parent, cut.regions, cut.origin, cut.x, cut.y
     m = doc.modelspace()
     for name, w in (("SECTION", 50), ("CUT", 50), ("HATCH", 25)):
         if name not in doc.layers:
             doc.layers.new(name, dxfattribs={"lineweight": w, "color": 7})
-    pts = [p for loop in loops for p in loop]
-    lo, hi = [Vec2(f(p.x for p in pts), f(p.y for p in pts)) for f in (min, max)]
+    lo, hi = cut.bounds()
     offset = Vec2(321, cy) / scale - lo.lerp(hi)
-    if (hi.x - lo.x) * scale > 143.001 or (hi.y + offset.y) * scale > caption_y - 10:
+    if (hi.x - lo.x) * scale > 143.001 or (hi.y + offset.y) * scale > caption_y - 10 + TOL:
         return None
     if (lo.y + offset.y) * scale < 45.5:
         return None
     hatches, edges, outline = material(m, loops, offset, scale)
+    rear = draw_rear(m, cut, edges, offset, cut.rear or ())
 
     def caption(text, point):
         return m.add_text(
             text, dxfattribs={"layer": "TEXT", "height": 4 / scale, "style": "NUM"}
         ).set_placement(point, align=TextEntityAlignment.MIDDLE_CENTER)
 
-    caption(f"{letter}-{letter}", Vec2(321, caption_y) / scale)
-    at = parent.point(o).y
-    for side, station in [(-1, parent.lo.x), (1, parent.hi.x)]:
-        tip = Vec2(station + side * 6 / scale, at)
-        shaft = tip - Vec2(0, 7 / scale)
-        m.add_line(
-            tip - Vec2(side * 3 / scale, 0), tip + Vec2(side * 6 / scale, 0), dxfattribs={"layer": "CUT"}
+    label = caption(f"{letter}—{letter}", Vec2(321, caption_y) / scale)
+    vertical = cut.vertical or abs(y.dot(parent.geo["screen_up"])) > 1 - 1e-9
+    j = int(vertical)
+    at = parent.point(o)[1 - j]
+    across, look = (Vec2(0, 1), Vec2(1, 0)) if j else (Vec2(1, 0), Vec2(0, 1))
+    # Slot centre witnesses remain on the true-shape view. Leave its first
+    # two dimension rows clear where a cutting symbol would obscure them.
+    setback = 26 if cut.slots and not cut.features and parent.name == "front" else 6
+    marks = []
+    setbacks = [6, 6] if j else getattr(parent, "mark_setback", [setback, setback])
+    for side, station, distance in zip((-1, 1), (parent.lo[j], parent.hi[j]), setbacks, strict=True):
+        tip = across * (station + side * distance / scale) + look * at
+        shaft = tip - look * (7 / scale)
+        step = across * (side / scale)
+        stroke = m.add_line(tip - step * 3, tip + step * 6, dxfattribs={"layer": "CUT"})
+        arrow = m.add_line(shaft, tip, dxfattribs={"layer": "CUT"})
+        base = tip - look * (4 / scale)
+        head = m.add_solid(
+            [tip, base + across * (0.65 / scale), base - across * (0.65 / scale)], dxfattribs={"layer": "CUT"}
         )
-        m.add_line(shaft, tip, dxfattribs={"layer": "CUT"})
-        m.add_solid(
-            [tip, tip + Vec2(0.65, -4) / scale, tip + Vec2(-0.65, -4) / scale], dxfattribs={"layer": "CUT"}
-        )
-        caption(letter, tip + Vec2(side * (4.5 if lettering < 0 else 3), lettering) / scale)
+        key = caption(letter, tip + step * (4.5 if lettering < 0 else 3) + look * (lettering / scale))
+        marks.append([e.dxf.handle for e in (stroke, arrow, head, key)])
     p, q = lo + offset, hi + offset
     result = SimpleNamespace(
         name="section_" + letter,
@@ -57,7 +71,14 @@ def draw(doc, parent, loops, o, x, y, scale, letter, cy, caption_y, lettering):
     )
     result.evidence = {
         "id": f"{letter}-{letter}",
+        "kind": "section_view" if cut.rear else "removed_section",
+        "caption": label.dxf.handle,
+        "cut_marks": marks,
+        "vertical": vertical,
+        "mark_setback_mm": setbacks,
+        "rear_visible": rear,
         "parent": parent.name,
+        "cut_orientation": "vertical" if vertical else "horizontal",
         "origin_3d": list(o),
         "normal_toward_viewer": list(x.cross(y)),
         "screen_right": list(x),
@@ -108,6 +129,8 @@ def mark_pair(select, v, pair, j, side, old, cylinder):
     )
     if result:
         result["plan_hints"] = old["plan_hints"]
+        if old.get("equally_spaced"):
+            result["equally_spaced"] = True
     return result
 
 
@@ -178,6 +201,48 @@ def axial_dimensions(select, sec, faces, o, x, old, holes):
             )
 
 
+def concentric_rim(select, records, faces):
+    """A flat or notch on a hub need not invalidate an intact cylindrical flange."""
+    if len(select.hole_groups) != 1 or len(select.hole_groups[0]) != 1:
+        return
+    hole, front, center, bore = select.hole_groups[0][0]
+    if front.name != "front" or "_bore_axis" not in hole or sum(map(len, select.located.values())) != 1:
+        return
+    d = front.hi.x - front.lo.x
+    rim = front.circle(center, d)
+    if not rim or rim.dxf.center.distance(bore.dxf.center) > TOL:
+        return
+    if abs(front.hi.y - front.lo.y - d) > TOL or center.distance(front.lo.lerp(front.hi)) > TOL:
+        return
+    if any(p.distance(center) > d / 2 + TOL for p, _, _ in front.points):
+        return
+    side = select.views["left"]
+    origin = Vec3(hole["parameters"]["location"])
+    at = side.point(origin)
+    lines = [(e.dxf.handle, Vec2(e.dxf.start) - at, Vec2(e.dxf.end) - at)
+             for e in side.edges if e.dxftype() == "LINE"]
+    pair = pair_in_section(lines, 1, 0, d)
+    if not pair:
+        return
+    # In the left view the cylinder axis is horizontal. Resolve both silhouettes
+    # back to the turned step, including their endpoints and midpoints.
+    axial = Vec3(side.geo["screen_right"])
+    radial = Vec3(side.geo["normal_toward_viewer"]).cross(axial)
+    swapped = [(h, Vec2(a.y, a.x), Vec2(b.y, b.x)) for h, a, b in pair]
+    for step in records:
+        if step["family"] != "turned_steps" or abs(step["parameters"]["diameter"] - d) > TOL:
+            continue
+        patches = [faces[i] for i in step["faces"] if 0 <= i < len(faces)]
+        walls = source_walls(patches, swapped, origin, radial, axial, 0, d, exterior=True)
+        if walls:
+            old = {"feature": "外形 直径", "expected_mm": d, "sources": [step["id"]], "plan_hints": []}
+            spec = mark_pair(select, side, pair, 1, 1, old, walls[0])
+            if spec:
+                spec.update(rim_circle=rim.dxf.handle, bore_circle=bore.dxf.handle, cylinder_faces=walls)
+                select.items[:] = [i for i in select.items if i["feature"] not in ("外形 X", "外形 Y")]
+            return
+
+
 def centerline(select, a, b):
     select.doc.modelspace().add_line(
         a, b, dxfattribs={"layer": "CENTER", "ltscale": select.doc.dimstyles.get("GBT").dxf.dimscale}
@@ -187,21 +252,24 @@ def centerline(select, a, b):
 def section_axes(select, sec, cut):
     o, x, y = cut.origin, cut.x, cut.y
     on_plane = {}
+    bores = {proof["hole"]: proof["parts"] for proof in sec.evidence["bores"]}
     for item in cut.features:
         p = item["parameters"]
         pos = Vec3(p["location"]) - o
         if abs(pos.dot(x.cross(y))) < TOL:
             on_plane[item["id"]] = item
-            col = sec.origin.x + pos.dot(x)
-            lo, hi = sec.lo.y, sec.hi.y
-            # Stop the axis at the actual entry on a recessed face.
-            entrance = sec.origin.y + pos.dot(y)
-            if lo < entrance < hi and p["bottom"] != "through":
-                if Vec3(p["axis"]).dot(y) > 0:
-                    lo = entrance
-                else:
-                    hi = entrance
-            centerline(select, (col, lo - 2 / sec.scale), (col, hi + 2 / sec.scale))
+            across, along = (y, x) if cut.vertical else (x, y)
+            col = pos.dot(across)
+            limits = [(Vec3(q) - o).dot(along) for part in bores.get(item["id"], []) for q in part["ends_3d"]]
+            # A short flange bore does not run the full length of a rear boss.
+            if not limits:
+                continue
+            lo, hi = min(limits), max(limits)
+            a, b = lo - 2 / sec.scale, hi + 2 / sec.scale
+            if cut.vertical:
+                centerline(select, sec.origin + Vec2(a, col), sec.origin + Vec2(b, col))
+            else:
+                centerline(select, sec.origin + Vec2(col, a), sec.origin + Vec2(col, b))
     return on_plane
 
 
@@ -217,10 +285,49 @@ def depth_label(doc, result, depth, counter):
     return True
 
 
-def mark_bores(select, sec, faces, cut, old, stacked):
+def mark_local_bores(select, local, pending, holes):
+    """Use the clipped section walls if a bore has no labelled full section."""
+    parameters = {r["id"]: r["parameters"] for r in holes}
+    for section in local:
+        view = select.views[section["parent"]]
+        for bore in section["bores"]:
+            key = bore["hole"]
+            p = parameters[key]
+            along = Vec3(p["axis"])
+            j = int(abs(along.dot(view.geo["screen_right"])) > 0.5)
+            direction = along.dot(view.geo["screen_right" if j else "screen_up"])
+            for part in bore["parts"]:
+                for d in pending[:]:
+                    if key not in d["sources"] or abs(d["expected_mm"] - part["diameter_mm"]) > TOL:
+                        continue
+                    pair = []
+                    for handle in part["walls"]:
+                        line = select.doc.entitydb[handle].dxf
+                        pair.append((handle, Vec2(line.start), Vec2(line.end)))
+                    side = -1 if direction > 0 else 1
+                    item = mark_pair(select, view, pair, j, side, d, part["cylinder_face"])
+                    if item:
+                        item["witness_id"] = key
+                        pending.remove(d)
+                        seat = d["feature"].endswith("沉孔直径")
+                        if seat or p["bottom"] == "flat":
+                            depth = pair[0][1].distance(pair[0][2])
+                            if not depth_label(select.doc, item, depth, seat):
+                                select.gaps.append(key + " 局部剖视需核孔深")
+
+
+def mark_bores(select, sec, faces, cut, old, stacked, later, bottom):
     o, x, y = cut.origin, cut.x, cut.y
+    j = int(cut.vertical)
+    edges = sec.edges
+    if j:
+        x, y = y, x
+        edges = [(h, Vec2(a.y, a.x), Vec2(b.y, b.x)) for h, a, b in edges]
     on_plane = section_axes(select, sec, cut)
+    used_walls = set()
     for d in old[:]:
+        if d["feature"].endswith("沉孔直径") and later.intersection(d["sources"]):
+            continue  # Use another proven row rather than crowd two callouts over one bore.
         # Use opposite members of a repeated row for the bore and its seat.
         keys = [k for k in d["sources"] if k in on_plane]
         keys.sort(
@@ -229,26 +336,34 @@ def mark_bores(select, sec, faces, cut, old, stacked):
         )
         for key in keys:
             feature = on_plane[key]
-            matched = match(sec.edges, faces, feature, o, x, y, d["expected_mm"])
-            if matched:
+            matched = match(edges, faces, feature, o, x, y, d["expected_mm"])
+            if matched and frozenset(wall[0] for wall in matched[0]) not in used_walls:
                 break
         else:
             continue
         pair, cylinder, wall_proof = matched
+        if j:
+            pair = [(h, Vec2(a.y, a.x), Vec2(b.y, b.x)) for h, a, b in pair]
         p = feature["parameters"]
         center = (Vec3(p["location"]) - o).dot(x)
         cb = p.get("cbore")
         is_counter = cb and abs(cb["diameter"] - d["expected_mm"]) < TOL
         direction = 1 if Vec3(p["axis"]).dot(y) > 0 else -1
-        depth = abs(pair[0][2].y - pair[0][1].y)
-        side = 1 if stacked else (-direction if is_counter or p["bottom"] != "through" else direction)
+        depth = abs(pair[0][2][1 - j] - pair[0][1][1 - j])
+        # On a shared seat and through bore, extend each dimension out of its
+        # own opening if a full 10 mm lane plus clearance fits below this row.
+        split = cb and len(keys) == 1 and not j and sec.bounds[1] - bottom >= 12
+        side = -direction if is_counter or p["bottom"] != "through" else direction
+        if stacked and not split:
+            side = 1
         if not stacked and p["bottom"] != "through" and not cb:
             # A boss on the other side should not force a long extension across the whole view.
-            a, b = sorted(pt.y + sec.origin.y for pt in pair[0][1:])
-            side = -1 if a - sec.lo.y < sec.hi.y - b else 1
-        result = mark_pair(select, sec, pair, 0, side, d, cylinder)
+            a, b = sorted(pt[1 - j] + sec.origin[1 - j] for pt in pair[0][1:])
+            side = -1 if a - sec.lo[1 - j] < sec.hi[1 - j] - b else 1
+        result = mark_pair(select, sec, pair, j, side, d, cylinder)
         if not result:
             continue
+        used_walls.add(frozenset(wall[0] for wall in pair))
         result["witness_id"] = feature["id"]
         old.remove(d)
         if wall_proof and not wall_proof["dimensioned_depth"]:
@@ -263,12 +378,12 @@ def mark_bores(select, sec, faces, cut, old, stacked):
         if not is_counter and p["bottom"] not in ("flat", "through"):
             select.gaps.append(feature["id"] + " 非平底孔总深需确认")
         if is_counter or p["bottom"] in ("flat", "drill_point"):
-            side = -1 if center + sec.origin.x < sec.lo.lerp(sec.hi).x else 1
+            side = -1 if center + sec.origin[j] < sec.lo.lerp(sec.hi)[j] else 1
             h = pair[0 if side < 0 else 1][0]
             select.linear(
                 sec,
                 feature["id"] + (" 沉孔深" if is_counter else " 孔壁直段"),
-                1,
+                1 - j,
                 (h, "start"),
                 (h, "end"),
                 side,
@@ -278,29 +393,189 @@ def mark_bores(select, sec, faces, cut, old, stacked):
             )
 
 
-def plan_sections(select, shape, faces, axial, old):
+def plan_sections(select, shape, faces, axial, old, holes, path):
     """Measure cut planes before adding references or dimensions."""
     front = select.views["front"]
     size = 4 * max((v.hi - v.lo).magnitude for v in select.views.values())
-    if axial:
+
+    def prepare(cut):
+        try:
+            cut.rear = tuple(retained_edges(shape, cut, size))
+        except (RuntimeError, ValueError):
+            cut.rear = ()
+        cut.height = cut.bounds().size.y * front.scale
+
+    if axial or path:
         parent = select.views["top"]
         x = Vec3(front.geo["screen_right"])
         y = Vec3(front.geo["screen_up"])
-        o = next(
-            Vec3(s.Cylinder().Location().Coord()) for _, _, s, _ in faces if s.GetType() == GeomAbs_Cylinder
+        o = (
+            Vec3(path["ends"][0]["center"])
+            if path
+            else next(
+                Vec3(s.Cylinder().Location().Coord())
+                for _, _, s, _ in faces
+                if s.GetType() == GeomAbs_Cylinder
+            )
         )
+        if path and (
+            abs(Vec3(path["ends"][0]["axis"]).dot(x)) < 1 - TOL
+            or any(abs((Vec3(p) - o).dot(x.cross(y))) > TOL for seg in path["segments"] for p in seg["ends"])
+            or any(abs(Vec3(b["normal"]).dot(x.cross(y))) < 1 - TOL for b in path["bends"])
+        ):
+            return [], []
         loops = plane_regions(shape, o, x, y, size)
-        return ([Cut(parent, o, x, y, loops)] if loops else []), []
-    main = find_cuts(select, shape, faces, old, size)
-    covered = set().union(*(cut.proven for cut in main))
-    pending = [d for i, d in enumerate(old) if i not in covered]
-    more = find_cuts(select, shape, faces, pending, size, detail=True) if main and pending else []
+        main = [Cut(parent, o, x, y, loops, tuple(holes))] if loops else []
+        for cut in main:
+            prepare(cut)
+        more = []
+    else:
+        options = find_cuts(select, shape, faces, old, size)
+        # Only compute a second hidden-line projection for shortlisted planes.
+        # If a rear boss grows the envelope, recheck that both sections fit.
+        while True:
+            main = best_bundle(options, old, front.scale)
+            pending = [c for c in main if c.rear is None]
+            if not pending:
+                break
+            for cut in pending:
+                prepare(cut)
+        covered = set().union(*(cut.proven for cut in main))
+        rest = [c for c in options if all(c is not chosen for chosen in main)]
+        more = best_bundle(rest, old, front.scale, detail=True, covered=covered)
+        for cut in more:
+            if cut.rear is None:
+                prepare(cut)
+        if len(main) == 2 and len(more) == 1 and len(old) > 1:
+            # Keep a single section with concentric bore and seat dimensions
+            # clear on both sides if it proves every requested diameter.
+            for center, other in (main, main[::-1]):
+                pair = [other, more[0]]
+                if len(center.proven) != len(old) or other.parent is not more[0].parent:
+                    continue
+                parent = other.parent
+                spacing = abs((other.origin - more[0].origin).dot(parent.geo["screen_up"]))
+                if spacing * detail_scale(*(parent.hi - parent.lo), pair) >= 17:
+                    main, more = [center], sorted(pair, key=lambda c: -parent.point(c.origin).y)
+                    break
+        if len(options) == 5 and len(main) + len(more) < 5 and all(c.parent is front for c in options):
+            # Interleave nearby rows between sheets. Five distinct stations can
+            # then be shown with full-size arrows and no clipped cutting marks.
+            ordered = sorted(options, key=lambda c: -front.point(c.origin).y)
+            for cut in ordered:
+                if cut.rear is None:
+                    prepare(cut)
+            for a in combinations(ordered, 2):
+                if max(c.height for c in a) > 36.01 or min(c.height for c in a) > 24.01:
+                    continue
+                b = [c for c in ordered if all(c is not chosen for chosen in a)]
+                scale = detail_scale(*(front.hi - front.lo), b)
+                if scale >= front.scale and all(
+                    (front.point(c.origin).y - front.point(d.origin).y) * s >= 17
+                    for batch, s in ((a, front.scale), (b, scale))
+                    for c, d in pairwise(batch)
+                ):
+                    main, more = sorted(a, key=lambda c: c.height > 24.01), b
+                    break
+        if len(more) == 2:
+            # On thin plates a third size can fit without reducing the scale
+            # of either existing section. Check mark clearance on that page.
+            parent = more[0].parent
+            span = parent.hi - parent.lo
+            scale = detail_scale(*span, more)
+            shown = covered.union(*(c.proven for c in more))
+            for cut in rest:
+                if cut.parent is not parent or not cut.proven - shown:
+                    continue
+                group = more + [cut]
+                if any(
+                    abs(parent.point(a.origin).y - parent.point(b.origin).y) * scale < 15.5
+                    for a, b in combinations(group, 2)
+                ):
+                    continue
+                if cut.rear is None:
+                    prepare(cut)
+                if detail_scale(*span, group) == scale:
+                    more = sorted(group, key=lambda c: -parent.point(c.origin).y)
+                    break
+        # A third thin row with no new dimensions fits below the two labelled
+        # rows. Check both the available sheet band and the marks on the parent.
+        if (
+            len(main) == 2
+            and len(more) == 1
+            and more[0].proven <= covered
+            and select.views["left"].bounds[1] >= 158 - TOL
+            and max(c.height for c in main + more) <= 16 + TOL
+            and all(
+                c.parent is not more[0].parent
+                or abs((c.origin - more[0].origin).dot(c.parent.geo["screen_up"])) * front.scale >= 17
+                for c in main
+            )
+        ):
+            main.extend(more)
+            more = []
+    if any(not c.rear for c in main + more):
+        select.gaps.append("剖切后可见轮廓未核实，仅保留移出断面，需补剖视")
     return main, more
+
+
+def additional_cuts(select, shape, faces, missing, pending):
+    """A hidden entrance need not have a visible circle to be cut through its real axis."""
+    if not missing:
+        return []
+    views = [v for v in select.views.values() if hasattr(v, "geo")]
+    size = 4 * max((v.hi - v.lo).magnitude for v in views)
+    wanted = {key for d in pending for key in d["sources"]}
+    best, rank = [], ()
+    for parent in views:
+        axis = Vec3(parent.geo["normal_toward_viewer"])
+        rows = [r for r in missing if axis.cross(r["parameters"]["axis"]).magnitude < TOL]
+        if not rows:
+            continue
+        right, up = (Vec3(parent.geo[k]) for k in ("screen_right", "screen_up"))
+        for vertical, x, y in ((False, right, axis), (True, axis, up)):
+            normal = x.cross(y)
+            stations = group_stations(rows, lambda r, n=normal: Vec3(r["parameters"]["location"]).dot(n))
+
+            def priority(group):
+                return len(wanted.intersection(r["id"] for r in group)), len(group)
+
+            # Each candidate requires a real Boolean intersection. Try the
+            # busiest two stations in each direction before drawing anything.
+            cuts = []
+            for group in sorted(stations.values(), key=priority, reverse=True)[:2]:
+                o = Vec3(group[0]["parameters"]["location"])
+                loops = plane_regions(shape, o, x, y, size)
+                if not loops:
+                    continue
+                cut = Cut(parent, o, x, y, loops, tuple(group), vertical=vertical)
+                hits = {b["hole"] for b in bore_proofs(cut, cut_lines(loops), faces, vertical)}
+                if not hits:
+                    continue
+                cut.features = tuple(r for r in group if r["id"] in hits)
+                try:
+                    cut.rear = tuple(retained_edges(shape, cut, size))
+                except (RuntimeError, ValueError):
+                    continue
+                cut.height = cut.bounds().size.y * parent.scale
+                cuts.append(cut)
+            for n in (1, 2):
+                for bundle in combinations(cuts, n):
+                    scale = detail_scale(*(parent.hi - parent.lo), bundle)
+                    if n == 2 and abs((bundle[0].origin - bundle[1].origin).dot(x.cross(y))) * scale < 17:
+                        continue
+                    hits = [r for c in bundle for r in c.features]
+                    score = (*priority(hits), scale, -n)
+                    if score > rank:
+                        best, rank = list(bundle), score
+    return best
 
 
 def letter_offset(select, cut, cuts):
     """Leave room for horizontal witness lines without moving the cutting plane."""
     parent = cut.parent
+    if cut.vertical:
+        return 4.5
     at = parent.point(cut.origin).y
     if any(
         other.parent is parent and 0 < (at - parent.point(other.origin).y) * parent.scale < 16
@@ -320,24 +595,67 @@ def letter_offset(select, cut, cuts):
     return -4.5 if conflicts(-4.5) < conflicts(4.5) else 4.5
 
 
-def draw_sections(select, cuts, old, faces, axial, holes, start=0):
-    letters = "ABCD"[start:]
+def draw_sections(select, cuts, old, faces, axial, holes, start=0, path=None, *, supplement=False):
+    letters = "ABCDEF"[start:]
     locations = [(87, 129)] if len(cuts) == 1 else [(110, 142), (60, 92)]
-    if start:
-        locations = [(151, 257)] if len(cuts) == 1 else [(202, 257), (96, 149)]
+    thin = (
+        len(cuts) == 2
+        and max(c.height for c in cuts) <= 18
+        and any(h["parameters"].get("cbore") for c in cuts for h in c.features)
+    )
+    if path or (not supplement and len(cuts) == 1 and cuts[0].height > 56):
+        locations = [(94, 145)]
+    elif supplement:
+        locations = {
+            1: [(151, 257)],
+            2: [(202, 257), (99, 149)],
+            3: [(214, 257), (146, 184), (69, 111)],
+        }[len(cuts)]
+    elif len(cuts) == 3:
+        locations = [(126.5, 154), (85.5, 113), (54, 72)]
+    elif thin:
+        # Keep a lane on each side for a bore and a seat on opposite ends.
+        locations = [(117, 142), (67, 92)]
     elif len(cuts) == 2 and cuts[1].height > 24.01:
         locations = [(122, 154), (66, 104)]
+    elif len(cuts) == 2 and cuts[1].height > 18:
+        locations = [(116, 148), (60, 97)]
+    elif len(cuts) == 2:
+        # A pair of wall dimensions needs space both above and below the cut.
+        # Keep at least 10 mm to the upper ruler and 4 mm to its caption.
+        for i, cut in enumerate(cuts):
+            if any(row["parameters"].get("cbore") for row in cut.features):
+                cy, caption = locations[i]
+                half = cut.height / 2
+                lower = (97.5, 48.5)[i] + 10 + half
+                locations[i] = (max(cy, min(lower, caption - 14 - half)), caption)
     sections = []
 
-    for cut, letter, loc in zip(cuts, letters[: len(cuts)], locations, strict=True):
-        parent, o, x, y, loops = cut.parent, cut.origin, cut.x, cut.y, cut.regions
-        sec = draw(
-            select.doc, parent, loops, o, x, y, parent.scale, letter, *loc, letter_offset(select, cut, cuts)
-        )
+    for i, (cut, letter, loc) in enumerate(zip(cuts, letters[: len(cuts)], locations, strict=True), 1):
+        parent, o, x = cut.parent, cut.origin, cut.x
+        sec = draw(select.doc, cut, parent.scale, letter, *loc, letter_offset(select, cut, cuts))
         if not sec:
+            select.gaps.append(f"{letter}—{letter} 剖视超出排版区域，需调整比例或图幅")
             continue
         select.views[sec.name] = sec
+        sec.evidence["bores"] = bore_proofs(cut, sec.edges, faces, axial or cut.vertical)
+        sec.evidence["slots"] = slot_proofs(cut, sec.edges)
         sections.append(sec.evidence)
+        if path:
+            sec.evidence["bores"].extend(bore_proofs(cut, sec.edges, faces, True))
+            area = 2 * path["wall_mm"] * path["length_mm"]
+            if (
+                len(sec.evidence["bores"]) >= 2
+                and len(cut.regions) == 2
+                and abs(area - sec.evidence["material_area_mm2"]) <= area * 1e-7
+            ):
+                sec.evidence["tube_profile"] = {"wall_area_mm2": area}
+            else:
+                select.gaps.append("弯管纵剖未核实两端孔壁与整段壁厚，保留内部投影")
+            front = select.views["front"]
+            select.tube_path(front, path, section_offset=sec.origin - front.point(o))
+            axial_dimensions(select, sec, faces, o, x, old, [])
+            break
         if axial:
             centerline(
                 select, (sec.lo.x - 2 / sec.scale, sec.origin.y), (sec.hi.x + 2 / sec.scale, sec.origin.y)
@@ -345,5 +663,7 @@ def draw_sections(select, cuts, old, faces, axial, holes, start=0):
             axial_dimensions(select, sec, faces, o, x, old, holes)
             section_details(select, sec, faces, o, x)
             break
-        mark_bores(select, sec, faces, cut, old, len(cuts) > 1)
+        later = {r["id"] for c in cuts[i:] for r in c.features} if len(cuts) == 2 else set()
+        bottom = locations[i][1] + 5 if i < len(cuts) else 46
+        mark_bores(select, sec, faces, cut, old, len(cuts) > 1 and not supplement and not thin, later, bottom)
     return sections

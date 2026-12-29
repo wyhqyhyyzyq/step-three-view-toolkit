@@ -7,6 +7,16 @@ from annotation import TOL, support, verify_axis, verify_pitch, witness
 from ezdxf.math import Vec2
 
 
+def group_stations(items, coordinate):
+    """Use the actual first axis in a row, not rounded coordinates that can split a rotated row."""
+    groups = {}
+    for item in items:
+        at = coordinate(item)
+        station = next((k for k in groups if abs(k - at) <= TOL), at)
+        groups.setdefault(station, []).append(item)
+    return groups
+
+
 def stations_with_pitch(stations, j, family):
     """A centered slot or extra end holes must not split a row of equal-pitch holes."""
     cols, slots = [], []
@@ -120,7 +130,10 @@ def centered_span(doc, spans, j, origin, end):
 
 
 def symmetry_plan(select, volume):
-    plate = symmetric_plate(select, volume)
+    # A measured concentric rim proves the two radial offsets directly, even
+    # when a non-axisymmetric hub prevents treating the whole part as turned.
+    rim = next((i for i in select.items if i.get("rim_circle")), None)
+    plate = (select.views["front"], []) if rim else symmetric_plate(select, volume)
     if not plate:
         return {}
     face, slots = plate
@@ -138,7 +151,7 @@ def symmetry_plan(select, volume):
             value = d["expected_mm"]
             if any(abs(round(x, 2) - x) > TOL for x in (size[j], value)):
                 continue
-            base, divisor = ["外形 " + name], 2
+            base, divisor = [rim["feature"] if rim else "外形 " + name], 2
             if abs(2 * value - size[j]) > TOL:
                 span = centered_span(select.doc, spans, j, face.lo[j] + value, face.hi[j] - value)
                 if span:
@@ -189,8 +202,9 @@ def connect_centers(select):
     for name, points in select.located.items():
         for j in (0, 1):
             rows = {}
-            for pt, key, _ in points:
-                rows.setdefault((round(pt[j], 6), key[1]), []).append((pt, key))
+            for coord, group in group_stations(points, lambda t, j=j: t[0][j]).items():
+                for pt, key, _ in group:
+                    rows.setdefault((coord, key[1]), []).append((pt, key))
             for row in rows.values():
                 if len(row) < 2:
                     continue
@@ -211,11 +225,11 @@ def connect_centers(select):
                         model.add_line(start, end, dxfattribs={"layer": "CENTER", "ltscale": 1 / s})
 
 
-def coincident_axes(select, front, top):
-    """Share an X dimension only when real projected centerlines traverse all the other centers."""
-    src, dest = (select.views[name] for name in ("front", "top"))
+def coincident_axes(select, front, other, j):
+    """Share aligned coordinates only when a projected axis crosses every target center."""
+    src, dest = select.views["front"], select.views[("top", "left")[j]]
     rows = []
-    for spec in (front, top):
+    for spec in (front, other):
         ref = spec.get("_original", spec)
         pitch = spec.get("pitch")
         keys = [ref["edge_a"], ref["edge_b"]] if ref["point_a"] == "center" else [ref["edge_b"]]
@@ -224,7 +238,7 @@ def coincident_axes(select, front, top):
         return []
     links = []
     for i, handle in enumerate(rows[0][0]):
-        projected = select.axis_witness(src, dest, 0, handle)
+        projected = select.axis_witness(src, dest, j, handle)
         if not projected:
             return []
         link = {"axis": projected[1], "centers": [row[i] for row in rows[1]]}
@@ -238,34 +252,95 @@ def covers(doc, link):
     axis = link["axis"]
     verify_axis(doc, axis)
     line = doc.entitydb[axis["axis_handle"]]
-    lo, hi = sorted((line.dxf.start.y, line.dxf.end.y))
+    j = axis["direction"]
+    lo, hi = sorted((line.dxf.start[1 - j], line.dxf.end[1 - j]))
     for h in link["centers"]:
         pt = witness(doc.entitydb[h], "center")
-        if abs(pt.x - line.dxf.start.x) > TOL or not lo - TOL <= pt.y <= hi + TOL:
+        if abs(pt[j] - line.dxf.start[j]) > TOL or not lo - TOL <= pt[1 - j] <= hi + TOL:
             return False
     return True
 
 
-def aligned_plan(select):
+def aligned_plan(select, symmetric=()):
     stations = {}
     plan = {}
     for item in select.items:
         ref = item.get("_original", item)
-        if not item["feature"].startswith("holes/") or not item["feature"].endswith((" 定位X", " 孔距X")):
+        if not item["feature"].startswith("holes/") or not item["feature"].endswith(
+            (" 定位X", " 孔距X", " 定位Y", " 孔距Y")
+        ):
             continue
+        j = int(ref["kind"] == "vertical")
         pts, _ = support(select.doc, ref)
-        key = tuple(round(p.x, 6) for p in pts)
+        key = j, tuple(round(p[j], 6) for p in pts)
         stations.setdefault(key, {})[ref["view"]] = item
-    for pair in stations.values():
-        if "front" not in pair or "top" not in pair:
+    for (j, _), pair in stations.items():
+        name = ("top", "left")[j]
+        if "front" not in pair or name not in pair:
             continue
-        front, top = pair["front"], pair["top"]
-        links = coincident_axes(select, front, top)
+        front, other = pair["front"], pair[name]
+        links = coincident_axes(select, front, other, j)
         if links:
-            if "_original" in top:
-                top.update(top.pop("_original"))
-                top.pop("axes")
-            plan[front["feature"]] = {"depends": [top["feature"]], "links": links}
+            if "_original" in other:
+                other.update(other.pop("_original"))
+                other.pop("axes")
+            plan[front["feature"]] = {"depends": [other["feature"]], "links": links}
+    # A projected bore axis and a hole seen head-on can land on the same
+    # station in any target view. Verify the actual datum and axis span.
+    direct = {}
+
+    def station_key(ref):
+        j = int(ref["kind"] == "vertical")
+        pts, _ = support(select.doc, ref)
+        return (ref["view"], j, *(round(p[j], 6) for p in pts))
+
+    offsets = [
+        item for item in select.items
+        if item["feature"].startswith("holes/") and item["feature"].endswith((" 定位X", " 定位Y"))
+    ]
+    for item in offsets:
+        face = item.get("_original", item)
+        if face["point_b"] == "center" and item["feature"] not in plan:
+            direct[station_key(face)] = item
+    for item in offsets:
+        if len(item.get("axes", [])) != 1 or item["feature"] in plan:
+            continue
+        face = direct.get(station_key(item))
+        if face is None or face["feature"] in plan:
+            continue
+        link = {"axis": item["axes"][0], "centers": [face.get("_original", face)["edge_b"]]}
+        if covers(select.doc, link):
+            if "_original" in face:
+                face.update(face.pop("_original"))
+                face.pop("axes")
+            plan[item["feature"]] = {"depends": [face["feature"]], "links": [link]}
+    # A slot and a bore can share a station. Require the same original
+    # view, datum and direction, and draw the actual common centreline.
+    for slot in select.items:
+        if slot.get("point_b") != "slot_center" or slot.get("point_a") == "slot_center":
+            continue
+        j = int(slot["kind"] == "vertical")
+        ends, _ = support(select.doc, slot)
+        key = j, tuple(round(p[j], 6) for p in ends)
+        hole = stations.get(key, {}).get(slot["view"])
+        if (
+            not hole
+            or hole.get("pitch")
+            or not hole["feature"].endswith((" 定位X", " 定位Y"))
+            or hole["feature"] in symmetric
+            or slot["feature"] in symmetric
+        ):
+            continue
+        ref = hole.get("_original", hole)
+        pt = witness(select.doc.entitydb[ref["edge_b"]], "center")
+        if pt.distance(ends[1]) < TOL:
+            continue
+        view = select.views[slot["view"]]
+        link = select.doc.modelspace().add_line(
+            pt, ends[1], dxfattribs={"layer": "CENTER", "ltscale": 1 / view.scale}
+        )
+        base = plan.get(hole["feature"], {"depends": [hole["feature"]]})
+        plan[slot["feature"]] = {**base, "slot_link": link.dxf.handle, "bore": ref["edge_b"], "direction": j}
     return plan
 
 
@@ -273,18 +348,29 @@ def verify_derived(doc, records, derived):
     by_name = {r["feature"]: r for r in records}
     for d in derived:
         deps = [by_name[name] for name in d["depends"]]
-        if d.get("links"):
+        if d.get("links") or d.get("slot_link"):
             ref = d["reference"]
-            _, measured = support(doc, ref)
+            points, measured = support(doc, ref)
+            if d.get("slot_link"):
+                axis = doc.entitydb[d["slot_link"]]
+                bore = witness(doc.entitydb[d["bore"]], "center")
+                if (
+                    axis.dxf.layer != "CENTER"
+                    or axis.dxftype() != "LINE"
+                    or bore.distance(axis.dxf.start) > TOL
+                    or points[1].distance(axis.dxf.end) > TOL
+                    or abs(bore[d["direction"]] - points[1][d["direction"]]) > TOL
+                ):
+                    raise ValueError("孔和槽的定位中心线未对正。")
             if ref.get("pitch"):
                 verify_pitch(doc, ref, measured)
             if abs(measured - deps[0]["measured_mm"]) > TOL or not all(
-                covers(doc, link) for link in d["links"]
+                covers(doc, link) for link in d.get("links", [])
             ):
                 raise ValueError("共同孔位尺寸的投影或中心线不一致。")
             d.update(verified=True, formula="共用孔轴位置 " + deps[0]["displayed"][0])
             continue
-        vals = [float(r["displayed"][0].split("(=")[-1].rstrip(")")) for r in deps]
+        vals = [float(r["displayed"][0].split("(=")[-1].rstrip(")").removeprefix("Ø")) for r in deps]
         a, b = support(doc, d["reference"])[0]
         j = d["direction"]
         line = doc.entitydb[d["centerline"]]

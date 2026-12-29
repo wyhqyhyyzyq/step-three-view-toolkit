@@ -59,7 +59,12 @@ def geometry(dim, scale):
     return labels[0], MultiLineString(lines), unary_union(arrows)
 
 
-def linear_candidates(spec, pts, scale, bounds):
+def overall_span(spec):
+    label = spec.get("feature", "")
+    return label.startswith("外形 ") or label in ("端面总长", "外圆直径")
+
+
+def linear_candidates(spec, pts, scale, bounds, demand=0):
     axis = int(spec["kind"] == "vertical")
     x, y, u, v = bounds
     lo, hi = (x, u) if axis else (y, v)
@@ -69,21 +74,30 @@ def linear_candidates(spec, pts, scale, bounds):
     size = len(f"{prefix}{(b - a) / scale:.2f}{suffix}") * 2.8
     sides = spec.get("sides", [-1, 1])
     # Extend only the dimension line, never its model-space reference points.
-    lanes = (3, 2, 4, 1, 5, 0, 6) if spec.get("outer_lane") else range(7)
-    if spec["view"] == "left" and not axis:
-        lanes = range(7)
+    preferred = spec.get("outer_lane", 0)
+    if preferred is True:
+        preferred = min(6, max(3, 1 + demand // 2))
+    elif "outer_lane" not in spec and overall_span(spec) and demand > 1:
+        preferred = demand // 2
+    lanes = sorted(range(9), key=lambda n: abs(preferred - n))
     for rank, step in enumerate(lanes):
         for order, side in enumerate(sides):
-            offset = 10 + step * 9
+            offset = 10 + step * 7
             pos = lo - offset if side < 0 else hi + offset
             at = [pos, mid] if axis else [mid, pos]
             if pos < ([30, 48][1 - axis]) or pos > ([405, 262][1 - axis]):
                 continue
             opts = [None] if b - a >= size + 7 else []
-            if b - a < size + 18:
+            # In a dense row the span itself can fit while centred text
+            # collides with a view title. Keep both anchors and move text only.
+            fallback = spec.get("feature", "").endswith((" 定位X", " 定位Y")) and b - a >= size + 18
+            if b - a < size + 18 or fallback or spec.get("point_b") in ("axis", "center"):
                 # Try both sides first, then leave an extra arrow length for
                 # outside arrows. Some reversed witnesses force these outward.
-                for gap in (6.5, 10.5, 2.5) if spec.get("chamfer_edges") else (2.5, 6.5):
+                gaps = (2.5, 6.5, 10.5, 14.5)
+                if spec["view"].startswith("section_"):
+                    gaps += (21,)
+                for gap in (6.5, 10.5, 2.5) if spec.get("chamfer_edges") else gaps:
                     inside = spec["view"].startswith("section_") and not axis and mid < 321
                     for how in (1, -1) if inside else (-1, 1):
                         along = a - gap - size * 0.5 if how < 0 else b + gap + size * 0.5
@@ -92,7 +106,8 @@ def linear_candidates(spec, pts, scale, bounds):
                         delta = 3.5 / 2 + 0.6
                         opts.append([pos - delta, along] if axis else [along, pos + delta])
             for idx, text in enumerate(opts):
-                yield {"paper_at_mm": at, "text_at_mm": text}, rank * 6 + order * 12 + idx * 1.5
+                cost = rank * 6 + order * 12 + idx * 1.5
+                yield {"paper_at_mm": at, "text_at_mm": text}, cost + (90 if fallback and text else 0)
 
 
 def radial_candidates(pts, scale, bounds, edge):
@@ -117,15 +132,26 @@ def radial_candidates(pts, scale, bounds, edge):
                 yield {"paper_at_mm": list(pos)}, length * 0.25 + abs(abs(vec.x) - 0.7) * 4
 
 
-def candidates(spec, doc, scale, bounds):
+def candidates(spec, doc, scale, bounds, demand=0):
     pts, _ = support(doc, spec)
     if spec["kind"] in ("horizontal", "vertical"):
-        yield from linear_candidates(spec, pts, scale, bounds)
+        yield from linear_candidates(spec, pts, scale, bounds, demand)
     elif spec["kind"] == "angular":
         c, a, b = pts
         bisector = ((a - c).normalize() + (b - c).normalize()).normalize()
-        for n in (16, 22, 28, 34, 40, 46, 52):
-            yield {"paper_at_mm": list(c * scale + bisector * n)}, n * 0.25
+        angle = (a - c).angle_between(b - c)
+        # Leave room near the vertex for the associated leg dimension.
+        for n in (28, 22, 34, 16, 40, 46, 52):
+            at = c * scale + bisector * n
+            cost = abs(n - 28) * 0.25 + (12 if n * angle < 10 else 0)
+            yield {"paper_at_mm": list(at)}, cost
+            yield {"paper_at_mm": list(at), "angular_offset_mm": 10}, cost + 6
+            # A shallow arc can pass through horizontal numerals. Move the
+            # angular text with its own native leader, then check the ink again.
+            if n in (16, 22, 28, 34):
+                for sign in (-1, 1):
+                    label = at + Vec2(17 if bisector.x > 0 else -17, sign * 7)
+                    yield {"paper_at_mm": list(at), "angle_label_mm": list(label)}, 20 + n * 0.25
     else:
         yield from radial_candidates(pts, scale, bounds, doc.entitydb[spec["edge_a"]])
 
@@ -134,15 +160,26 @@ class Layout:
     def __init__(self, doc, scale, limits):
         self.scale = scale
         self.limits = limits
+        self.demand = {}
         self.page = box(27.5, 45.5, 407.5, 264.5)
         self.labels = [box(*bounds) for bounds in limits.values()]
         self.ink = []
+        self.spans = {}
         self.cuts = []
         obstacles = []
         for e in doc.modelspace():
             if e.dxftype() in ("TEXT", "MTEXT"):
                 self.labels.append(text_bounds(e, scale))
-            elif e.dxf.layer in ("OUTLINE", "SECTION", "CUT", "CENTER", "HIDDEN"):
+            elif e.dxf.layer in (
+                "OUTLINE",
+                "SECTION",
+                "CUT",
+                "CENTER",
+                "HIDDEN",
+                "BREAK",
+                "THREAD",
+                "THREAD_END",
+            ):
                 line = stroke(e, scale)
                 if line is not None:
                     obstacles.append(line)
@@ -157,7 +194,7 @@ class Layout:
         headers = {
             e.dxf.text: e.dxf.align_point.y * scale
             for e in doc.modelspace().query("TEXT")
-            if e.dxf.text in ("A-A", "B-B", "C-C", "D-D")
+            if e.dxf.text.replace("—", "-") in ("A-A", "B-B", "C-C", "D-D", "E-E")
         }
         bottom = 46
         for code, height in sorted(headers.items(), key=lambda t: t[1]):
@@ -213,12 +250,44 @@ class Layout:
         self.ink.extend([lines, arrows])
         self.refresh()
 
+    def ruler(self, doc, spec):
+        if spec["kind"] not in ("horizontal", "vertical") or spec["view"].startswith("section_"):
+            return None
+        j = int(spec["kind"] == "vertical")
+        pts, _ = support(doc, spec)
+        a, b = sorted(p[j] * self.scale for p in pts)
+        bounds = self.limits[spec["view"]]
+        pos = spec["paper_at_mm"][1 - j]
+        side = -1 if pos < bounds[1 - j] else 1
+        return (spec["view"], j, side), (a, b, side * pos)
+
+    def ordered(self, ruler):
+        if ruler is None:
+            return True
+        key, (a, b, distance) = ruler
+        for lo, hi, other in self.spans.get(key, ()):
+            if abs((b - a) - (hi - lo)) < 1e-6:
+                continue
+            if lo <= a + 1e-6 and b <= hi + 1e-6 and distance >= other - 1e-6:
+                return False
+            if a <= lo + 1e-6 and hi <= b + 1e-6 and distance <= other + 1e-6:
+                return False
+        return True
+
+    def remember(self, doc, item):
+        ruler = self.ruler(doc, item)
+        if ruler is not None:
+            if not self.ordered(ruler):
+                raise ValueError("同侧包含尺寸的内外顺序不符。")
+            self.spans.setdefault(ruler[0], []).append(ruler[1])
+
     def place(self, doc, spec):
         best = None
         scale = self.scale
         # Rendering into a disposable block uses the actual font, arrows and extension lines.
         low, high = self.rows.get(spec["view"], (45.5, 264.5))
-        for args, cost in candidates(spec, doc, scale, self.limits[spec["view"]]):
+        demand = self.demand.get((spec["view"], spec["kind"]), 0)
+        for args, cost in candidates(spec, doc, scale, self.limits[spec["view"]], demand):
             if spec["kind"] == "horizontal" and not low <= args["paper_at_mm"][1] <= high:
                 continue
             label = args.get("text_at_mm")
@@ -227,6 +296,8 @@ class Layout:
             if best is not None and cost >= best[0]:
                 continue
             item = {**spec, **args}
+            if not self.ordered(self.ruler(doc, item)):
+                continue
             dim = create(doc, item, scale)
             block = dim.dxf.geometry
             try:
@@ -240,12 +311,15 @@ class Layout:
             return None
         _, item, metric = best
         dim = create(doc, item, scale)
+        self.remember(doc, item)
         self.reserve(metric)
         return {**item, "dimension_handle": dim.dxf.handle, "text_box_paper_mm": list(metric[1].bounds)}
 
     def check_saved(self, doc, items):
         for item in items:
-            metric = self.assess(doc.entitydb[item["dimension_handle"]])
+            dim = doc.entitydb[item["dimension_handle"]]
+            self.remember(doc, {**item, "paper_at_mm": Vec2(dim.dxf.defpoint) * self.scale})
+            metric = self.assess(dim)
             if metric is None:
                 raise ValueError(f"重新打开 DXF 后发现尺寸冲突 {item['dimension_handle']}。")
             self.reserve(metric)

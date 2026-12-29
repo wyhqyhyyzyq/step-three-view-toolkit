@@ -2,24 +2,21 @@
 
 用于工程审图、技术沟通和加工前的图样核对。先核实模型、版本和设计依据，再用三视图、必要的剖视与详图交代结构。专业版同时检查尺寸来源、关联状态和打印后的可读性。
 
-[下载专业版 ZIP](https://github.com/wyhqyhyyzyq/step-three-view-toolkit/raw/refs/heads/main/downloads/v2.1.1/step-three-view-professional.zip) · [更新记录](../docs/更新记录.md) · [安装和自测](../docs/使用指南.md) · [专业制图技能](../.agents/skills/gbt-precision-drawing/SKILL.md)
+## v3.0.0 相比上一正式版 v2.1.1
 
-### v2.1.0 → v2.1.1
+同一份 D906 散热板主图从 20 项尺寸增至 25 项。两个凸台各补直径和高度，俯视图补 C1.27。43 条待核记录还须检查，尤其是台阶、凸台高度界线及模型关联。
 
-- **孔槽板从 12 项减到 8 项。** 主视图 4 → 2，俯视图 4 → 3，左视图 3 → 2。A-A 断面仍只标一次 `4×Ø7.00`。
-- **D906 散热板从 2 个断面增至 3 个。** 原来分开的 `1.27` 和 `45.00°` 合成 `4×C1.27`。两档沉孔各标在对应断面，四个通孔改在 [C-C 补页](../docs/v2.1.1/D906-C.png) 表达。
+| v2.1.1 · D906 专业模式 | v3.0.0 · D906 专业模式 |
+| --- | --- |
+| [![旧图](../docs/v3.0.0/D906-before.png)](../docs/v3.0.0/D906-before.png) | [![新图](../docs/v3.0.0/D906.png)](../docs/v3.0.0/D906.png) |
 
-[上一版出图](../docs/v2.1.0/plate.png) · [本版出图](../docs/v2.1.1/plate.png) · [完整对比与待核项](../docs/更新记录.md)
+v2.1.2 为本地候选版。V3 保留其沉孔、投影和数字显示修复，增加剖视、加工特征和直齿齿轮简画。命令行默认不安装 VTK，MCP 按需安装。
 
-### 运行方式
+[更新记录](../docs/更新记录.md) · [安装和自测](../docs/使用指南.md) · [逐件复核](../docs/回测与代码审查.md)
 
-在工具包根目录用 PowerShell 7 运行 `.\三视图.ps1 ".\input\part.stp" professional`。首次自动安装本地依赖，运行环境见[使用指南](../docs/使用指南.md)。对可识别的通孔也尝试补过轴断面。孔径从两侧真实孔壁标一次，圆形视图保留中心和必要定位。外形、孔距和槽尺寸分视图放置。[查看孔槽板样例](../docs/v2.1.1/plate.png)
+## 运行方式
 
-输入模型路径即可自动生成审图稿。见[回测与代码审查](../docs/回测与代码审查.md)了解已验证范围和待核项目。
-
-![组合沉孔长圆槽安装板](../docs/v2.1.1/mounting-plate.png)
-
-安装板用 11 项尺寸表达外形、孔槽、位置和四角。四个相同等边倒角只标一次 4×C4.00。断面集中表达孔径和深度，跨视图复算过程保存在 `dimensions.json`。另见 [D906 主图](../docs/v2.1.1/D906.png)与[补充断面](../docs/v2.1.1/D906-C.png)，两张须合看。
+在程序根目录用 PowerShell 7 执行 `.\三视图.ps1 ".\input\part.stp" professional`。首次使用会准备依赖。主图和补页一起核对，查阅 `review.json` 中的遗漏与警告。
 
 ## 可以直接发给助手
 
@@ -39,7 +36,7 @@
 | 补充技术要求 | 对照正式图和明确的适用标准，核对公差带、基准顺序及配合 | 来源文件、版次、视图和依据 |
 | 导出与复核 | 重开 DXF 检查尺寸，渲染 PDF 检查比例、图框和引线。小尺寸外置，数字不得压线 | 原生关联、打印结果、未解决事项 |
 
-查看[特征与尺寸覆盖](../.agents/skills/gbt-precision-drawing/references/feature-dimension-coverage.md)、[视图方案](../.agents/skills/gbt-precision-drawing/references/view-plan-checks.md)、[剖视与辅助视图](../.agents/skills/gbt-precision-drawing/references/native-supplementary-views.md)和[关联检查](../.agents/skills/gbt-precision-drawing/references/native-association-check.md)。
+查看[特征与尺寸覆盖](../.agents/skills/gbt-mechanical-dimensioning/references/feature-dimension-coverage.md)、[视图方案](../.agents/skills/gbt-precision-drawing/references/view-plan-checks.md)、[剖视与辅助视图](../.agents/skills/gbt-mechanical-dimensioning/references/native-supplementary-views.md)和[关联检查](../.agents/skills/gbt-mechanical-dimensioning/references/native-association-check.md)。
 
 ## 何时仍需复核
 

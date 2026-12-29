@@ -141,7 +141,7 @@ def render_sheet(dxf_path, pdf_path, png_path, paper_width, paper_height,
     pdf_path.parent.mkdir(exist_ok=True, parents=True)
     png_path.parent.mkdir(exist_ok=True, parents=True)
     try:
-        backend.doc.save(pdf_path, garbage=4, deflate=True)
+        backend.doc.save(pdf_path, garbage=4, deflate=True, use_objstms=1, compression_effort=100)
     finally:
         backend.doc.close()
     with fitz.open(pdf_path) as checked:
@@ -150,7 +150,9 @@ def render_sheet(dxf_path, pdf_path, png_path, paper_width, paper_height,
         if not all(math.isclose(a, b, abs_tol=0.001) for a, b in zip(actual, (paper_width, paper_height), strict=True)):
             raise ValueError(f"Incorrect PDF paper dimensions: {actual}")
         edges = _frame_readback(printed, paper_height, frame_mm)
-        printed.get_pixmap(dpi=180, alpha=False).save(png_path)
+        # BLACK linework on WHITE paper has identical channels. Preserve RGB for embedded images.
+        space = fitz.csRGB if printed.get_images() else fitz.csGRAY
+        printed.get_pixmap(dpi=180, colorspace=space, alpha=False).save(png_path)
     return {"paper_mm": actual, "paper_mm_per_model_mm": scale, "origin_model_mm": [ox, oy],
             "pdf_frame_verified": True, "dxf_dimensions": _sheet_dimensions(source, ox, oy, xmax, ymax),
             "frame_mm_left_bottom_right_top": list(frame_mm), "pdf_frame_edge_lengths_mm": edges,
@@ -180,7 +182,7 @@ def main():
         result.mkdir()
         info = render_sheet(source, result / "sheet.pdf", result / "sheet.png", *options.paper_mm,
                             options.scale, options.frame_mm, origin_mm=options.origin_model_mm)
-        (result / "render.json").write_text(json.dumps(info, ensure_ascii=False, indent=2), encoding="utf-8")
+        (result / "render.json").write_text(json.dumps(info, ensure_ascii=False, separators=(",", ":")), encoding="utf-8")
         result.rename(target)
     print(target)
 

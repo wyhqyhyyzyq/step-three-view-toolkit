@@ -3,12 +3,12 @@
   "server": {
     "name": "cad-three-view",
     "title": null,
-    "version": "1.27.2",
+    "version": "1.30.0",
     "websiteUrl": null,
     "icons": null
   },
   "protocol": "2025-11-25",
-  "mcp_sdk": "1.27.2",
+  "mcp_sdk": "1.30.0",
   "ocp_distribution": "8.0.1.2.0",
   "ezdxf": "1.4.4",
   "pymupdf": "1.27.2.3",
@@ -25,11 +25,14 @@
     "cad_projection_edges",
     "cad_projection_edges",
     "cad_projection_edges",
+    "cad_projection_edges",
+    "cad_projection_edges",
+    "cad_projection_edges",
     "cad_dimension_projection",
     "cad_render_sheet",
     "cad_auto_three_view"
   ],
-  "source_sha256": "ed2714266f341a32fbc910d59a67b5f9a3ab3c4f867b40b2ba39b38d491d7a49",
+  "source_sha256": "03b54ddad0f91d6ef2d6aa5d257b0dfca39d0e674520484a37c1313e5c163180",
   "geometry": {
     "model_mm": [
       30,
@@ -133,66 +136,11 @@
   "base_warnings": [
     "投影底图需补标零件尺寸、完成图纸排版并复核。DXF 与源 STEP 的动态关联未验证。"
   ],
-  "release": "2.1.1",
-  "previews": {
-    "mounting-plate": {
-      "path": "docs/v2.1.1/mounting-plate.png",
-      "sha256": "3e7ab8d68247e54da3b9a6122d95a4faf0f69920d28bfc9569d9458b536727ba",
-      "input_sha256": "4113c6c6797f2b2a680f79bbc246f056bbd99b21a4e3a2bc91eb43ace8a43357"
-    },
-    "D906": {
-      "path": "docs/v2.1.1/D906.png",
-      "sha256": "26aab872b1b944e8f952c72643d795ca95cd031fc7abb1d9d6ba0433dcfe6d60",
-      "input_sha256": "1327cf9c4668b1d5bf15553ba4bba803abe93d1aa55d716eafedfa3daf6ac443"
-    },
-    "D906-C": {
-      "path": "docs/v2.1.1/D906-C.png",
-      "sha256": "b27fa6311438f0f820f0d15008a2ba7bd51c1c7278385f2b3cc070331560f2cd",
-      "input_sha256": "1327cf9c4668b1d5bf15553ba4bba803abe93d1aa55d716eafedfa3daf6ac443"
-    },
-    "plate": {
-      "path": "docs/v2.1.1/plate.png",
-      "sha256": "653396c7bf5507815a06ed70ca6b6951300154b1933113237ee4ed621e1ec6ec",
-      "input_sha256": "88736296eea408bf933c9db9d996f4126cc48050e5626a8ff265333e1d435a4e"
-    },
-    "plate-quote": {
-      "path": "docs/v2.1.1/plate-quote.png",
-      "sha256": "8ba206d3bd0a151b51d47f0aee56a3c4082e5af4ffd99be76065d1f534420f3b",
-      "input_sha256": "88736296eea408bf933c9db9d996f4126cc48050e5626a8ff265333e1d435a4e"
-    },
-    "FTC10": {
-      "path": "docs/v2.1.1/FTC10.png",
-      "sha256": "808d669ae5fc552c5ecf1092cdff7fb657f4a6db368e957722a9e02d2e643320",
-      "input_sha256": "7ab61ea7d6412b2df3b9b75123544d15810fe6792bf5adf7c820e6fe9e136424"
-    },
-    "eccentric": {
-      "path": "docs/v2.1.1/eccentric.png",
-      "sha256": "4bc23e93a02ce1d82de39b5c36681f1152d4b828335e48333ed32ca463ea9b13",
-      "input_sha256": "ed2714266f341a32fbc910d59a67b5f9a3ab3c4f867b40b2ba39b38d491d7a49"
-    },
-    "round": {
-      "path": "docs/v2.1.1/round.png",
-      "sha256": "5d9dd5747061c917933e27d018e31d9fdf8571fc4fd89e01789a7ba0b483fd43",
-      "input_sha256": "aa7f743d5c742818d9532449a8b7337e9d24ad6b16206b3ee8f909e94865a415"
-    },
-    "mixed-corners": {
-      "path": "docs/v2.1.1/mixed-corners.png",
-      "sha256": "f8507234c03ee1a3d5674f33ddda28929ce48d1b9d11a580d457d69d3844d0d4",
-      "input_sha256": "5dddd234eadcfa643fc55b888fe59e3708cec2df24eb54810d5239a584edf75d"
-    },
-    "inclined-corners": {
-      "path": "docs/v2.1.1/inclined-corners.png",
-      "sha256": "aa5656c9d49bf0b970c806ed5d66eff74160bf8b7848c93a41241f7b1cb96797",
-      "input_sha256": "b2deec60d2bb45253a04787c4d1b24a74ce59e464d2480ee5960101173f116b5"
-    },
-    "twin-slots": {
-      "path": "docs/v2.1.1/twin-slots.png",
-      "sha256": "3ef56207d3ea11a90ca5379c46e176588071307abef9db4c9b326e357e48d449",
-      "input_sha256": "6edc46eb546c20fa3288f541b68fdb298fc60df3c570d7aaf4217224065537bd"
-    }
-  },
+  "release": "3.0.0",
+  "release_status": "release",
+  "baseline": "v2.1.1",
   "regression": {
-    "models": 27,
+    "models": 28,
     "cases_passed": 36,
     "cases": [
       {
@@ -242,9 +190,9 @@
           "top": 1
         },
         "labels": [
-          "60.00",
+          "60.01",
           "33.88",
-          "4.12"
+          "4.13"
         ],
         "cut_area_mm2": [],
         "coverage_gaps": [
@@ -387,6 +335,7 @@
           "10.00"
         ],
         "cut_area_mm2": [
+          560,
           560
         ],
         "coverage_gaps": []
@@ -413,6 +362,7 @@
           "10.00"
         ],
         "cut_area_mm2": [
+          560,
           560
         ],
         "coverage_gaps": []
@@ -442,7 +392,8 @@
         ],
         "cut_area_mm2": [
           1608,
-          1120
+          1120,
+          1608
         ],
         "coverage_gaps": []
       },
@@ -466,6 +417,7 @@
           "10.00"
         ],
         "cut_area_mm2": [
+          560,
           560
         ],
         "coverage_gaps": []
@@ -613,7 +565,10 @@
           "38.00",
           "2×8.00"
         ],
-        "cut_area_mm2": [],
+        "cut_area_mm2": [
+          441,
+          441
+        ],
         "coverage_gaps": []
       },
       {
@@ -708,6 +663,7 @@
           "23.00"
         ],
         "cut_area_mm2": [
+          672,
           672
         ],
         "coverage_gaps": []
@@ -716,18 +672,20 @@
         "case": "tube",
         "mode": "professional",
         "views": {
-          "top": 1,
-          "front": 2,
-          "left": 2
+          "front": 3,
+          "section_A": 1,
+          "top": 1
         },
         "labels": [
+          "Ø12.00",
+          "Ø9.00",
           "54.00",
           "66.00",
-          "R32.00",
-          "Ø12.00",
-          "Ø9.00"
+          "R32.00"
         ],
-        "cut_area_mm2": [],
+        "cut_area_mm2": [
+          282.79644737231007
+        ],
         "coverage_gaps": [
           "未证实的特征 interior_voids/0",
           "识别器有 2 个未解释曲面"
@@ -787,7 +745,8 @@
         ],
         "cut_area_mm2": [
           1608,
-          1120
+          1120,
+          1608
         ],
         "coverage_gaps": []
       },
@@ -797,17 +756,20 @@
         "views": {
           "top": 2,
           "left": 2,
-          "front": 2
+          "section_A": 1,
+          "front": 1
         },
         "labels": [
           "61.24",
           "32.37",
           "6.35",
+          "Ø4.50",
           "7.63",
-          "14.12",
-          "Ø4.50"
+          "14.12"
         ],
-        "cut_area_mm2": [],
+        "cut_area_mm2": [
+          360.299
+        ],
         "coverage_gaps": []
       },
       {
@@ -816,19 +778,23 @@
         "views": {
           "top": 3,
           "left": 2,
-          "front": 3
+          "section_A": 1,
+          "front": 2
         },
         "labels": [
           "94.00",
           "46.00",
           "7.00",
+          "4×Ø7.00",
           "28.00",
           "28.00",
           "70.00",
-          "10.00",
-          "4×Ø7.00"
+          "10.00"
         ],
-        "cut_area_mm2": [],
+        "cut_area_mm2": [
+          560,
+          560
+        ],
         "coverage_gaps": []
       },
       {
@@ -837,19 +803,23 @@
         "views": {
           "top": 3,
           "left": 2,
-          "front": 3
+          "section_A": 1,
+          "front": 2
         },
         "labels": [
           "94.00",
           "46.00",
           "7.00",
+          "4×Ø7.00",
           "28.00",
           "28.00",
           "70.00",
-          "10.00",
-          "4×Ø7.00"
+          "10.00"
         ],
-        "cut_area_mm2": [],
+        "cut_area_mm2": [
+          560,
+          560
+        ],
         "coverage_gaps": []
       },
       {
@@ -858,17 +828,20 @@
         "views": {
           "top": 2,
           "left": 2,
-          "front": 2
+          "section_A": 1,
+          "front": 1
         },
         "labels": [
           "60.00",
           "36.00",
           "12.00",
+          "Ø6.00",
           "8.00",
-          "14.00",
-          "Ø6.00"
+          "14.00"
         ],
-        "cut_area_mm2": [],
+        "cut_area_mm2": [
+          648
+        ],
         "coverage_gaps": []
       },
       {
@@ -959,6 +932,12 @@
       }
     ]
   },
+  "specialized": {
+    "gear": 10,
+    "machining": 8,
+    "section": 10,
+    "acceptance": 26
+  },
   "public_cases": {
     "CTC01": {
       "source": "https://www.nist.gov/document/nist-ctc-test-case-definitions",
@@ -973,17 +952,17 @@
           "bd5a73c58880ba9093f8dc653c87f4224d6a795459e7fb64f6fdc22ba76a02d3"
         ]
       },
-      "dimensions": 21,
+      "dimensions": 23,
       "sections": 2,
       "solids": 1,
-      "gap_count": 66,
-      "dimension_sha256": "a2600c8549284dbcada9ace6084339b9baf447f9ad1e47e0ff1222ac1e4e3ec8",
+      "gap_count": 74,
       "state": "partial",
+      "dimension_sha256": "509214808707898335878c144e71671a2bcba647c3bb6692a7a55c533ee9ce46",
       "derived_count": 0,
       "unplaced_count": 0,
       "extra_dimensions": 1,
       "extra_sections": 1,
-      "extra_sha256": "883d974a96c558b7438b7f7f1a76332552defba7e13e0fee9e1a51b2cba27d10"
+      "extra_sha256": "f173e0be7d14b9d12374e87e61668defc4bc2c2802f2cf7259219589a4b64d08"
     },
     "CTC02": {
       "source": "https://www.nist.gov/document/nist-ctc-test-case-definitions",
@@ -998,14 +977,17 @@
           "cd669778fbf9f11fa386a7fe8afe5a70513e3e17a5000e645d237dd4525d2775"
         ]
       },
-      "dimensions": 27,
+      "dimensions": 46,
       "sections": 0,
       "solids": 1,
-      "gap_count": 198,
-      "dimension_sha256": "887ca63395fc438baf16e6367bc58e2543766c5307eb51ce8fa4ae8e157acd39",
+      "gap_count": 200,
       "state": "partial",
+      "dimension_sha256": "df9820f6acb003e492afc6d3ad1b73a7e9c4a3be0ee20540fe7b115404fb2fe5",
       "derived_count": 0,
-      "unplaced_count": 15
+      "unplaced_count": 0,
+      "extra_dimensions": 16,
+      "extra_sections": 1,
+      "extra_sha256": "fe294ee39e25506f7546b5f2c0c596e52ecdcd8ab3cb7d0835edb3d234926a2a"
     },
     "CTC03": {
       "source": "https://www.nist.gov/document/nist-ctc-test-case-definitions",
@@ -1020,17 +1002,17 @@
           "d4158ed46a3fb1d83c85cfec2e640bbaff8c28b2b39e1e66cb87fba9b7985af3"
         ]
       },
-      "dimensions": 23,
+      "dimensions": 25,
       "sections": 2,
       "solids": 1,
-      "gap_count": 52,
-      "dimension_sha256": "3bb14d6527d54fe46800bc2074d71bf31ab269ccb41378310aa502099206bf19",
+      "gap_count": 56,
       "state": "partial",
+      "dimension_sha256": "0f3fbe8d1b64e5d80ed1b7ce862d551a5574648f536f8f09b3e55c489ecb46b0",
       "derived_count": 0,
       "unplaced_count": 0,
       "extra_dimensions": 1,
       "extra_sections": 1,
-      "extra_sha256": "a32156765379f2eff7fcf49519ac98bae5df2d6e3fa51fbe5ffba9f2d843473f"
+      "extra_sha256": "b04bbf2afa94d6c674550f99533906eff0f249d9cb6cfdf93962732c90ccb14a"
     },
     "CTC04": {
       "source": "https://www.nist.gov/document/nist-ctc-test-case-definitions",
@@ -1045,17 +1027,17 @@
           "f4f467dcf97e54ab2582ecd447d3bd55cd6a5590117a77889eacc1c4778917fe"
         ]
       },
-      "dimensions": 40,
+      "dimensions": 50,
       "sections": 2,
       "solids": 1,
-      "gap_count": 156,
-      "dimension_sha256": "2e58b8c86cc75d90900403148b07ea2a73def6274989e1afe83107c9e29f2922",
+      "gap_count": 158,
       "state": "partial",
+      "dimension_sha256": "4c0623fbce47cdaa0bf6eb0d9ddc0bbaf92b8f906146ad8e8c0e93f82c1477c6",
       "derived_count": 0,
-      "unplaced_count": 12,
-      "extra_dimensions": 2,
-      "extra_sections": 1,
-      "extra_sha256": "4c4dd33bb20a0f134772c52fc72f378afdf520b37f2377d07f940c292e0440e3"
+      "unplaced_count": 1,
+      "extra_dimensions": 6,
+      "extra_sections": 2,
+      "extra_sha256": "8e06b41f644cdd6ea404437cfa54531d1b4c9aa20679d687d3fecb806f92c44d"
     },
     "CTC05": {
       "source": "https://www.nist.gov/document/nist-ctc-test-case-definitions",
@@ -1070,17 +1052,17 @@
           "edc5bb91c00a0fe6d1c76439130f6deabfef851e910538e8f23daf5dfe70f9e7"
         ]
       },
-      "dimensions": 18,
+      "dimensions": 21,
       "sections": 1,
       "solids": 1,
-      "gap_count": 82,
-      "dimension_sha256": "220a3ded0a746d0d976aebb28921f435f19a1b5e8c351bca12bb46cb49226a8e",
+      "gap_count": 92,
       "state": "partial",
+      "dimension_sha256": "0dd7b3299973608fd4b4bb89cf33e2a2e0d81762f869c19b1b831094fabdab44",
       "derived_count": 0,
-      "unplaced_count": 3,
-      "extra_dimensions": 2,
-      "extra_sections": 1,
-      "extra_sha256": "e5f558a8aa946f5d687d9c88bfd8f0ccbdd66d422da5fe163fa8ca0b8c250573"
+      "unplaced_count": 0,
+      "extra_dimensions": 4,
+      "extra_sections": 2,
+      "extra_sha256": "877d9e838cf86dc8d2ae02c6df4e5ba433cdc2d4aaff9f4e3f781a174fe84ab1"
     },
     "FTC06": {
       "source": "https://www.nist.gov/document/nist-ftc-test-case-definitions",
@@ -1095,14 +1077,17 @@
           "bf751dc227ead634776c4ef93fe6189109b62339bef57f83ad9dbfe2cd3f764b"
         ]
       },
-      "dimensions": 14,
-      "sections": 1,
+      "dimensions": 21,
+      "sections": 2,
       "solids": 1,
-      "gap_count": 69,
-      "dimension_sha256": "22df088c340fc1003edd67803adfb2c685a009b3c83758472111f9d0d05cfd71",
+      "gap_count": 67,
       "state": "partial",
+      "dimension_sha256": "1ea4e32ce284e712ee9273a4b6a9b80dec64fff4f81cfe876917669a984cc945",
       "derived_count": 0,
-      "unplaced_count": 0
+      "unplaced_count": 0,
+      "extra_dimensions": 6,
+      "extra_sections": 1,
+      "extra_sha256": "63a1b6eb07bed81e0243a06bd398f4663eb79477994498299c49f7a77949cf8c"
     },
     "FTC07": {
       "source": "https://www.nist.gov/document/nist-ftc-test-case-definitions",
@@ -1117,17 +1102,17 @@
           "b0eecb1ee17386ec0785a90dcdde52d6a152991db33aec0c69c7e1bbd30d42fa"
         ]
       },
-      "dimensions": 17,
+      "dimensions": 20,
       "sections": 1,
       "solids": 1,
-      "gap_count": 122,
-      "dimension_sha256": "62196c69a23a3784ddd7613a883604c951293b00542127dc13336e15faf021fa",
+      "gap_count": 123,
       "state": "partial",
+      "dimension_sha256": "a9c3b7c71a1a65934412947ef7e9ada000ab277f7b658edc4f6ef23869c86605",
       "derived_count": 0,
-      "unplaced_count": 0,
-      "extra_dimensions": 1,
-      "extra_sections": 1,
-      "extra_sha256": "fe0bee9c0cae4fd09866dfeda70ced3c773a5ff386950859df362dc01f65598c"
+      "unplaced_count": 1,
+      "extra_dimensions": 2,
+      "extra_sections": 2,
+      "extra_sha256": "ce2c933e99dba8fb9fde1f5a4b8c94b45e55ba183a2f60df54a605d42842ad10"
     },
     "FTC08": {
       "source": "https://www.nist.gov/document/nist-ftc-test-case-definitions",
@@ -1142,17 +1127,17 @@
           "c0c59faae620c5cf1d1f5eba025b4e8666625bd0a7658ecd5625d3a8badc9a7b"
         ]
       },
-      "dimensions": 30,
+      "dimensions": 32,
       "sections": 2,
       "solids": 1,
-      "gap_count": 98,
-      "dimension_sha256": "0f26443c64d1582e32e36364546a16a374a4908aae478f3dcdf97b84b042b9cf",
+      "gap_count": 93,
       "state": "partial",
+      "dimension_sha256": "db5776dbbad260f1cabc4d6b46bb9959a1cc36dfdaf020689a6bdf9da28e9530",
       "derived_count": 0,
-      "unplaced_count": 2,
-      "extra_dimensions": 2,
+      "unplaced_count": 0,
+      "extra_dimensions": 4,
       "extra_sections": 2,
-      "extra_sha256": "c25d5e9cf43584091fbca367126fb48886559d8a616f7bd81696bdbf2d4cc7ac"
+      "extra_sha256": "16073a298f9319093267c3f3d9c14d389123d19326c7d3e3366bf98ad99428cf"
     },
     "FTC09": {
       "source": "https://www.nist.gov/document/nist-ftc-test-case-definitions",
@@ -1167,17 +1152,17 @@
           "d12866d3ab0fc260efd0f1a5c54af47950be513486f61f65513877045582afa8"
         ]
       },
-      "dimensions": 34,
+      "dimensions": 42,
       "sections": 2,
       "solids": 1,
-      "gap_count": 50,
-      "dimension_sha256": "32c42858f6b8b502303dca278481fb4634286f62ae8f946c0a2620888bfd17fb",
+      "gap_count": 51,
       "state": "partial",
+      "dimension_sha256": "b277dd750d5dc5cb33868f343472b058183f4bf1cd9da1296f8d52489d2df839",
       "derived_count": 0,
-      "unplaced_count": 18,
-      "extra_dimensions": 2,
-      "extra_sections": 2,
-      "extra_sha256": "b34a7a98429136468160eec6d7d38a6845bc8e7a62b89da27c6f4e43047223f9"
+      "unplaced_count": 1,
+      "extra_dimensions": 14,
+      "extra_sections": 3,
+      "extra_sha256": "66bc9654853ee47592879bbd97f66e4502eae0d5bb8d15e036ec1bd6fee6c7f5"
     },
     "FTC10": {
       "source": "https://www.nist.gov/document/nist-ftc-test-case-definitions",
@@ -1192,14 +1177,17 @@
           "7ab61ea7d6412b2df3b9b75123544d15810fe6792bf5adf7c820e6fe9e136424"
         ]
       },
-      "dimensions": 17,
+      "dimensions": 22,
       "sections": 2,
       "solids": 1,
-      "gap_count": 117,
-      "dimension_sha256": "f64e821c9a740948e692f0f65d3772dc8151012dc7bdffc165f0cb9092e302b4",
+      "gap_count": 125,
       "state": "partial",
+      "dimension_sha256": "30fc29e543651bc26b2c1c026e490c103c3699b08aa0beb6ac045ac9f4dcb52d",
       "derived_count": 2,
-      "unplaced_count": 0
+      "unplaced_count": 0,
+      "extra_dimensions": 0,
+      "extra_sections": 2,
+      "extra_sha256": "0251c19b3d86755a31ab980a1ae0eaad9dbac3ffb4e15b6108da1c1fd626589d"
     },
     "FTC11": {
       "source": "https://www.nist.gov/document/nist-ftc-test-case-definitions",
@@ -1218,10 +1206,13 @@
       "sections": 1,
       "solids": 1,
       "gap_count": 4,
-      "dimension_sha256": "b3aa1e850eb12a642b12f7858705ee9dbb058c7a941ee5290146d2ca2395274c",
       "state": "partial",
+      "dimension_sha256": "0cc78ad51c242c6c74adc8f7b2640bcaf1e5114b0c1250ed64d99f088b08365f",
       "derived_count": 0,
-      "unplaced_count": 0
+      "unplaced_count": 0,
+      "extra_dimensions": 0,
+      "extra_sections": 0,
+      "extra_sha256": null
     },
     "D904": {
       "source": "https://www.nist.gov/document/nist-d2mi-modelszip",
@@ -1236,14 +1227,17 @@
           "d99a4371f4266ef3ffd64a1248aa020040730e340c4cf60ff2700d0cf9b3af7c"
         ]
       },
-      "dimensions": 9,
-      "sections": 1,
+      "dimensions": 13,
+      "sections": 2,
       "solids": 1,
-      "gap_count": 56,
-      "dimension_sha256": "cd4467077094951e6d59937acd59c6825d8fe2b1d0112cf14d5c70669bbefa9b",
+      "gap_count": 66,
       "state": "partial",
+      "dimension_sha256": "974fb30b399d295a2a85876413d04059acb56f64ee0071ae318ff29cc180a5d4",
       "derived_count": 0,
-      "unplaced_count": 0
+      "unplaced_count": 0,
+      "extra_dimensions": 4,
+      "extra_sections": 2,
+      "extra_sha256": "632789c8379c447ead0168bb487cc819853e3fa1badfe6f4a089064d2b8f3bad"
     },
     "D905": {
       "source": "https://www.nist.gov/document/nist-d2mi-modelszip",
@@ -1262,10 +1256,13 @@
       "sections": 1,
       "solids": 1,
       "gap_count": 4,
-      "dimension_sha256": "f8b3d0521c1322233f601f38f63e1b2dc193aaafdfcc69cb1ae2c5dafe5ab27a",
       "state": "partial",
+      "dimension_sha256": "649be34ccc20ecbfa5bebc86b3d3b1c8edabcb425b2a67108de66cfaa61ac82f",
       "derived_count": 0,
-      "unplaced_count": 0
+      "unplaced_count": 0,
+      "extra_dimensions": 0,
+      "extra_sections": 0,
+      "extra_sha256": null
     },
     "D906": {
       "source": "https://www.nist.gov/document/nist-d2mi-modelszip",
@@ -1280,17 +1277,17 @@
           "a955c0fc0823aae7ea8545891c78732dd709c70b3c11a71938e854b27c867766"
         ]
       },
-      "dimensions": 20,
+      "dimensions": 25,
       "sections": 2,
       "solids": 1,
-      "gap_count": 36,
-      "dimension_sha256": "b4005d87d7d9f9b25721fc9905d62da4978df09be77be449d29e0d6268b3886e",
+      "gap_count": 43,
       "state": "partial",
+      "dimension_sha256": "ced92a0bf9bd84486d47da15fda6f9b2cf540aed4e5cae58c37dd06a291b96a4",
       "derived_count": 0,
       "unplaced_count": 0,
       "extra_dimensions": 1,
-      "extra_sections": 1,
-      "extra_sha256": "a31ca1e74eeaa3b03451122d53bfe1a1401304204f89b3db2908df9a2e8d99b9"
+      "extra_sections": 2,
+      "extra_sha256": "3b2bf7605b28838f1c74e286b76b634e4d4ca4e4a47f4e7677ffc90094565a46"
     },
     "D907": {
       "source": "https://www.nist.gov/document/nist-d2mi-modelszip",
@@ -1309,10 +1306,13 @@
       "sections": 1,
       "solids": 1,
       "gap_count": 4,
-      "dimension_sha256": "f45adc6de87f7ab5d366faf99d4af887ac7aad181b4ea8d6b665df2c356d9b31",
       "state": "partial",
+      "dimension_sha256": "611a52144b55b5aa906650e0a91f56f6efc2604894e6c9f7e23ecc2bb0da70cd",
       "derived_count": 0,
-      "unplaced_count": 0
+      "unplaced_count": 0,
+      "extra_dimensions": 0,
+      "extra_sections": 0,
+      "extra_sha256": null
     },
     "D908": {
       "source": "https://www.nist.gov/document/nist-d2mi-modelszip",
@@ -1327,17 +1327,17 @@
           "d4340410798141c3becac2ce57c6ea6d59912e4f13a919bf2a6e87ffedf9a360"
         ]
       },
-      "dimensions": 20,
+      "dimensions": 25,
       "sections": 2,
       "solids": 1,
-      "gap_count": 36,
-      "dimension_sha256": "e579abaa97c6a7bb1a2830e865746f09e2a20ac396bb98a9ce017f56df2d3676",
+      "gap_count": 43,
       "state": "partial",
+      "dimension_sha256": "cb25441531c181cebcf9f37d89dd51a0318b6615d24ff6240bbb0cad0ebe5e9f",
       "derived_count": 0,
       "unplaced_count": 0,
       "extra_dimensions": 1,
-      "extra_sections": 1,
-      "extra_sha256": "b7ea2b78d046b9894dd13af8813b2e6d4fdc534cbdb92172836dde68c9b6a560"
+      "extra_sections": 2,
+      "extra_sha256": "91aa90463a6a144682abb304689b769379b7b2e648580f572031e83fb55156b9"
     },
     "AS1": {
       "source": "https://raw.githubusercontent.com/FreeCAD/FreeCAD/24a8b598b0ec3fc348c7e2e300f39983e85a00d7/data/tests/Step/as1-ac-214.stp",
@@ -1351,10 +1351,13 @@
       "sections": 0,
       "solids": 18,
       "gap_count": 1,
-      "dimension_sha256": "5e380f50e5de581cb7ebc8b7f17ea8635a3150e139de8f9132d097a0d29ebb4b",
       "state": "projection_only",
+      "dimension_sha256": "5e380f50e5de581cb7ebc8b7f17ea8635a3150e139de8f9132d097a0d29ebb4b",
       "derived_count": 0,
-      "unplaced_count": 0
+      "unplaced_count": 0,
+      "extra_dimensions": 0,
+      "extra_sections": 0,
+      "extra_sha256": null
     },
     "AS1small": {
       "source": "https://raw.githubusercontent.com/FreeCAD/FreeCAD/24a8b598b0ec3fc348c7e2e300f39983e85a00d7/data/tests/Step/as1-ac-214_small.stp",
@@ -1368,82 +1371,960 @@
       "sections": 0,
       "solids": 5,
       "gap_count": 1,
-      "dimension_sha256": "d73137b2c86a33b155c9017ab13bc183d8f199079f280341c406e9027c49ab32",
       "state": "projection_only",
+      "dimension_sha256": "d73137b2c86a33b155c9017ab13bc183d8f199079f280341c406e9027c49ab32",
       "derived_count": 0,
-      "unplaced_count": 0
+      "unplaced_count": 0,
+      "extra_dimensions": 0,
+      "extra_sections": 0,
+      "extra_sha256": null
     }
   },
   "public_summary": {
-    "dimensions": 309,
-    "sections": 23,
-    "gap_count": 1152,
-    "extra_dimensions": 13,
-    "extra_sections": 11,
+    "dimension_count": 384,
+    "supplement_dimension_count": 60,
+    "section_count": 25,
+    "supplement_section_count": 23,
+    "gap_count": 1205,
+    "unplaced_count": 3,
     "derived_count": 2,
-    "unplaced_count": 50
+    "local_section_count": 0,
+    "sectioned_hole_count": 96,
+    "hidden_line_count": 6169,
+    "omitted_hidden_line_count": 7787
   },
-  "redundancy_check": {
-    "sheets_and_jobs": "36 regression cases, 18 public models and 1 timeout fixture, including supplements",
-    "jobs": 55,
-    "dimensions": 549,
-    "matching_projected_span_or_geometry": 0,
-    "matching_feature_and_role": 0,
-    "matching_label_groups": 24
-  },
-  "rebuild_check": {
-    "model": "TV-211-01",
-    "visible_labels": [
-      "136.00",
-      "76.00",
-      "16.00",
-      "8×Ø7.00",
-      "8×⌴Ø12.00 ↧ 6.00",
-      "2×Ø10.00 ↧ 8.00",
-      "12.00",
-      "56.00",
-      "3×36.00(=108.00)",
-      "2×R7.00",
-      "4×C4.00"
-    ],
-    "derived": [
-      "(136.00 - 108.00) / 2 = 14.00",
-      "136.00 / 2 = 68.00",
-      "76.00 / 2 = 38.00",
-      "(76.00 - 12.00) = 64.00",
-      "76.00 / 2 = 38.00"
-    ],
-    "volume_mm3": 143228.92139222845,
-    "difference": {
-      "original": {
-        "n_solids": 1,
-        "volume_mm3": 143228.92139222845,
-        "valid": true,
-        "sha256": "4113c6c6797f2b2a680f79bbc246f056bbd99b21a4e3a2bc91eb43ace8a43357"
+  "public_warnings": [
+    "AutoCAD 原生界面及尺寸对源 STEP 的动态关联未验证。",
+    "多实体分别列出体积；实体重叠与装配净体积需单独核查。"
+  ],
+  "same_input_comparisons": {
+    "CTC01": {
+      "source_sha256": "bd5a73c58880ba9093f8dc653c87f4224d6a795459e7fb64f6fdc22ba76a02d3",
+      "mode": "professional",
+      "v2.1.1": {
+        "dimension_count": 21,
+        "supplement_dimension_count": 1,
+        "section_count": 2,
+        "supplement_section_count": 1,
+        "gap_count": 66,
+        "unplaced_count": 0,
+        "derived_count": 0,
+        "draft_state": "partial",
+        "print_scale": 0.05,
+        "warnings": [
+          "AutoCAD 原生界面及尺寸对源 STEP 的动态关联未验证。"
+        ],
+        "status": "review_required",
+        "manual_review_required": true,
+        "hidden_main": 718,
+        "pages": 2,
+        "drawn": 22
       },
-      "reconstructed": {
-        "n_solids": 1,
-        "volume_mm3": 143228.92139222837,
-        "valid": true,
-        "sha256": "b2f3281c573c43ebf47053eb026b3fa8a1e22e3626fcc3b53fcdd93adb6f06c8"
+      "v3.0.0": {
+        "dimension_count": 23,
+        "supplement_dimension_count": 1,
+        "section_count": 2,
+        "supplement_section_count": 1,
+        "gap_count": 74,
+        "unplaced_count": 0,
+        "derived_count": 0,
+        "draft_state": "partial",
+        "print_scale": 0.05,
+        "warnings": [
+          "AutoCAD 原生界面及尺寸对源 STEP 的动态关联未验证。"
+        ],
+        "status": "review_required",
+        "manual_review_required": true,
+        "hidden_main": 173,
+        "pages": 2,
+        "drawn": 24
+      }
+    },
+    "CTC02": {
+      "source_sha256": "cd669778fbf9f11fa386a7fe8afe5a70513e3e17a5000e645d237dd4525d2775",
+      "mode": "professional",
+      "v2.1.1": {
+        "dimension_count": 27,
+        "supplement_dimension_count": 0,
+        "section_count": 0,
+        "supplement_section_count": 0,
+        "gap_count": 198,
+        "unplaced_count": 15,
+        "derived_count": 0,
+        "draft_state": "partial",
+        "print_scale": 0.05,
+        "warnings": [
+          "AutoCAD 原生界面及尺寸对源 STEP 的动态关联未验证。"
+        ],
+        "status": "review_required",
+        "manual_review_required": true,
+        "hidden_main": 2405,
+        "pages": 1,
+        "drawn": 27
       },
-      "only_original": {
-        "n_solids": 0,
-        "volume_mm3": 0.0,
-        "valid": true
+      "v3.0.0": {
+        "dimension_count": 46,
+        "supplement_dimension_count": 16,
+        "section_count": 0,
+        "supplement_section_count": 1,
+        "gap_count": 200,
+        "unplaced_count": 0,
+        "derived_count": 0,
+        "draft_state": "partial",
+        "print_scale": 0.05,
+        "warnings": [
+          "AutoCAD 原生界面及尺寸对源 STEP 的动态关联未验证。"
+        ],
+        "status": "review_required",
+        "manual_review_required": true,
+        "hidden_main": 1490,
+        "pages": 2,
+        "drawn": 62
+      }
+    },
+    "CTC03": {
+      "source_sha256": "d4158ed46a3fb1d83c85cfec2e640bbaff8c28b2b39e1e66cb87fba9b7985af3",
+      "mode": "professional",
+      "v2.1.1": {
+        "dimension_count": 23,
+        "supplement_dimension_count": 1,
+        "section_count": 2,
+        "supplement_section_count": 1,
+        "gap_count": 52,
+        "unplaced_count": 0,
+        "derived_count": 0,
+        "draft_state": "partial",
+        "print_scale": 0.1,
+        "warnings": [
+          "AutoCAD 原生界面及尺寸对源 STEP 的动态关联未验证。"
+        ],
+        "status": "review_required",
+        "manual_review_required": true,
+        "hidden_main": 862,
+        "pages": 2,
+        "drawn": 24
       },
-      "only_reconstructed": {
-        "n_solids": 0,
-        "volume_mm3": 0.0,
-        "valid": true
+      "v3.0.0": {
+        "dimension_count": 25,
+        "supplement_dimension_count": 1,
+        "section_count": 2,
+        "supplement_section_count": 1,
+        "gap_count": 56,
+        "unplaced_count": 0,
+        "derived_count": 0,
+        "draft_state": "partial",
+        "print_scale": 0.1,
+        "warnings": [
+          "AutoCAD 原生界面及尺寸对源 STEP 的动态关联未验证。"
+        ],
+        "status": "review_required",
+        "manual_review_required": true,
+        "hidden_main": 246,
+        "pages": 2,
+        "drawn": 26
+      }
+    },
+    "CTC04": {
+      "source_sha256": "f4f467dcf97e54ab2582ecd447d3bd55cd6a5590117a77889eacc1c4778917fe",
+      "mode": "professional",
+      "v2.1.1": {
+        "dimension_count": 40,
+        "supplement_dimension_count": 2,
+        "section_count": 2,
+        "supplement_section_count": 1,
+        "gap_count": 156,
+        "unplaced_count": 12,
+        "derived_count": 0,
+        "draft_state": "partial",
+        "print_scale": 0.1,
+        "warnings": [
+          "AutoCAD 原生界面及尺寸对源 STEP 的动态关联未验证。"
+        ],
+        "status": "review_required",
+        "manual_review_required": true,
+        "hidden_main": 2022,
+        "pages": 2,
+        "drawn": 42
       },
-      "intersection": {
-        "n_solids": 1,
-        "volume_mm3": 143228.92139222845,
-        "valid": true
+      "v3.0.0": {
+        "dimension_count": 50,
+        "supplement_dimension_count": 6,
+        "section_count": 2,
+        "supplement_section_count": 2,
+        "gap_count": 158,
+        "unplaced_count": 1,
+        "derived_count": 0,
+        "draft_state": "partial",
+        "print_scale": 0.1,
+        "warnings": [
+          "AutoCAD 原生界面及尺寸对源 STEP 的动态关联未验证。"
+        ],
+        "status": "review_required",
+        "manual_review_required": true,
+        "hidden_main": 798,
+        "pages": 2,
+        "drawn": 56
+      }
+    },
+    "CTC05": {
+      "source_sha256": "edc5bb91c00a0fe6d1c76439130f6deabfef851e910538e8f23daf5dfe70f9e7",
+      "mode": "professional",
+      "v2.1.1": {
+        "dimension_count": 18,
+        "supplement_dimension_count": 2,
+        "section_count": 1,
+        "supplement_section_count": 1,
+        "gap_count": 82,
+        "unplaced_count": 3,
+        "derived_count": 0,
+        "draft_state": "partial",
+        "print_scale": 0.1,
+        "warnings": [
+          "AutoCAD 原生界面及尺寸对源 STEP 的动态关联未验证。"
+        ],
+        "status": "review_required",
+        "manual_review_required": true,
+        "hidden_main": 857,
+        "pages": 2,
+        "drawn": 20
+      },
+      "v3.0.0": {
+        "dimension_count": 21,
+        "supplement_dimension_count": 4,
+        "section_count": 1,
+        "supplement_section_count": 2,
+        "gap_count": 92,
+        "unplaced_count": 0,
+        "derived_count": 0,
+        "draft_state": "partial",
+        "print_scale": 0.1,
+        "warnings": [
+          "AutoCAD 原生界面及尺寸对源 STEP 的动态关联未验证。"
+        ],
+        "status": "review_required",
+        "manual_review_required": true,
+        "hidden_main": 357,
+        "pages": 2,
+        "drawn": 25
+      }
+    },
+    "FTC06": {
+      "source_sha256": "bf751dc227ead634776c4ef93fe6189109b62339bef57f83ad9dbfe2cd3f764b",
+      "mode": "professional",
+      "v2.1.1": {
+        "dimension_count": 14,
+        "supplement_dimension_count": 0,
+        "section_count": 1,
+        "supplement_section_count": 0,
+        "gap_count": 69,
+        "unplaced_count": 0,
+        "derived_count": 0,
+        "draft_state": "partial",
+        "print_scale": 0.2,
+        "warnings": [
+          "AutoCAD 原生界面及尺寸对源 STEP 的动态关联未验证。"
+        ],
+        "status": "review_required",
+        "manual_review_required": true,
+        "hidden_main": 794,
+        "pages": 1,
+        "drawn": 14
+      },
+      "v3.0.0": {
+        "dimension_count": 21,
+        "supplement_dimension_count": 6,
+        "section_count": 2,
+        "supplement_section_count": 1,
+        "gap_count": 67,
+        "unplaced_count": 0,
+        "derived_count": 0,
+        "draft_state": "partial",
+        "print_scale": 0.2,
+        "warnings": [
+          "AutoCAD 原生界面及尺寸对源 STEP 的动态关联未验证。"
+        ],
+        "status": "review_required",
+        "manual_review_required": true,
+        "hidden_main": 260,
+        "pages": 2,
+        "drawn": 27
+      }
+    },
+    "FTC07": {
+      "source_sha256": "b0eecb1ee17386ec0785a90dcdde52d6a152991db33aec0c69c7e1bbd30d42fa",
+      "mode": "professional",
+      "v2.1.1": {
+        "dimension_count": 17,
+        "supplement_dimension_count": 1,
+        "section_count": 1,
+        "supplement_section_count": 1,
+        "gap_count": 122,
+        "unplaced_count": 0,
+        "derived_count": 0,
+        "draft_state": "partial",
+        "print_scale": 0.2,
+        "warnings": [
+          "AutoCAD 原生界面及尺寸对源 STEP 的动态关联未验证。"
+        ],
+        "status": "review_required",
+        "manual_review_required": true,
+        "hidden_main": 855,
+        "pages": 2,
+        "drawn": 18
+      },
+      "v3.0.0": {
+        "dimension_count": 20,
+        "supplement_dimension_count": 2,
+        "section_count": 1,
+        "supplement_section_count": 2,
+        "gap_count": 123,
+        "unplaced_count": 1,
+        "derived_count": 0,
+        "draft_state": "partial",
+        "print_scale": 0.2,
+        "warnings": [
+          "AutoCAD 原生界面及尺寸对源 STEP 的动态关联未验证。"
+        ],
+        "status": "review_required",
+        "manual_review_required": true,
+        "hidden_main": 427,
+        "pages": 2,
+        "drawn": 22
+      }
+    },
+    "FTC08": {
+      "source_sha256": "c0c59faae620c5cf1d1f5eba025b4e8666625bd0a7658ecd5625d3a8badc9a7b",
+      "mode": "professional",
+      "v2.1.1": {
+        "dimension_count": 30,
+        "supplement_dimension_count": 2,
+        "section_count": 2,
+        "supplement_section_count": 2,
+        "gap_count": 98,
+        "unplaced_count": 2,
+        "derived_count": 0,
+        "draft_state": "partial",
+        "print_scale": 0.2,
+        "warnings": [
+          "AutoCAD 原生界面及尺寸对源 STEP 的动态关联未验证。"
+        ],
+        "status": "review_required",
+        "manual_review_required": true,
+        "hidden_main": 1130,
+        "pages": 2,
+        "drawn": 32
+      },
+      "v3.0.0": {
+        "dimension_count": 32,
+        "supplement_dimension_count": 4,
+        "section_count": 2,
+        "supplement_section_count": 2,
+        "gap_count": 93,
+        "unplaced_count": 0,
+        "derived_count": 0,
+        "draft_state": "partial",
+        "print_scale": 0.2,
+        "warnings": [
+          "AutoCAD 原生界面及尺寸对源 STEP 的动态关联未验证。"
+        ],
+        "status": "review_required",
+        "manual_review_required": true,
+        "hidden_main": 205,
+        "pages": 2,
+        "drawn": 36
+      }
+    },
+    "FTC09": {
+      "source_sha256": "d12866d3ab0fc260efd0f1a5c54af47950be513486f61f65513877045582afa8",
+      "mode": "professional",
+      "v2.1.1": {
+        "dimension_count": 34,
+        "supplement_dimension_count": 2,
+        "section_count": 2,
+        "supplement_section_count": 2,
+        "gap_count": 50,
+        "unplaced_count": 18,
+        "derived_count": 0,
+        "draft_state": "partial",
+        "print_scale": 0.2,
+        "warnings": [
+          "AutoCAD 原生界面及尺寸对源 STEP 的动态关联未验证。"
+        ],
+        "status": "review_required",
+        "manual_review_required": true,
+        "hidden_main": 946,
+        "pages": 2,
+        "drawn": 36
+      },
+      "v3.0.0": {
+        "dimension_count": 42,
+        "supplement_dimension_count": 14,
+        "section_count": 2,
+        "supplement_section_count": 3,
+        "gap_count": 51,
+        "unplaced_count": 1,
+        "derived_count": 0,
+        "draft_state": "partial",
+        "print_scale": 0.2,
+        "warnings": [
+          "AutoCAD 原生界面及尺寸对源 STEP 的动态关联未验证。"
+        ],
+        "status": "review_required",
+        "manual_review_required": true,
+        "hidden_main": 299,
+        "pages": 2,
+        "drawn": 56
+      }
+    },
+    "FTC10": {
+      "source_sha256": "7ab61ea7d6412b2df3b9b75123544d15810fe6792bf5adf7c820e6fe9e136424",
+      "mode": "professional",
+      "v2.1.1": {
+        "dimension_count": 17,
+        "supplement_dimension_count": 0,
+        "section_count": 2,
+        "supplement_section_count": 0,
+        "gap_count": 117,
+        "unplaced_count": 0,
+        "derived_count": 2,
+        "draft_state": "partial",
+        "print_scale": 0.5,
+        "warnings": [
+          "AutoCAD 原生界面及尺寸对源 STEP 的动态关联未验证。"
+        ],
+        "status": "review_required",
+        "manual_review_required": true,
+        "hidden_main": 975,
+        "pages": 1,
+        "drawn": 17
+      },
+      "v3.0.0": {
+        "dimension_count": 22,
+        "supplement_dimension_count": 0,
+        "section_count": 2,
+        "supplement_section_count": 2,
+        "gap_count": 125,
+        "unplaced_count": 0,
+        "derived_count": 2,
+        "draft_state": "partial",
+        "print_scale": 0.5,
+        "warnings": [
+          "AutoCAD 原生界面及尺寸对源 STEP 的动态关联未验证。"
+        ],
+        "status": "review_required",
+        "manual_review_required": true,
+        "hidden_main": 386,
+        "pages": 2,
+        "drawn": 22
+      }
+    },
+    "FTC11": {
+      "source_sha256": "d94ee0bed48f06e94621a03b6b088e16fac1bf70607f0d31dfbe87a17bb2ec7e",
+      "mode": "professional",
+      "v2.1.1": {
+        "dimension_count": 5,
+        "supplement_dimension_count": 0,
+        "section_count": 1,
+        "supplement_section_count": 0,
+        "gap_count": 4,
+        "unplaced_count": 0,
+        "derived_count": 0,
+        "draft_state": "partial",
+        "print_scale": 0.5,
+        "warnings": [
+          "AutoCAD 原生界面及尺寸对源 STEP 的动态关联未验证。"
+        ],
+        "status": "review_required",
+        "manual_review_required": true,
+        "hidden_main": 43,
+        "pages": 1,
+        "drawn": 5
+      },
+      "v3.0.0": {
+        "dimension_count": 5,
+        "supplement_dimension_count": 0,
+        "section_count": 1,
+        "supplement_section_count": 0,
+        "gap_count": 4,
+        "unplaced_count": 0,
+        "derived_count": 0,
+        "draft_state": "partial",
+        "print_scale": 0.5,
+        "warnings": [
+          "AutoCAD 原生界面及尺寸对源 STEP 的动态关联未验证。"
+        ],
+        "status": "review_required",
+        "manual_review_required": true,
+        "hidden_main": 21,
+        "pages": 1,
+        "drawn": 5
+      }
+    },
+    "D904": {
+      "source_sha256": "2b64cfca8286d694bb1ab8150f7856012c0e40eef6280abed425efcc2f2e5696",
+      "mode": "professional",
+      "v2.1.1": {
+        "dimension_count": 9,
+        "supplement_dimension_count": 0,
+        "section_count": 1,
+        "supplement_section_count": 0,
+        "gap_count": 56,
+        "unplaced_count": 0,
+        "derived_count": 0,
+        "draft_state": "partial",
+        "print_scale": 1,
+        "warnings": [
+          "AutoCAD 原生界面及尺寸对源 STEP 的动态关联未验证。"
+        ],
+        "status": "review_required",
+        "manual_review_required": true,
+        "hidden_main": 456,
+        "pages": 1,
+        "drawn": 9
+      },
+      "v3.0.0": {
+        "dimension_count": 13,
+        "supplement_dimension_count": 4,
+        "section_count": 2,
+        "supplement_section_count": 2,
+        "gap_count": 66,
+        "unplaced_count": 0,
+        "derived_count": 0,
+        "draft_state": "partial",
+        "print_scale": 1,
+        "warnings": [
+          "AutoCAD 原生界面及尺寸对源 STEP 的动态关联未验证。"
+        ],
+        "status": "review_required",
+        "manual_review_required": true,
+        "hidden_main": 148,
+        "pages": 2,
+        "drawn": 17
+      }
+    },
+    "D905": {
+      "source_sha256": "a0619330351df8a333376a3b69838c0fe02ee41307e924d36b77c26ec1f71254",
+      "mode": "professional",
+      "v2.1.1": {
+        "dimension_count": 7,
+        "supplement_dimension_count": 0,
+        "section_count": 1,
+        "supplement_section_count": 0,
+        "gap_count": 4,
+        "unplaced_count": 0,
+        "derived_count": 0,
+        "draft_state": "partial",
+        "print_scale": 5,
+        "warnings": [
+          "AutoCAD 原生界面及尺寸对源 STEP 的动态关联未验证。"
+        ],
+        "status": "review_required",
+        "manual_review_required": true,
+        "hidden_main": 50,
+        "pages": 1,
+        "drawn": 7
+      },
+      "v3.0.0": {
+        "dimension_count": 7,
+        "supplement_dimension_count": 0,
+        "section_count": 1,
+        "supplement_section_count": 0,
+        "gap_count": 4,
+        "unplaced_count": 0,
+        "derived_count": 0,
+        "draft_state": "partial",
+        "print_scale": 5,
+        "warnings": [
+          "AutoCAD 原生界面及尺寸对源 STEP 的动态关联未验证。"
+        ],
+        "status": "review_required",
+        "manual_review_required": true,
+        "hidden_main": 21,
+        "pages": 1,
+        "drawn": 7
+      }
+    },
+    "D906": {
+      "source_sha256": "1327cf9c4668b1d5bf15553ba4bba803abe93d1aa55d716eafedfa3daf6ac443",
+      "mode": "professional",
+      "v2.1.1": {
+        "dimension_count": 20,
+        "supplement_dimension_count": 1,
+        "section_count": 2,
+        "supplement_section_count": 1,
+        "gap_count": 36,
+        "unplaced_count": 0,
+        "derived_count": 0,
+        "draft_state": "partial",
+        "print_scale": 1,
+        "warnings": [
+          "AutoCAD 原生界面及尺寸对源 STEP 的动态关联未验证。"
+        ],
+        "status": "review_required",
+        "manual_review_required": true,
+        "hidden_main": 337,
+        "pages": 2,
+        "drawn": 21
+      },
+      "v3.0.0": {
+        "dimension_count": 25,
+        "supplement_dimension_count": 1,
+        "section_count": 2,
+        "supplement_section_count": 2,
+        "gap_count": 43,
+        "unplaced_count": 0,
+        "derived_count": 0,
+        "draft_state": "partial",
+        "print_scale": 1,
+        "warnings": [
+          "AutoCAD 原生界面及尺寸对源 STEP 的动态关联未验证。"
+        ],
+        "status": "review_required",
+        "manual_review_required": true,
+        "hidden_main": 99,
+        "pages": 2,
+        "drawn": 26
+      }
+    },
+    "D907": {
+      "source_sha256": "695901fb8872583f7674e57870bbed1fd77f6be1d9db5b7599808c9316814f36",
+      "mode": "professional",
+      "v2.1.1": {
+        "dimension_count": 7,
+        "supplement_dimension_count": 0,
+        "section_count": 1,
+        "supplement_section_count": 0,
+        "gap_count": 4,
+        "unplaced_count": 0,
+        "derived_count": 0,
+        "draft_state": "partial",
+        "print_scale": 5,
+        "warnings": [
+          "AutoCAD 原生界面及尺寸对源 STEP 的动态关联未验证。"
+        ],
+        "status": "review_required",
+        "manual_review_required": true,
+        "hidden_main": 50,
+        "pages": 1,
+        "drawn": 7
+      },
+      "v3.0.0": {
+        "dimension_count": 7,
+        "supplement_dimension_count": 0,
+        "section_count": 1,
+        "supplement_section_count": 0,
+        "gap_count": 4,
+        "unplaced_count": 0,
+        "derived_count": 0,
+        "draft_state": "partial",
+        "print_scale": 5,
+        "warnings": [
+          "AutoCAD 原生界面及尺寸对源 STEP 的动态关联未验证。"
+        ],
+        "status": "review_required",
+        "manual_review_required": true,
+        "hidden_main": 21,
+        "pages": 1,
+        "drawn": 7
+      }
+    },
+    "D908": {
+      "source_sha256": "121f75c0aae5d690475ee712eec121b975558266205a6b8612667689cacd9330",
+      "mode": "professional",
+      "v2.1.1": {
+        "dimension_count": 20,
+        "supplement_dimension_count": 1,
+        "section_count": 2,
+        "supplement_section_count": 1,
+        "gap_count": 36,
+        "unplaced_count": 0,
+        "derived_count": 0,
+        "draft_state": "partial",
+        "print_scale": 1,
+        "warnings": [
+          "AutoCAD 原生界面及尺寸对源 STEP 的动态关联未验证。"
+        ],
+        "status": "review_required",
+        "manual_review_required": true,
+        "hidden_main": 337,
+        "pages": 2,
+        "drawn": 21
+      },
+      "v3.0.0": {
+        "dimension_count": 25,
+        "supplement_dimension_count": 1,
+        "section_count": 2,
+        "supplement_section_count": 2,
+        "gap_count": 43,
+        "unplaced_count": 0,
+        "derived_count": 0,
+        "draft_state": "partial",
+        "print_scale": 1,
+        "warnings": [
+          "AutoCAD 原生界面及尺寸对源 STEP 的动态关联未验证。"
+        ],
+        "status": "review_required",
+        "manual_review_required": true,
+        "hidden_main": 99,
+        "pages": 2,
+        "drawn": 26
+      }
+    },
+    "AS1": {
+      "source_sha256": "1bb1a0e55dc4a0169e329529eb520596690f8745077c1bdd2f9fa41fa5a2aa95",
+      "mode": "professional",
+      "v2.1.1": {
+        "dimension_count": 0,
+        "supplement_dimension_count": 0,
+        "section_count": 0,
+        "supplement_section_count": 0,
+        "gap_count": 1,
+        "unplaced_count": 0,
+        "derived_count": 0,
+        "draft_state": "projection_only",
+        "print_scale": 0.5,
+        "warnings": [
+          "AutoCAD 原生界面及尺寸对源 STEP 的动态关联未验证。",
+          "多实体分别列出体积；实体重叠与装配净体积需单独核查。"
+        ],
+        "status": "review_required",
+        "manual_review_required": true,
+        "hidden_main": 850,
+        "pages": 1,
+        "drawn": 0
+      },
+      "v3.0.0": {
+        "dimension_count": 0,
+        "supplement_dimension_count": 0,
+        "section_count": 0,
+        "supplement_section_count": 0,
+        "gap_count": 1,
+        "unplaced_count": 0,
+        "derived_count": 0,
+        "draft_state": "projection_only",
+        "print_scale": 0.5,
+        "warnings": [
+          "AutoCAD 原生界面及尺寸对源 STEP 的动态关联未验证。",
+          "多实体分别列出体积；实体重叠与装配净体积需单独核查。"
+        ],
+        "status": "review_required",
+        "manual_review_required": true,
+        "hidden_main": 850,
+        "pages": 1,
+        "drawn": 0
+      }
+    },
+    "AS1small": {
+      "source_sha256": "80c8ace7c72ed12d02ab45f8471528c192990781dbb6e4afe975058c6197ca45",
+      "mode": "professional",
+      "v2.1.1": {
+        "dimension_count": 0,
+        "supplement_dimension_count": 0,
+        "section_count": 0,
+        "supplement_section_count": 0,
+        "gap_count": 1,
+        "unplaced_count": 0,
+        "derived_count": 0,
+        "draft_state": "projection_only",
+        "print_scale": 0.5,
+        "warnings": [
+          "AutoCAD 原生界面及尺寸对源 STEP 的动态关联未验证。",
+          "多实体分别列出体积；实体重叠与装配净体积需单独核查。"
+        ],
+        "status": "review_required",
+        "manual_review_required": true,
+        "hidden_main": 269,
+        "pages": 1,
+        "drawn": 0
+      },
+      "v3.0.0": {
+        "dimension_count": 0,
+        "supplement_dimension_count": 0,
+        "section_count": 0,
+        "supplement_section_count": 0,
+        "gap_count": 1,
+        "unplaced_count": 0,
+        "derived_count": 0,
+        "draft_state": "projection_only",
+        "print_scale": 0.5,
+        "warnings": [
+          "AutoCAD 原生界面及尺寸对源 STEP 的动态关联未验证。",
+          "多实体分别列出体积；实体重叠与装配净体积需单独核查。"
+        ],
+        "status": "review_required",
+        "manual_review_required": true,
+        "hidden_main": 269,
+        "pages": 1,
+        "drawn": 0
+      }
+    },
+    "opposed": {
+      "source_sha256": "81f135bed77cf35cfbc44c5ee2c595e61046269df15a137000f0e16247af8b72",
+      "mode": "professional",
+      "v2.1.1": {
+        "dimension_count": 8,
+        "supplement_dimension_count": 0,
+        "section_count": 1,
+        "supplement_section_count": 0,
+        "gap_count": 1,
+        "unplaced_count": 0,
+        "derived_count": 0,
+        "draft_state": "partial",
+        "print_scale": 1,
+        "warnings": [
+          "AutoCAD 原生界面及尺寸对源 STEP 的动态关联未验证。"
+        ],
+        "status": "review_required",
+        "manual_review_required": true,
+        "hidden_main": 72,
+        "pages": 1,
+        "drawn": 8
+      },
+      "v3.0.0": {
+        "dimension_count": 11,
+        "supplement_dimension_count": 0,
+        "section_count": 2,
+        "supplement_section_count": 0,
+        "gap_count": 0,
+        "unplaced_count": 0,
+        "derived_count": 0,
+        "draft_state": "ready_for_review",
+        "print_scale": 1,
+        "warnings": [
+          "AutoCAD 原生界面及尺寸对源 STEP 的动态关联未验证。"
+        ],
+        "status": "review_required",
+        "manual_review_required": true,
+        "hidden_main": 0,
+        "pages": 1,
+        "drawn": 11
+      }
+    },
+    "plate-quote": {
+      "source_sha256": "57c1616beb918ca2fed5151d93139806b2ce587039f9a7c854b727047b95ec05",
+      "mode": "quote",
+      "v2.1.1": {
+        "dimension_count": 8,
+        "supplement_dimension_count": 0,
+        "section_count": 0,
+        "supplement_section_count": 0,
+        "gap_count": 0,
+        "unplaced_count": 0,
+        "derived_count": 4,
+        "draft_state": "ready_for_review",
+        "print_scale": 1,
+        "warnings": [
+          "AutoCAD 原生界面及尺寸对源 STEP 的动态关联未验证。"
+        ],
+        "status": "review_required",
+        "manual_review_required": true,
+        "hidden_main": 65,
+        "pages": 1,
+        "drawn": 8
+      },
+      "v3.0.0": {
+        "dimension_count": 8,
+        "supplement_dimension_count": 0,
+        "section_count": 2,
+        "supplement_section_count": 0,
+        "gap_count": 0,
+        "unplaced_count": 0,
+        "derived_count": 4,
+        "draft_state": "ready_for_review",
+        "print_scale": 1,
+        "warnings": [
+          "AutoCAD 原生界面及尺寸对源 STEP 的动态关联未验证。"
+        ],
+        "status": "review_required",
+        "manual_review_required": true,
+        "hidden_main": 4,
+        "pages": 1,
+        "drawn": 8
+      }
+    },
+    "fractional": {
+      "source_sha256": "9ecbe5741d953f2f24b8c46554bad18ae43f6de9e45099f759fd1e92a5dd49c6",
+      "mode": "professional",
+      "v2.1.1": {
+        "dimension_count": 3,
+        "supplement_dimension_count": 0,
+        "section_count": 0,
+        "supplement_section_count": 0,
+        "gap_count": 2,
+        "unplaced_count": 0,
+        "derived_count": 0,
+        "draft_state": "partial",
+        "print_scale": 1,
+        "warnings": [
+          "AutoCAD 原生界面及尺寸对源 STEP 的动态关联未验证。"
+        ],
+        "status": "review_required",
+        "manual_review_required": true,
+        "hidden_main": 27,
+        "pages": 1,
+        "drawn": 3
+      },
+      "v3.0.0": {
+        "dimension_count": 6,
+        "supplement_dimension_count": 0,
+        "section_count": 1,
+        "supplement_section_count": 0,
+        "gap_count": 0,
+        "unplaced_count": 0,
+        "derived_count": 0,
+        "draft_state": "ready_for_review",
+        "print_scale": 1,
+        "warnings": [
+          "AutoCAD 原生界面及尺寸对源 STEP 的动态关联未验证。"
+        ],
+        "status": "review_required",
+        "manual_review_required": true,
+        "hidden_main": 0,
+        "pages": 1,
+        "drawn": 6
+      }
+    },
+    "mounting": {
+      "source_sha256": "57320ee8a52ef3fd10d797ba6029757a523e00b3f566329831dedcdc1763a3ce",
+      "mode": "professional",
+      "v2.1.1": {
+        "dimension_count": 11,
+        "supplement_dimension_count": 0,
+        "section_count": 2,
+        "supplement_section_count": 0,
+        "gap_count": 0,
+        "unplaced_count": 0,
+        "derived_count": 5,
+        "draft_state": "ready_for_review",
+        "print_scale": 1,
+        "warnings": [
+          "AutoCAD 原生界面及尺寸对源 STEP 的动态关联未验证。"
+        ],
+        "status": "review_required",
+        "manual_review_required": true,
+        "hidden_main": 167,
+        "pages": 1,
+        "drawn": 11
+      },
+      "v3.0.0": {
+        "dimension_count": 11,
+        "supplement_dimension_count": 0,
+        "section_count": 3,
+        "supplement_section_count": 0,
+        "gap_count": 0,
+        "unplaced_count": 0,
+        "derived_count": 5,
+        "draft_state": "ready_for_review",
+        "print_scale": 1,
+        "warnings": [
+          "AutoCAD 原生界面及尺寸对源 STEP 的动态关联未验证。"
+        ],
+        "status": "review_required",
+        "manual_review_required": true,
+        "hidden_main": 0,
+        "pages": 1,
+        "drawn": 11
       }
     }
-  },
-  "assembly_warning": "多实体分别列出体积；实体重叠与装配净体积需单独核查。",
-  "timeout_warning": "draftwright 超时（180 秒），请减少并行任务后单独重跑。"
+  }
 }

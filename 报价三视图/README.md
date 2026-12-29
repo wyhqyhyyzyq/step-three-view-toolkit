@@ -2,24 +2,21 @@
 
 用于询价、核料和加工难度判断。将影响材料用量、装夹或工序的几何信息放在一张主图上。交付内容包括三视图和测量记录，价格、费率和采购余量由报价人员另行确认。
 
-[下载报价版 ZIP](https://github.com/wyhqyhyyzyq/step-three-view-toolkit/raw/refs/heads/main/downloads/v2.1.1/step-three-view-quote.zip) · [更新记录](../docs/更新记录.md) · [安装和自测](../docs/使用指南.md) · [报价技能](../.agents/skills/mechanical-quote-essentials/SKILL.md)
+## v3.0.0 相比上一正式版 v2.1.1
 
-### v2.1.0 → v2.1.1
+报价孔槽板从 65 条虚线减至 4 条，新增两排孔的过轴剖视，仍标 8 项尺寸。报价前复核孔口方向、槽长、净体积与加工余量。
 
-- **孔槽板从 12 项减到 8 项。** 主视图 5 → 3，俯视图 4 → 3，左视图 3 → 2。外形、孔槽规格、孔距和净体积保留，省去 4 个可由对称关系复算的定位尺寸。
-- **新增复算明细。** 以往直接标出四项定位，现在可在 `dimensions.json` 查看算式与基准。程序把可复算的尺寸和排版没放下的尺寸分开报告。
+| v2.1.1 · D906 专业模式 | v3.0.0 · D906 专业模式 |
+| --- | --- |
+| [![旧图](../docs/v3.0.0/D906-before.png)](../docs/v3.0.0/D906-before.png) | [![新图](../docs/v3.0.0/D906.png)](../docs/v3.0.0/D906.png) |
 
-[上一版出图](../docs/v2.1.0/plate-quote.png) · [本版出图](../docs/v2.1.1/plate-quote.png) · [完整对比与待核项](../docs/更新记录.md)
+v2.1.2 为本地候选版。V3 保留其沉孔、投影和数字显示修复，增加剖视、加工特征和直齿齿轮简画。命令行默认不安装 VTK，MCP 按需安装。
 
-### 运行方式
+[更新记录](../docs/更新记录.md) · [安装和自测](../docs/使用指南.md) · [逐件复核](../docs/回测与代码审查.md)
 
-在工具包根目录用 PowerShell 7 运行 `.\三视图.ps1 ".\input\part.stp" quote`。首次自动安装本地依赖，运行环境见[使用指南](../docs/使用指南.md)。外形和孔距按投影关系分配到三幅视图。普通通孔可在显圆的视图标一次孔径，识别到盲孔、柱形沉孔时尝试补轴向断面。有断面时，孔径移到经核实的轴向轮廓。
+## 运行方式
 
-输入模型路径即可自动生成审图稿。见[回测与代码审查](../docs/回测与代码审查.md)了解已验证范围和待核项目。
-
-![无断面的四孔长圆槽板](../docs/v2.1.1/plate-quote.png)
-
-本件 8 项尺寸按主视、俯视、左视分布。四孔共用 4×Ø7.00，槽长和孔距即便同为 28.00 仍分别标明。可复算的定位保存在 `dimensions.json`。另见[相同双槽](../docs/v2.1.1/twin-slots.png)和[四角尺寸不同](../docs/v2.1.1/mixed-corners.png)。
+在程序根目录用 PowerShell 7 执行 `.\三视图.ps1 ".\input\part.stp" quote`。首次使用会准备依赖。主图和补页一起核对，查阅 `review.json` 中的遗漏与警告。
 
 ## 可以直接发给助手
 
@@ -42,6 +39,6 @@
 
 ## 出图前后检查
 
-- 按[报价特征清单](../.agents/skills/mechanical-quote-essentials/references/quote-coverage.md)逐项核对，详细算法见[体积精度](../.agents/skills/mechanical-quote-essentials/references/volume-accuracy.md)和[展开与真长](../.agents/skills/mechanical-quote-essentials/references/unfolding-and-length.md)。
+- 按[报价特征清单](../.agents/skills/mechanical-quote-essentials/references/quote-coverage.md)逐项核对，详细算法见[体积精度](../.agents/skills/gbt-mechanical-dimensioning/references/volume-accuracy.md)和[展开与真长](../.agents/skills/mechanical-quote-essentials/references/unfolding-and-length.md)。
 - 回读 DXF 尺寸的定义点、基准、方向、数值与显示。放大 PDF 检查引线落点和短尺寸避让，确认图上单位、比例和体积。
 - 列出缺失或冲突的依据、未完成的原生关联检查和原始警告。自动模式对可验证的等截面圆管、圆杆直段与圆弧计算中心线长度。复杂过渡、实际下料补偿及未能核实的剖面须另核。
