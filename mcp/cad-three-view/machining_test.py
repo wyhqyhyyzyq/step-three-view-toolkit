@@ -274,6 +274,35 @@ class MachinedFeatures(unittest.TestCase):
             self.assertAlmostEqual(slot["span_mm"], 3 * u)
             self.assertAlmostEqual(math.dist(*slot["ends_3d"]), u)
 
+    def test_fractional_pocket_with_and_without_bores(self):
+        u = 25.4 / 3
+        block = cut(box(100, 80, 30), box(4 * u, 2 * u, u + 1, (15, 20, -1)))
+        down = (0, 0, -1)
+        drilled = cut(block, cylinder(75, 40, 30, 5, 2 * u, down))
+        drilled = cut(drilled, cylinder(30, 62, -1, 4, 32))
+        drilled = cut(drilled, cylinder(30, 62, 30, u, u, down))
+        for case, shape in (("drilled", drilled), ("plain", block)):
+            with self.subTest(case=case):
+                self.draw(shape, "professional", front=None)
+                dims = {d["feature"]: d for d in self.items + self.extra}
+                self.assertEqual(self.review["supplement_section_count"], 2)
+                for name, value, label in (
+                    ("长", 4 * u, "33.87"), ("宽", 2 * u, "16.93"), ("深", u, "8.47"),
+                ):
+                    dim = dims["pockets/0 腔" + name]
+                    self.assertAlmostEqual(dim["measured_mm"], value)
+                    self.assertEqual(dim["displayed"], [label])
+                    verify(self.file if dim in self.items else self.supplement, dim)
+                for name, value in (("长", 15), ("宽", 20)):
+                    self.assertAlmostEqual(dims["pockets/0 腔" + name + "方向定位"]["measured_mm"], value)
+                self.assertFalse(any(g.startswith(("pockets/", "section_recesses/")) or "跨度" in g
+                                     for g in self.report["coverage_gaps"]))
+                if case == "drilled":
+                    local, = self.report["local_sections"]
+                    verify_walls(self.file, local)
+                    self.assertEqual(self.features["holes/0 孔径"], "Ø10.00 ↧ 16.93")
+                    self.assertFalse(self.report["unsectioned_holes"])
+
     def test_opposite_counterbores(self):
         plate = box(100, 60, 16)
         for x, y, z in [(20, 15, -1), (75, 40, 11)]:

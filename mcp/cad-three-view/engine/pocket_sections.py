@@ -2,8 +2,9 @@
 
 from annotation import TOL
 from cut_regions import plane_regions
-from ezdxf.math import Vec2, Vec3
+from ezdxf.math import BoundingBox, Vec2, Vec3
 from machining import diameter
+from recognition import HINT_MM, planar_faces
 from section_choice import Cut, pair_in_section
 from section_visibility import prove_bore
 from sections import centerline, depth_label
@@ -11,7 +12,34 @@ from sections import centerline, depth_label
 AXES = (Vec3(1, 0, 0), Vec3(0, 1, 0), Vec3(0, 0, 1))
 
 
-def rectangular_pockets(records):
+def pocket_frame(p, planes):
+    """Resolve both axis labels and rotated frames against the actual wall normals."""
+    a, b = p["long_axis"], p["width_axis"]
+    if a in ("x", "y", "z") and b in ("x", "y", "z") and a != b:
+        i, j = "xyz".index(a), "xyz".index(b)
+        x, y, z = AXES[i], AXES[j], AXES[3 - i - j]
+    elif all(isinstance(v, list) and len(v) == 3 for v in (a, b, p.get("depth_axis"))):
+        x, y, z = map(Vec3, (a, b, p["depth_axis"]))
+    else:
+        return None
+    axes = []
+    for hint in (x, y):
+        hits = [n for n, _ in planes if n.distance(hint) <= TOL]
+        if not hits or any(n.distance(hits[0]) > TOL for n in hits):
+            return None
+        axes.append(hits[0])
+    x, y = axes
+    if abs(x.dot(y)) > 1e-9:
+        return None
+    depth = x.cross(y).normalize()
+    if depth.dot(z) < 0:
+        depth = -depth
+    if depth.distance(z) <= TOL:
+        return x, y, depth
+    return None
+
+
+def rectangular_pockets(records, faces):
     for row in records:
         if row["family"] != "pockets":
             continue
@@ -35,24 +63,59 @@ def rectangular_pockets(records):
             <= p.keys()
         ):
             continue
-        if {p["long_axis"], p["width_axis"]} not in ({"x", "y"}, {"x", "z"}, {"y", "z"}):
+        planes = planar_faces(row, faces)
+        frame = pocket_frame(p, planes)
+        if not frame:
             continue
-        i, j = ("xyz".index(p[k]) for k in ("long_axis", "width_axis"))
-        k = 3 - i - j
-        if abs(p["length"] - p["hi"] + p["lo"]) > TOL or abs(p["depth"] - p["d_hi"] + p["d_lo"]) > TOL:
-            continue
-        center = (
-            AXES[i] * ((p["hi"] + p["lo"]) / 2)
-            + AXES[j] * p["w_center"]
-            + AXES[k] * ((p["d_hi"] + p["d_lo"]) / 2)
+        x, y, z = frame
+        origin = Vec3(p.get("origin", (0, 0, 0)))
+        # Four inward walls must bound the same recess. The floor can be
+        # pierced by a bore and may not be among the defining faces.
+        bounds = BoundingBox(
+            tuple((pt - origin).dot(a) for a in frame) for _, corners in planes for pt in corners
         )
+        lo, hi = bounds.extmin, bounds.extmax
+        span, center = bounds.size, bounds.center
+        if min(span) <= TOL or not all(
+            any(
+                normal.distance(axis * sign) <= TOL
+                and all(abs((pt - origin).dot(axis) - end[j]) <= TOL for pt in corners)
+                for normal, corners in planes
+            )
+            for j, axis in enumerate((x, y))
+            for sign, end in ((1, lo), (-1, hi))
+        ):
+            continue
+        measured = dict(lo=lo.x, hi=hi.x, w_center=center.y, d_lo=lo.z, d_hi=hi.z,
+                        length=span.x, width=span.y, depth=span.z)
+        if any(abs(p[key] - size) > HINT_MM for key, size in measured.items()):
+            continue
         yield (
             row["id"],
-            center,
-            AXES[k],
-            p["depth"],
-            ((AXES[i], p["length"], "长"), (AXES[j], p["width"], "宽")),
+            origin + x * center.x + y * center.y + z * center.z,
+            z,
+            span.z,
+            ((x, span.x, "长"), (y, span.y, "宽")),
         )
+
+
+def covered_pockets(records, drawn):
+    """Clear duplicate verified descriptions only for the same complete set of faces."""
+    covered = set()
+    for row in records:
+        name = row["id"]
+        if row["family"] == "pockets" and all(name + " 腔" + label in drawn for label in "长宽深"):
+            yield name
+            if row.get("constituent_faces"):
+                covered.add(frozenset(row["constituent_faces"]))
+    classification = {"feature_kind": "pocket", "section_shape": "rectangular"}
+    for row in records:
+        if (
+            row["family"] == "section_recesses"
+            and row["parameters"].get("classification") == classification
+            and frozenset(row.get("constituent_faces", ())) in covered
+        ):
+            yield row["id"]
 
 
 def pocket_walls(edges, o, x, y, pocket):

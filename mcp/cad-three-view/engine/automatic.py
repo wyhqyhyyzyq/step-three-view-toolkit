@@ -28,7 +28,7 @@ from job import (
 from local_sections import local_sections
 from machining import unresolved_levels
 from placement import Layout
-from pocket_sections import add_pocket_cuts, annotate_recesses, rectangular_pockets
+from pocket_sections import add_pocket_cuts, annotate_recesses, covered_pockets, rectangular_pockets
 from project_step import project, read_step
 from recognition import (
     advise, choose_views, face_info, resolve_bore_diameters, round_path, uncovered_levels, volume_check,
@@ -279,16 +279,17 @@ def annotate_sections(select, stage, folder, shape, faces, axial, holes, path, p
     if sections:
         select.items[:] = [r for r in select.items if not bore_dimension(r)]
     marked = set()
-    if not axial and not path and pockets:
-        more = add_pocket_cuts(select, shape, main, more, pockets)
+    if pockets:
         annotate_recesses(select, sections, faces, holes, pockets, pending, set(), marked)
 
-    # A repeated isolated hole needs no second sheet if a clear local cut suffices.
+    # A proven local cut can free a position for the second pocket direction.
     local = None
-    if more and not pending and all(len(c.features) == 1 for c in more):
+    if more and (not pending or pockets) and all(len(c.features) == 1 for c in more):
         local = local_sections(select, shape, faces, sections)
         shown = {b["hole"] for s in local for b in s["bores"]}
         more = [c for c in more if c.features[0]["id"] not in shown]
+    if pockets:
+        more = add_pocket_cuts(select, shape, main, more, pockets)
 
     def make_extra(cuts):
         return extra_sheet(select, stage, folder, cuts, pending, faces, len(sections), holes, pockets, marked)
@@ -309,7 +310,7 @@ def annotate_sections(select, stage, folder, shape, faces, axial, holes, path, p
         for spec in select.section_targets:
             if spec in pending:
                 select.gaps.append(spec["feature"] + " 孔口被遮挡或投影重合，需补充过轴断面")
-        if not extra and not local:
+        if not extra and not local and (holes or not pockets):
             select.gaps.append("本次未取得可用的轴向断面，孔深和内部结构需补核")
         return [], extra, local or []
     if not axial and not path:
@@ -417,7 +418,8 @@ def build_draft(req, stage, sha, loaded, faces, gear, gear_issue):
     write(stage / "geometry.json", geo)
     holes = [r for r in records if r["family"] == "holes"]
     axial = choice["method"] == "coaxial"
-    section_planned = bool(holes) or sum(r["family"] == "slots" for r in records) > 1
+    pockets = [] if axial or path else list(rectangular_pockets(records, faces))
+    section_planned = bool(holes or pockets) or sum(r["family"] == "slots" for r in records) > 1
     perpendicular = section_planned and perpendicular_bores(h["parameters"]["axis"] for h in holes)
     meta = make_sheet(
         stage, geo, auto=True, section=section_planned or bool(gear), perpendicular_bores=perpendicular
@@ -452,7 +454,7 @@ def build_draft(req, stage, sha, loaded, faces, gear, gear_issue):
         folder = Path(tmp)
         if single and section_planned:
             sections, page, local = annotate_sections(
-                select, stage, folder, display, faces, axial, holes, path, list(rectangular_pockets(records))
+                select, stage, folder, display, faces, axial, holes, path, pockets
             )
             if not holes:
                 shown = {p["slot"] for s in sections for p in s["slots"]}
@@ -469,12 +471,16 @@ def build_draft(req, stage, sha, loaded, faces, gear, gear_issue):
         # Keep a gap unless the supporting wall or the placed feature accounts for this level.
         open_levels = {g.split()[0] for g in uncovered_levels(records, faces, axial)}
         gaps.extend(g for g in unresolved_levels(records, all_items, axial) if g.split()[0] in open_levels)
+    if pockets or extra:
+        drawn = {i["feature"] for i in items}
+        if extra:
+            drawn.update(extra["features"])
+    if pockets:
+        resolved = {name + " 特征需单独复核" for name in covered_pockets(records, drawn)}
+        gaps[:] = [g for g in gaps if g not in resolved]
     if extra:
-        drawn = {i["feature"] for i in items}.union(extra["features"])
         for row in records:
             name = row["id"]
-            if row["family"] == "pockets" and all(name + " 腔" + label in drawn for label in "长宽深"):
-                gaps[:] = [g for g in gaps if g != name + " 特征需单独复核"]
             if name + " 孔径" in drawn:
                 gaps[:] = [g for g in gaps if g != name + " 未找到沿孔轴的等径可见整圆，需辅助视图"]
     supplement = extra["sections"] if extra else []
