@@ -1,0 +1,29 @@
+# 专业三视图
+
+用于工程审图、技术沟通和加工前的图样核对。先核实模型、版本和设计依据，再用三视图、必要的剖视与详图交代结构。专业版同时检查尺寸来源、关联状态和打印后的可读性。
+
+[下载专业版 ZIP](https://github.com/wyhqyhyyzyq/step-three-view-toolkit/releases/latest/download/step-three-view-professional.zip) · [安装和自测](../docs/使用指南.md) · [专业制图技能](../.agents/skills/gbt-precision-drawing/SKILL.md)
+
+## 可以直接发给助手
+
+> 读取本目录 AGENTS.md，按专业三视图流程处理 input/part.step。用第一角投影，先检查主视方向、基准、孔槽与内腔。按真实几何补齐定形和定位尺寸，必要时增加剖视、辅助视图或局部详图。只采用已有依据的公差与技术要求。提供 PDF、PNG、可编辑 DXF 和逐项核查记录，注明原生关联验证结果和待确认项。
+
+## 先准备依据
+
+至少提供 STEP/STP。已有原图、修订记录、基准、图幅、材料或技术要求时，一起提供并注明优先顺序。遇到版本冲突或遮挡，保留两种来源和影响范围。模型无法说明设计公差、材料牌号、热处理或粗糙度时，不自行指定。
+
+## 审图顺序
+
+| 阶段 | 检查要点 | 记录 |
+| --- | --- | --- |
+| 选视向 | 保持三视对正，功能面和关键孔槽便于辨认。斜面需真形时另选辅助视图 | 观察方向、坐标变换和实际比例 |
+| 表达内部结构 | 阶梯孔、交叉孔、内腔或密集虚线用真实剖切解决。标明剖切位置、方向和代号，只在切到材料处填充 | 剖切平面、被切实体、孔口至各级终点 |
+| 核对特征 | 区分内外缘、孔轴、槽端圆心、槽中心和理论交点。检查数量、定位、深度、角度及必要倒角 | 被测对象、视图、基准、定义点与单位 |
+| 补充技术要求 | 对照正式图和明确的适用标准，核对公差带、基准顺序及配合 | 来源文件、版次、视图和依据 |
+| 导出与复核 | 重开 DXF 检查尺寸，渲染 PDF 检查比例、图框和引线。小尺寸外置，数字不得压线 | 原生关联、打印结果、未解决事项 |
+
+查看[特征与尺寸覆盖](../.agents/skills/gbt-precision-drawing/references/feature-dimension-coverage.md)、[视图方案](../.agents/skills/gbt-precision-drawing/references/view-plan-checks.md)、[剖视与辅助视图](../.agents/skills/gbt-precision-drawing/references/native-supplementary-views.md)和[关联检查](../.agents/skills/gbt-precision-drawing/references/native-association-check.md)。
+
+## 何时仍需复核
+
+随附 MCP 支持基础三视投影和指定的水平、垂直、整圆直径尺寸。真实剖切、局部详图、角度或半径标注、完整标题栏及模型动态关联需在具备相应能力的 CAD 环境中补做并验证。缺少证据时保留待复核状态。制造放行由负责工程师确认。

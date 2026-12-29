@@ -1,0 +1,4 @@
+interface:
+  display_name: "机械制图尺寸标注规范"
+  short_description: "先用可用 CAD 原生标注，再按国标调整尺寸、投影与文字布局"
+  default_prompt: "使用 $gbt-mechanical-dimensioning，先在可用 CAD 中创建原生关联尺寸，再按国标调整并检查投影、文字遮挡和导出结果。"

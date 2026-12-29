@@ -1,0 +1,4 @@
+interface:
+  display_name: "精确机械工程图"
+  short_description: "沿用完整原生标注与国标规范，补充视图画法并逐项复核图纸"
+  default_prompt: "使用 $gbt-precision-drawing，按原有规范及 GB/T 4458.1-2002 处理这个零件的工程图。"

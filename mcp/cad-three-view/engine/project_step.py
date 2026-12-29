@@ -1,0 +1,186 @@
+"""Write a 1:1 first-angle projection base and its OCCT geometry evidence."""
+import argparse
+import hashlib
+import json
+import math
+import tempfile
+from pathlib import Path
+
+import ezdxf
+from ezdxf import bbox
+from OCP.BRep import BRep_Tool
+from OCP.BRepCheck import BRepCheck_Analyzer
+from OCP.BRepGProp import BRepGProp
+from OCP.GProp import GProp_GProps
+from OCP.HLRAlgo import HLRAlgo_Projector
+from OCP.HLRBRep import HLRBRep_Algo, HLRBRep_HLRToShape
+from OCP.IFSelect import IFSelect_RetDone
+from OCP.STEPControl import STEPControl_Reader
+from OCP.TopAbs import TopAbs_SHELL, TopAbs_SOLID
+from OCP.collections import Sequence_TCollection_AsciiString
+from OCP.gp import gp_Ax2, gp_Dir, gp_Pnt
+
+from hlr_curves import collect, shapes
+
+
+def unit(vector):
+    length = math.hypot(*vector)
+    if not math.isfinite(length) or length < 1e-12:
+        raise ValueError("方向向量必须为有限的非零向量。")
+    return tuple(v / length for v in vector)
+
+
+def cross(a, b):
+    return (a[1]*b[2] - a[2]*b[1], a[2]*b[0] - a[0]*b[2], a[0]*b[1] - a[1]*b[0])
+
+
+def view_directions(front_normal, screen_right):
+    front, right = unit(front_normal), unit(screen_right)
+    if abs(sum(a*b for a, b in zip(front, right))) > 1e-8:
+        raise ValueError("主视方向与图面向右方向必须垂直。")
+    up = unit(cross(front, right))
+    return {"front": (front, right), "top": (up, right), "left": (tuple(-a for a in right), front)}
+
+
+def read_step(source):
+    reader = STEPControl_Reader()
+    if reader.ReadFile(str(source)) != IFSelect_RetDone:
+        raise ValueError("几何内核未能打开 STEP。")
+    lengths = Sequence_TCollection_AsciiString()
+    reader.FileUnits(lengths, Sequence_TCollection_AsciiString(), Sequence_TCollection_AsciiString())
+    units = [lengths.Value(i).ToCString() for i in range(1, lengths.Length() + 1)]
+    if not units:
+        raise ValueError("模型未返回长度单位，请先核对源文件。")
+    reader.SetSystemLengthUnit(1.0)  # OCCT target length unit in millimetres.
+    roots = reader.NbRootsForTransfer()
+    if roots < 1 or not math.isclose(reader.SystemLengthUnit(), 1.0) or reader.TransferRoots() != roots:
+        raise ValueError("STEP 根节点或单位转换未全部完成。")
+    shape = reader.OneShape()
+    if shape.IsNull() or not BRepCheck_Analyzer(shape).IsValid():
+        raise ValueError("源文件未返回有效形体。")
+    solids = shapes(shape, TopAbs_SOLID)
+    if not solids:
+        raise ValueError("源文件未返回实体。")
+    volumes = []
+    for body in solids:
+        shells = shapes(body, TopAbs_SHELL)
+        if not shells or not all(BRep_Tool.IsClosed_s(shell) for shell in shells):
+            raise ValueError("实体包含开放壳体，体积需要另行核查。")
+        props = GProp_GProps()
+        estimate = BRepGProp.VolumeProperties_s(body, props, 1e-10, True, False)
+        volume = props.Mass()
+        if not math.isfinite(volume) or volume <= 0:
+            raise ValueError("实体体积无效，请复核实体朝向。")
+        volumes.append({"volume_mm3": volume, "estimated_relative_integration_error": estimate})
+    return shape, units, volumes
+
+
+def projected_curves(shape, normal, right):
+    hlr = HLRBRep_Algo()
+    hlr.Add(shape, 0)
+    axes = gp_Ax2(gp_Pnt(0, 0, 0), gp_Dir(*normal), gp_Dir(*right))
+    hlr.Projector(HLRAlgo_Projector(axes))
+    hlr.Update()
+    hlr.Hide()
+    edges = HLRBRep_HLRToShape(hlr)
+    return {
+        "hidden": collect([edges.HCompound(), edges.OutLineHCompound()]),
+        "visible": collect([edges.VCompound(), edges.OutLineVCompound()]),
+    }
+
+
+def draw_curve(layout, curve, layer):
+    attributes = {"layer": layer}
+    kind = curve["type"]
+    if kind == "line":
+        return layout.add_line(*curve["points"], dxfattribs=attributes)
+    if kind == "circle":
+        return layout.add_circle(curve["center"], curve["radius"], dxfattribs=attributes)
+    if kind == "arc":
+        return layout.add_arc(curve["center"], curve["radius"], curve["start_angle"],
+                              curve["end_angle"], dxfattribs=attributes)
+    if kind == "polyline":
+        return layout.add_lwpolyline(curve["points"], dxfattribs=attributes)
+    raise ValueError(f"未知曲线类型 {kind}")
+
+
+def project(source, destination, directions):
+    digest = hashlib.sha256(source.read_bytes()).hexdigest()
+    shape, source_units, volumes = read_step(source)
+    doc = ezdxf.new("R2018")
+    doc.units = 4
+    doc.header["$MEASUREMENT"] = 1
+    doc.linetypes.new("GBT_HIDDEN", dxfattribs={"pattern": [3.0, 2.0, -1.0]})
+    doc.layers.new("HIDDEN", dxfattribs={"linetype": "GBT_HIDDEN", "lineweight": 25})
+    doc.layers.new("OUTLINE", dxfattribs={"lineweight": 50})
+    views, groups, bounds = {}, {}, {}
+    for name, (normal, right) in directions.items():
+        curves = projected_curves(shape, normal, right)
+        groups[name] = []
+        for visibility, layer in (("hidden", "HIDDEN"), ("visible", "OUTLINE")):
+            for curve in curves[visibility]:
+                entity = draw_curve(doc.modelspace(), curve, layer)
+                curve["dxf_handle"] = entity.dxf.handle
+                groups[name].append(entity)
+        if not curves["visible"]:
+            raise ValueError(f"{name} 未取得可见轮廓。")
+        bounds[name] = bbox.extents(groups[name])
+        views[name] = {"normal_toward_viewer": normal, "screen_right": right,
+                       "screen_up": cross(normal, right), **curves}
+
+    gap = max(10.0, 0.2 * max(max(b.size.x, b.size.y) for b in bounds.values()))
+    front, top, left = (bounds[name] for name in ("front", "top", "left"))
+    offsets = {"front": (0.0, 0.0),
+               "top": (0.0, min(front.extmin.y, left.extmin.y) - top.extmax.y - gap),
+               "left": (max(front.extmax.x, top.extmax.x) - left.extmin.x + gap, 0.0)}
+    for name, (dx, dy) in offsets.items():
+        views[name]["dxf_offset_mm"] = [dx, dy]
+        for entity in groups[name]:
+            entity.translate(dx, dy, 0)
+    warnings = ["投影底图需补标零件尺寸、完成图纸排版并复核。DXF 与源 STEP 的动态关联未验证。"]
+    if len(volumes) > 1:
+        warnings.append("多实体分别列出体积；实体重叠与装配净体积需单独核查。")
+    evidence = {"source": source.name, "sha256": digest, "source_length_units": source_units,
+                "model_units": "mm", "solid_count": len(volumes), "bodies": volumes,
+                "net_volume_mm3": volumes[0]["volume_mm3"] if len(volumes) == 1 else None,
+                "curve_sampling_target_mm": 0.0015, "first_angle": True, "views": views,
+                "status": "review_required", "manual_review_required": True, "warnings": warnings}
+    if hashlib.sha256(source.read_bytes()).hexdigest() != digest:
+        raise ValueError("输入文件在读取期间发生变化，请重新运行。")
+    dxf_path = destination / "projection.dxf"
+    doc.saveas(dxf_path)
+    reopened = ezdxf.readfile(dxf_path)
+    expected = {e.dxf.handle for items in groups.values() for e in items}
+    if reopened.units != 4 or set(e.dxf.handle for e in reopened.modelspace()) != expected:
+        raise ValueError("DXF 回读单位或投影实体记录与写入结果不一致。")
+    (destination / "geometry.json").write_text(
+        json.dumps(evidence, ensure_ascii=False, indent=2), encoding="utf-8"
+    )
+
+
+def main():
+    parser = argparse.ArgumentParser(description="从 STEP 提取第一角三视图轮廓和几何记录")
+    parser.add_argument("step", type=Path)
+    parser.add_argument("output_directory", type=Path, help="新的输出目录")
+    parser.add_argument("--front", nargs=3, type=float, default=(0, -1, 0),
+                        metavar=("X", "Y", "Z"), help="从模型指向主视观察者的方向")
+    parser.add_argument("--right", nargs=3, type=float, default=(1, 0, 0),
+                        metavar=("X", "Y", "Z"), help="主视图面向右的方向")
+    args = parser.parse_args()
+    source, target = args.step.resolve(), args.output_directory.resolve()
+    if not source.is_file() or source.suffix.lower() not in {".step", ".stp"}:
+        parser.error("请输入存在的 STEP/STP 文件。")
+    if target.exists():
+        parser.error("输出目录已存在，请选用新的目录。")
+    directions = view_directions(args.front, args.right)
+    target.parent.mkdir(parents=True, exist_ok=True)
+    with tempfile.TemporaryDirectory(dir=target.parent) as temp:
+        result = Path(temp) / "result"
+        result.mkdir()
+        project(source, result, directions)
+        result.rename(target)
+    print(target)
+
+
+if __name__ == "__main__":
+    main()

@@ -1,0 +1,107 @@
+{
+  "transport": "stdio",
+  "server": {
+    "name": "cad-three-view",
+    "title": null,
+    "version": "1.27.2",
+    "websiteUrl": null,
+    "icons": null
+  },
+  "protocol": "2025-11-25",
+  "mcp_sdk": "1.27.2",
+  "ocp_distribution": "8.0.1.2.0",
+  "ezdxf": "1.4.4",
+  "pymupdf": "1.27.2.3",
+  "tools": [
+    "cad_dimension_projection",
+    "cad_project_step",
+    "cad_projection_edges",
+    "cad_render_sheet"
+  ],
+  "successful_calls": [
+    "cad_project_step",
+    "cad_projection_edges",
+    "cad_projection_edges",
+    "cad_projection_edges",
+    "cad_projection_edges",
+    "cad_dimension_projection",
+    "cad_render_sheet"
+  ],
+  "source_sha256": "a5936beffe4bbfa90047a88caa44c5c00d587719fcaafdd3a840699d47da78f3",
+  "geometry": {
+    "model_mm": [
+      30,
+      20,
+      10
+    ],
+    "bore_diameter_mm": 4,
+    "bore_center_xy_mm": [
+      7,
+      4
+    ],
+    "analytic_volume_mm3": 5874.336293856409,
+    "measured_volume_mm3": 5874.336293856409,
+    "left_hidden_bore_tangents_local_x_mm": [
+      -6,
+      -2
+    ],
+    "aligned_first_angle_views": true
+  },
+  "paper_mm": [
+    420,
+    297
+  ],
+  "print_scale": 2,
+  "bore_pdf_center_and_diameter_mm": [
+    123.00000190734863,
+    89.00000228881837,
+    7.999996185302734,
+    8.000006951226128
+  ],
+  "dimension_values_mm": [
+    30.0,
+    10.0,
+    20.0,
+    3.9999999999999996,
+    7.0,
+    4.000000000000007
+  ],
+  "dimension_display": [
+    [
+      "30.00"
+    ],
+    [
+      "10.00"
+    ],
+    [
+      "20.00"
+    ],
+    [
+      "Ø4.00"
+    ],
+    [
+      "7.00"
+    ],
+    [
+      "4.00"
+    ]
+  ],
+  "frame_edge_lengths_mm": [
+    385.0,
+    277.00002,
+    385.0,
+    277.00002
+  ],
+  "fresh_render_pixel_match": true,
+  "invalid_reference_rejected": true,
+  "source_unchanged": true,
+  "outside_workspace_rejected": true,
+  "status": "review_required",
+  "manual_review_required": true,
+  "warnings": [
+    "AutoCAD 原生界面及尺寸对源 STEP 的动态关联未验证。"
+  ],
+  "base_warnings": [
+    "投影底图需补标零件尺寸、完成图纸排版并复核。DXF 与源 STEP 的动态关联未验证。"
+  ]
+}

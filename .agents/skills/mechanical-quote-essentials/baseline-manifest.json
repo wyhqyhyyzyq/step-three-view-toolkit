@@ -1,0 +1,29 @@
+{
+  "edition": "public",
+  "description": "本发布版的规范快照与参考文件校验值。",
+  "files": {
+    "BASELINE.md": "003db2261ad6ead0a686bdebcdcfbcafb7e253921d6ca4153ea44aade1c17507",
+    "references/acceptance-record.md": "12196777870d879363f7d072f9b9b371669b454ab1996688dcaa1dd7b55beb57",
+    "references/cad1000-learning-evidence.md": "4440955a01dcc9a16b429199cc2138a540961be9773d041683a1f1f70f9a9b2c",
+    "references/curve-line-rules.md": "6bff6b986f4891f1850fa3ad92c28f05d984e150879edaf6c80d245c3a94e2b5",
+    "references/diameter-axis-layout.md": "1490413b135f65cbd7515761b0fe62203b614b3e85a989455c65ede9d82d574c",
+    "references/dimensioning-rules.md": "46b11ee8cf2680441e17137b233b3a5d8a36f4cad6b19d3e8f0b21c33f095931",
+    "references/execution-context.md": "9f6cc98bb14afd538be9ea08cdd101f5bfe279cf7e7c8240c544e8ca85133181",
+    "references/feature-dimension-coverage.md": "83c5a17d2a113b30e92e1c6879d4d736bf38e6c10eb5def9aca7ad1c636765c7",
+    "references/gbt-drafting-basics.md": "4037a06f70042e43bbe114d765ca69b83ffdbe00fcfebe0224a0ff72f1d820c6",
+    "references/gbt-limits-and-fits.md": "ef27c55a3373a8a4873c2450b1555766eeaa89bef22bcc451e92dd5c1611852d",
+    "references/gbt-standard-features-and-parts.md": "41089047cac9c0dc69aa7f4d9cfb6c3b2a848ccdd74df3b1604f88c5a0673685",
+    "references/gbt4458-1-2002-views.md": "662a69e4af4090d612d4e961a72ea8c9d7bda7c613fd9de0956d2ec41e02150a",
+    "references/native-api-safety.md": "f8a9cb714dbc503a34f243803aec3624389de57cbf54234d94725d58534a3da8",
+    "references/native-association-check.md": "34c5a270cc4b2362f9c9c1de8a7035fd27a38689c09e1cf205d31944502e86e3",
+    "references/native-execution-policy.md": "4d76e9ab0267bb9fceec5134f9844664d73ee746a7fd26387b582c6021b5bd96",
+    "references/native-supplementary-views.md": "19f36a2efb8cb5e7e5562f1c19cbaa41ce68c9071212a4adce4dfdfdc7a3bbee",
+    "references/projection-and-layout.md": "17689643db279f84044e51a37e8b0aeb9e886f2c62a153789e04031f36bf9cf7",
+    "references/quote-coverage.md": "fac6960bfd061d0b1f1290ad6774cae03b1a2a3c45ddbc9e78c7f8200a406add",
+    "references/sample-learning-checks.md": "49ef8e850667323c2a788d4a255672ae043d3eda018d397b3a951e167c213497",
+    "references/standard-index.md": "da39c020d2e812fe15f69b1dac137b5d9e1fdbefc3e07296017f8d51b5ae4677",
+    "references/standards/标准清单.md": "f8a7197da39411c4ca33d178c648f5e3f58acf2e5512b545c0ea4c0107d5d047",
+    "references/unfolding-and-length.md": "780bbd8e3aa678549fe39b6e90ff387d4ad52e2b1d0f62e7a67eb02f7ccd54ab",
+    "references/volume-accuracy.md": "ae381637eecd76b9fd824b63be785a40a5a02fd657a4eae4d5152ec625cd0c9c"
+  }
+}

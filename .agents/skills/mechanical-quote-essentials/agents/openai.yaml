@@ -1,0 +1,4 @@
+interface:
+  display_name: "机械零件报价关键参数"
+  short_description: "保留全部底层规范，精简报价尺寸，每次核验净体积及必要展开尺寸"
+  default_prompt: "使用 $mechanical-quote-essentials，提取这个零件的报价关键尺寸、精确净体积及适用的展开尺寸。"

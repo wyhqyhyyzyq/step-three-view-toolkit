@@ -1,0 +1,128 @@
+{
+  "schema_version": "1.0",
+  "verified_versions": {
+    "autocad": [
+      "2024"
+    ]
+  },
+  "backend_schema_version": "1.0",
+  "backend_catalog": {
+    "autocad-dotnet": {
+      "language": "C#",
+      "runtime": "in_process_managed_plugin",
+      "suitable_for": [
+        "AutoCAD 数据库事务",
+        "原生 DWG 写入",
+        "ActiveX 代理不稳定时的白名单命令"
+      ],
+      "limitations": [
+        "需要与 AutoCAD 主版本匹配的托管引用和受信任插件部署"
+      ]
+    }
+  },
+  "operation_routes": [
+    {
+      "id": "autocad_native_database",
+      "label": "AutoCAD 原生数据库和 DWG 写入",
+      "capability_ids": [
+        "autocad_basic_drafting",
+        "autocad_dotnet_backend"
+      ],
+      "candidates": [
+        {
+          "backend": "autocad-dotnet",
+          "semantics": "exact_managed_plugin",
+          "priority": 10
+        }
+      ],
+      "review_required": true
+    }
+  ],
+  "capabilities": [
+    {
+      "id": "autocad_basic_drafting",
+      "label": "AutoCAD 二维绘图与批量改图",
+      "level": "not_implemented",
+      "backends": [
+        "autocad-com"
+      ],
+      "verified_versions": [],
+      "dependencies": [
+        "AutoCAD",
+        "pywin32"
+      ],
+      "limitations": [
+        "AutoCAD 2024 ActiveX 当前真机回归被阻塞：Documents、Layers、SelectionSets 代理不稳定；不得宣称原生 DWG 绘图已完成",
+        "可用范围仅限人工交互排障；DXF 无头预览和结构审查见 autocad_headless_preview"
+      ],
+      "allowed_modes": [
+        "interactive"
+      ]
+    },
+    {
+      "id": "autocad_headless_preview",
+      "label": "AutoCAD 无头 DXF 预览与检查",
+      "level": "pilot",
+      "backends": [
+        "ezdxf"
+      ],
+      "verified_versions": [],
+      "dependencies": [
+        "可选 ezdxf"
+      ],
+      "limitations": [
+        "只读 DXF；可生成受实体和文件大小限制的 PreviewScene JSON 与 PNG；不能读取或写入 DWG，不能替代 AutoCAD 原生 DWG/PDF 复核"
+      ],
+      "allowed_modes": [
+        "interactive",
+        "reviewed"
+      ]
+    },
+    {
+      "id": "autocad_script_backend",
+      "label": "AutoCAD SCR/AutoLISP 白名单命令桥",
+      "level": "pilot",
+      "backends": [
+        "autocad-script"
+      ],
+      "verified_versions": [
+        "2024"
+      ],
+      "dependencies": [
+        "AutoCAD"
+      ],
+      "limitations": [
+        "命令执行可能异步；只允许白名单脚本，保存后必须复核 DWG/DXF/PDF 产物"
+      ],
+      "allowed_modes": [
+        "interactive",
+        "reviewed"
+      ]
+    },
+    {
+      "id": "autocad_dotnet_backend",
+      "label": "AutoCAD .NET Managed API 桥接",
+      "level": "pilot",
+      "backends": [
+        "autocad-dotnet"
+      ],
+      "verified_versions": [
+        "2024"
+      ],
+      "dependencies": [
+        ".NET SDK 8",
+        ".NET Framework 4.8 引用程序集",
+        "AutoCAD 2024 Managed API DLL"
+      ],
+      "limitations": [
+        "AutoCAD 2024 已连续通过白名单命令、真实 DWG 保存重开、PDF/PNG 和实体/图层/尺寸回归，但仍需持续回归和人工复核，暂不允许无人值守交付",
+        "运行时逐次复验证据并在损坏时降级；不暴露任意 AutoLISP、SCR 或 .NET 代码执行",
+        "桌面部署仍需受信任路径或签名插件包；AutoCAD 2025–2026 尚未完成该 .NET 插件真机回归"
+      ],
+      "allowed_modes": [
+        "interactive",
+        "reviewed"
+      ]
+    }
+  ]
+}
