@@ -1,0 +1,252 @@
+"""Supplement the same projection with verified bore cuts and previously unplaced dimensions."""
+
+from collections import Counter
+from pathlib import Path
+from tempfile import TemporaryDirectory
+
+import ezdxf
+from automatic import (
+    Supplement,
+    extra_sheet,
+    prepare_draft,
+    refine_dimension,
+    save_extra,
+)
+from job import digest, make_sheet, read, write
+from project_step import read_step
+from recognition import face_info, resolve_bore_diameters
+from section_choice import measured_counterbores
+from sections import additional_cuts, named_walls
+from selection import Selection, View, hole_center
+
+
+def pending_diameters(rows, items):
+    """Never repeat a callout already attached to a group on either page."""
+    shown = {
+        (source, item["feature"].split()[-1])
+        for item in items
+        for source in item.get("sources", [])
+    }
+    for row in rows:
+        key, p = row["id"], row["parameters"]
+        if p["bottom"] not in ("through", "flat") or any(
+            p.get(k) for k in ("csink", "spotface", "far_steps")
+        ):
+            continue
+        for label, part in (("孔径", p), ("沉孔直径", p.get("cbore"))):
+            if part and (key, label) not in shown:
+                yield {
+                    "feature": f"{key} {label}",
+                    "expected_mm": part["diameter"],
+                    "sources": [key],
+                    "plan_hints": [],
+                }
+
+
+def add_detail(
+    base,
+    stage,
+    select,
+    shape,
+    faces,
+    holes,
+    missing,
+    items,
+    start,
+    crossings,
+    recovered=None,
+):
+    rows = [r for r in holes if r["id"] in missing and "_bore_axis" in r]
+    # Aligned openings on a split wall can refer to different machining operations.
+    # Show their actual sections without guessing a quantity or repeating a diameter.
+    pending = list(
+        pending_diameters(
+            [r for r in rows if r["id"] not in select.ambiguous_holes], items
+        )
+    )
+    cuts = additional_cuts(select, shape, faces, rows, pending, named=True)
+    if not cuts:
+        return None
+    chosen = {r["id"] for cut in cuts for r in cut.features}
+    pending = [d for d in pending if d["sources"][0] in chosen]
+    params = {r["id"]: r["parameters"] for r in rows}
+    with TemporaryDirectory(dir=stage) as tmp:
+        folder = Path(tmp)
+        page = extra_sheet(
+            select,
+            base,
+            folder,
+            cuts,
+            pending,
+            faces,
+            start,
+            [],
+            [],
+            set(),
+            detail=True,
+        )
+        if not page:
+            return None
+        proofs = [b for s in page.sections for b in s["bores"]]
+        proved = {b["hole"] for b in proofs}
+        if (
+            not proved
+            or any(not named_walls(b, params[b["hole"]]) for b in proofs)
+            or any(not set(d["sources"]) <= proved for d in page.items)
+        ):
+            raise ValueError("附图尺寸与实际过轴孔壁不符。")
+        unplaced = len(page.select.items) - len(page.items) + len(pending)
+        if recovered is not None:
+            page.recover(select, recovered)
+        info = save_extra(
+            select, stage, folder, page, stem="detail", crossings=crossings
+        )
+        info["holes"] = sorted(proved)
+        for spec in pending:
+            select.gaps.append(spec["feature"] + " 附图未取得可标注的孔壁，需复核")
+        info["unplaced_count"] = unplaced
+        return info
+
+
+def section_job(req, stage):
+    """One explicitly requested unresolved hole on an immutable v3 automatic draft."""
+    base, source, key = Path(req["base"]), Path(req["source"]), req["hole"]
+    report, geo = read(base / "review.json"), read(base / "geometry.json")
+    sha = digest(source)
+    if (
+        sha != report["source_sha256"]
+        or sha != geo["sha256"]
+        or key not in report["unsectioned_holes"]
+    ):
+        raise ValueError("请选择同一 STEP 和本任务尚未过轴核实的孔号。")
+    if (
+        report["solid_count"] != 1
+        or geo.get("path")
+        or geo.get("gear")
+        or geo.get("thread_conventions")
+        or report["view_choice"]["method"] == "coaxial"
+    ):
+        raise ValueError("本附图仅适用于普通单件的正交孔。")
+    shape, _, _ = read_step(source)
+    faces = list(face_info(shape))
+    data = read(base / "quiddity.json")["data"]
+    if data["source_sha256"] != sha or data["coordinate_space"] != "file":
+        raise ValueError("孔特征与源文件不符。")
+    rows = [
+        r
+        for r in data["records"]
+        if r["family"] == "holes" and r["evidence_status"] == "verified"
+    ]
+    holes = list(measured_counterbores(rows, faces))
+    resolve_bore_diameters(holes, faces)
+    meta = read(base / "sheet_data.json")
+    doc = ezdxf.readfile(base / "base.dxf")
+    views = {k: View(doc, v, k, meta) for k, v in geo["views"].items()}
+    select = Selection(doc, views, {})
+    select.holes(holes)
+    select.gaps.clear()
+    if key in select.ambiguous_holes:
+        select.gaps.append(key + " 同轴重叠孔需确认数量和入口")
+    items = read(base / "dimensions.json")["items"]
+    for page in ("supplement", "detail", "focus"):
+        if report.get(page):
+            items.extend(read(base / f"{page}_dimensions.json")["items"])
+    start = (
+        report["section_count"]
+        + report["supplement_section_count"]
+        + report.get("detail_section_count", 0)
+    )
+    crossings = []
+    info = add_detail(
+        base, stage, select, shape, faces, holes, [key], items, start, crossings
+    )
+    if not info or key not in info["holes"]:
+        raise ValueError(f"{key} 未取得可验证的过轴剖视，保留原图待核项。")
+    if sha != digest(source) or req["review_sha256"] != digest(base / "review.json"):
+        raise ValueError("源文件或原审图报告已变更。")
+    result = {
+        k: report[k]
+        for k in (
+            "source",
+            "source_sha256",
+            "status",
+            "manual_review_required",
+            "warnings",
+        )
+    }
+    result.update(
+        parent_job=req["job"],
+        parent_review_sha256=req["review_sha256"],
+        parent_draft_state=report["draft_state"],
+        parent_gap_count=report["gap_count"],
+        hole=key,
+        detail_section_count=info["section_count"],
+        dimension_count=info["dimension_count"],
+        coverage_gaps=select.gaps,
+        gap_count=len(select.gaps),
+        leader_crossings=crossings,
+        leader_crossing_count=len(crossings),
+        dxf_dimension_clearance_check=(
+            "review_required"
+            if crossings
+            else "passed"
+            if info["dimension_count"]
+            else "not_applicable"
+        ),
+        unplaced_count=info["unplaced_count"],
+        next_action="核对 detail.pdf 与原主图、补页及原待核项。附图不改变原任务的审图状态。",
+    )
+    write(
+        stage / "review.json",
+        {
+            **result,
+            "detail": info,
+            "model_association_verified": False,
+            "files_sha256": {p.name: digest(p) for p in stage.iterdir() if p.is_file()},
+        },
+    )
+    return result
+
+
+def add_focus(stage, select, crossings):
+    """Place the busiest single parent view on one new A3 page. Keep projection handles."""
+    specs = select.focus_targets
+    if not specs:
+        return None
+    name = Counter(spec["view"] for spec in specs).most_common(1)[0][0]
+    parent = select.views[name]
+    with TemporaryDirectory(dir=stage) as tmp:
+        folder = Path(tmp)
+        meta = make_sheet(
+            folder,
+            read(stage / "geometry.json"),
+            auto=True,
+            source_dir=stage,
+            focus=name,
+        )
+        (folder / "sheet.dxf").rename(folder / "base.dxf")
+        doc = ezdxf.readfile(folder / "base.dxf")
+        view = View(doc, parent.geo, name, meta)
+        extra = Selection(doc, {name: view}, {})
+        for group in select.hole_groups:
+            for row, v, _, _ in group:
+                if v is parent:
+                    p = row["parameters"]
+                    hole_center(doc, view, view.point(p["location"]), p)
+        for row, v in select.slots:
+            if v is parent:
+                extra.slot(row)
+        extra.items.clear()  # Preserve centre marks. Only the unresolved callouts belong here.
+        layout, items, _ = prepare_draft(extra, meta, [])
+        for spec in specs:
+            item = refine_dimension(extra, layout, spec)
+            if item:
+                items.append(item)
+        if not items:
+            return None
+        page = Supplement(extra, meta, [], layout, items)
+        info = save_extra(
+            select, stage, folder, page, stem="focus", crossings=crossings
+        )
+        info["parent"] = name
+        return info

@@ -154,7 +154,9 @@ class Selection:
         self.matched = set()
         self.located = defaultdict(list)
         self.hole_groups = []
+        self.ambiguous_holes = set()
         self.section_targets = []
+        self.focus_targets = []
         self.slots = []
         self.threads = []
         self.center_axes = {}
@@ -498,6 +500,7 @@ class Selection:
             p = row["parameters"]
             ids = [item[0]["id"] for item in items]
             if len({e.dxf.handle for _, _, _, e in items}) != len(items):
+                self.ambiguous_holes.update(ids)
                 self.gaps.append("同轴重叠孔需确认数量和入口 " + str(ids))
                 continue
             self.hole_groups.append(items)

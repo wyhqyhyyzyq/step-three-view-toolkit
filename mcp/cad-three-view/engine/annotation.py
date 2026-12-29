@@ -160,16 +160,29 @@ def create(doc, spec, scale):
     if kind in ("diameter", "radius"):
         edge = doc.entitydb[spec["edge_a"]]
         center = points[0]
-        if at.distance(center) < TOL or not on_arc(edge, (at - center).angle_deg):
+        inward = spec.get("center_side", False)
+        direction = center - at if inward else at - center
+        if direction.magnitude < TOL or not on_arc(edge, direction.angle_deg):
             raise ValueError("径向引线未落在所选圆弧上。")
-        fn = m.add_diameter_dim if kind == "diameter" else m.add_radius_dim
-        obj = fn(
-            center=center,
-            radius=edge.dxf.radius,
-            location=at,
-            override={"dimtoh": 1, "dimtmove": 1},
-            **style,
-        )
+        if inward:
+            if kind != "radius" or edge.dxftype() != "ARC":
+                raise ValueError("圆心侧引线只能用于已核实的圆弧半径。")
+            # A location passed to add_radius_dim would reverse the measured
+            # point. Keep the arrow on this arc and set only the label side.
+            obj = m.add_radius_dim(
+                center=center, mpoint=center + direction.normalize(edge.dxf.radius),
+                override={"dimtoh": 1, "dimtih": 1, "dimtmove": 2}, **style,
+            )
+            obj.user_location_override(at)
+        else:
+            fn = m.add_diameter_dim if kind == "diameter" else m.add_radius_dim
+            obj = fn(
+                center=center,
+                radius=edge.dxf.radius,
+                location=at,
+                override={"dimtoh": 1, "dimtmove": 1},
+                **style,
+            )
     elif kind == "angular":
         o, p, q = points
         obj = m.add_angular_dim_3p(
@@ -441,6 +454,20 @@ def verify(doc, record):
         actual = [p.lerp(q) if kind == "diameter" else p]
         if not on_arc(doc.entitydb[record["edge_a"]], (q - actual[0]).angle_deg):
             raise ValueError("回读引线未对应所选弧段。")
+        if record.get("center_side"):
+            graphics = list(e.virtual_entities())
+            arrows = [v.dxf for v in graphics if v.dxftype() == "INSERT"]
+            scale = doc.dimstyles.get(e.dxf.dimstyle).dxf.dimscale
+            ray = (q - p).normalize()
+            elbow = Vec2(record["paper_at_mm"]) * scale
+            if (len(arrows) != 1 or Vec2(arrows[0].insert).distance(q) > TOL
+                    or abs(arrows[0].xscale - 4 * scale) > TOL
+                    or Vec2.from_deg_angle(arrows[0].rotation).distance(ray) > TOL
+                    or p.distance(elbow) < TOL or (p - elbow).normalize().distance(ray) > TOL
+                    or not any(Vec2(v.dxf.start).distance(q - ray * (4 * scale)) < TOL
+                               and Vec2(v.dxf.end).distance(elbow) < TOL
+                               for v in graphics if v.dxftype() == "LINE")):
+                raise ValueError("圆心侧引线的箭头或连接线与实测圆弧不符。")
     if any(p.distance(q) > TOL for p, q in zip(points, actual, strict=True)):
         raise ValueError(f"尺寸 {eid} 定义点与投影几何不符。")
     shown = [v.plain_text() for v in e.virtual_entities() if v.dxftype() in {"TEXT", "MTEXT"}]

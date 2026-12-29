@@ -1,13 +1,17 @@
 """Run the projection or automatic workflow locally without an MCP client."""
 import argparse
+import hashlib
 import json
 import math
 import os
 import subprocess
 import sys
 import tempfile
+import time
 from pathlib import Path
 from uuid import uuid4
+
+from review import CHECKS, brief, inspect_job, load_auto
 
 ENGINE = Path(__file__).resolve().parent / "engine"
 
@@ -49,17 +53,40 @@ def run_job(workspace: Path, operation: str, request: dict, libs=()) -> dict:
             lines = (proc.stderr or proc.stdout).strip().splitlines()
             raise ValueError(lines[-1] if lines else f"几何进程退出码 {proc.returncode}")
         info = json.loads((stage / "result.json").read_text(encoding="utf-8"))
-        if operation == "auto":
-            required = ("sheet.dxf", "sheet.pdf", "sheet.png", "dimensions.json", "review.json")
+        if operation in ("auto", "section"):
+            pages = ["sheet"] if operation == "auto" else ["detail"]
+            if operation == "auto":
+                if info["supplement_section_count"]:
+                    pages.append("supplement")
+                if info.get("detail_section_count"):
+                    pages.append("detail")
+                if info.get("focus_dimension_count"):
+                    pages.append("focus")
+            required = {"review.json"}
+            for page in pages:
+                required.update(f"{page}.{ext}" for ext in ("dxf", "pdf", "png"))
+                required.add("dimensions.json" if page == "sheet" else f"{page}_dimensions.json")
             if not all((stage / name).is_file() and (stage / name).stat().st_size for name in required):
                 raise ValueError("自动任务文件不完整，本次结果未发布。")
+            info["review_sha256"] = hashlib.sha256((stage / "review.json").read_bytes()).hexdigest()
+            if operation == "section":
+                load_auto(workspace, request["job"])
         info["job"] = target.relative_to(workspace).as_posix()
         info["files"] = {p.name: (Path(info["job"]) / p.name).as_posix()
                          for p in sorted(stage.iterdir()) if p.is_file()}
         (stage / "result.json").write_text(
             json.dumps(info, ensure_ascii=False, separators=(",", ":")), encoding="utf-8"
         )
-        stage.rename(target)
+        # A Windows scanner can briefly hold the just-closed directory. Never rerun
+        # the geometry worker, overwrite a previous job or publish a partial tree.
+        for delay in (0.05, 0.15, 0.4, None):
+            try:
+                stage.rename(target)
+                break
+            except PermissionError as exc:
+                if delay is None or getattr(exc, "winerror", None) not in (5, 32) or target.exists():
+                    raise
+                time.sleep(delay)
     return info
 
 
@@ -93,7 +120,7 @@ def validate_gear(data):
             data.pop(name, None)
 
 
-def step(workspace: Path, source: str, mode, front, right, libs=(), *, gear=None) -> dict:
+def step(workspace: Path, source: str, mode, front, right, libs=(), *, gear=None, assist=False) -> dict:
     path = source_file(workspace, source, {".step", ".stp"})
     if mode is None:
         return run_job(workspace, "projection", {
@@ -103,7 +130,21 @@ def step(workspace: Path, source: str, mode, front, right, libs=(), *, gear=None
         raise ValueError("固定视向时请同时给出 front 和 right。")
     if mode not in ("quote", "professional"):
         raise ValueError("请选择 quote 或 professional。")
-    return run_job(workspace, "auto", {"source": str(path), "mode": mode, "front": front, "right": right, "gear": gear}, libs)
+    result = run_job(workspace, "auto", {
+        "source": str(path), "mode": mode, "front": front, "right": right, "gear": gear, "assist": assist
+    }, libs)
+    return brief(result) if assist else result
+
+
+def hole_section(workspace, source, job, hole, libs=()):
+    path = source_file(workspace, source, {".step", ".stp"})
+    base, report, _ = load_auto(workspace, job)
+    if not report["engines"].get("quiddity", {}).get("ok") or hole not in report["unsectioned_holes"]:
+        raise ValueError("请从本任务未过轴核实的孔中选择一个编号。")
+    return run_job(workspace, "section", {
+        "base": str(base), "source": str(path), "job": job, "hole": hole,
+        "review_sha256": hashlib.sha256((base / "review.json").read_bytes()).hexdigest(),
+    }, libs)
 
 
 def main():
@@ -115,22 +156,50 @@ def main():
     parser.add_argument("--front", nargs=3, type=float)
     parser.add_argument("--right", nargs=3, type=float)
     parser.add_argument("--gear", help="工作区内直齿圆柱齿轮设计数据 JSON 路径，与 --auto 合用")
+    parser.add_argument("--assist", action="store_true", help="自动补排、补过轴剖视，返回精简复核指引")
+    parser.add_argument("--review", action="store_true", help="以自动任务目录为输入，只读查询核查记录")
+    parser.add_argument("--feature", help="特征族、完整编号、dimensions、crossings 或 gaps")
+    parser.add_argument("--check", choices=CHECKS, help="按待核类型筛选")
+    parser.add_argument("--offset", type=int, default=0)
+    parser.add_argument("--limit", type=int, default=10)
+    parser.add_argument("--section-job", help="以同源 STEP 和已生成的自动任务补出独立过轴附图")
+    parser.add_argument("--hole", help="指定未过轴核实的孔号，例如 holes/2")
     args = parser.parse_args()
     if not args.workspace.is_dir():
         parser.error("--workspace 必须指向已有目录。")
     try:
+        root = args.workspace.resolve()
+        if args.review and args.section_job:
+            parser.error("--review 和 --section-job 不可合用。")
+        if not args.review and (args.feature or args.check or args.offset or args.limit != 10):
+            parser.error("特征、待核类型和分页参数仅适用于 --review。")
+        if bool(args.section_job) != bool(args.hole):
+            parser.error("--section-job 与 --hole 需同时指定。")
+        if args.review or args.section_job:
+            if any((args.auto, args.assist, args.front, args.right, args.gear)):
+                parser.error("查询和补剖使用已有任务，不能重新指定出图参数。")
+            if args.review:
+                result = inspect_job(root, args.source, args.feature, args.offset, args.limit, args.check)
+            else:
+                result = hole_section(root, args.source, args.section_job, args.hole)
+            print(json.dumps(result, ensure_ascii=False, separators=(",", ":")))
+            return
+        if args.assist and not args.auto:
+            args.auto = default_mode()
         if args.gear and not args.auto:
             parser.error("--gear 仅适用于 --auto。")
-        root = args.workspace.resolve()
         data = None
         if args.gear:
             spec = source_file(root, args.gear, {".json"})
             data = json.loads(spec.read_text(encoding="utf-8-sig"))
             validate_gear(data)
-        result = step(root, args.source, args.auto, args.front, args.right, gear=data)
+        result = step(root, args.source, args.auto, args.front, args.right, gear=data, assist=args.assist)
     except ValueError as exc:
         parser.error(str(exc))
-    print(json.dumps(result, ensure_ascii=False, indent=2))
+    if args.assist:
+        print(json.dumps(result, ensure_ascii=False, separators=(",", ":")))
+    else:
+        print(json.dumps(result, ensure_ascii=False, indent=2))
 
 
 if __name__ == "__main__":

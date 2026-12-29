@@ -43,7 +43,7 @@ def print_check(source, stage, paper, scale, frame, origin=(0, 0)):
     return info
 
 
-def draw_frame(doc, geometry, scale, auto, parent=None):
+def draw_frame(doc, geometry, scale, auto, parent=None, *, focus=False):
     model = doc.modelspace()
     for name, width in (("FRAME",50), ("TEXT",25), ("DIM",25), ("CENTER",18)):
         doc.layers.new(name, dxfattribs={"lineweight":width, "color":7})
@@ -67,10 +67,11 @@ def draw_frame(doc, geometry, scale, auto, parent=None):
     model.add_lwpolyline([point(a,b),point(c,b),point(c,d),point(a,d)],close=True,dxfattribs={"layer":"FRAME"})
     line(a,267,c,267)
     line(a,43,c,43)
-    label("补充剖视图    2 / 2    与主图合用" if parent else "机械零件三视图",33,277,5)
+    title = "定形尺寸核查附图    与主图合用" if focus else "补充剖视图    2 / 2    与主图合用"
+    label(title if parent else "机械零件三视图",33,277,5)
     label("第一角投影",401,277,4,TextEntityAlignment.MIDDLE_RIGHT)
     if parent:
-        label({"front":"主视图", "top":"俯视图", "left":"左视图"}[parent],123,257,4,TextEntityAlignment.MIDDLE_CENTER)
+        label({"front":"主视图", "top":"俯视图", "left":"左视图"}[parent],217.5 if focus else 123,257,4,TextEntityAlignment.MIDDLE_CENTER)
     else:
         label("主视图",139,257 if auto else 250,4,TextEntityAlignment.MIDDLE_CENTER)
         label("左视图",321,257 if auto else 250,4,TextEntityAlignment.MIDDLE_CENTER)
@@ -130,13 +131,14 @@ def sheet_layout(bounds, auto, section, perpendicular_bores, cuts):
     return scale, origins
 
 
-def make_sheet(stage, geometry, *, auto=False, section=False, perpendicular_bores=False, cuts=(), source_dir=None):
+def make_sheet(stage, geometry, *, auto=False, section=False, perpendicular_bores=False, cuts=(), source_dir=None, focus=None):
     source_dir = source_dir or stage
     doc = ezdxf.readfile(source_dir / "projection.dxf")
     bounds, entries = {}, {}
+    parent = cuts[0].parent.name if cuts else focus
     for name, view in geometry["views"].items():
         edges = [doc.entitydb[c["dxf_handle"]] for k in ("hidden", "visible") for c in view[k]]
-        if cuts and name != cuts[0].parent.name:
+        if parent and name != parent:
             for edge in edges:
                 doc.modelspace().delete_entity(edge)
             continue
@@ -145,7 +147,12 @@ def make_sheet(stage, geometry, *, auto=False, section=False, perpendicular_bore
         ox, oy = view["dxf_offset_mm"]
         bounds[name] = (box.extmin.x - ox, box.extmin.y - oy, box.extmax.x - ox, box.extmax.y - oy)
 
-    scale, origins = sheet_layout(bounds, auto, section, perpendicular_bores, cuts)
+    if focus:
+        a, b, c, d = bounds[focus]
+        scale = drawing_scale(min(287 / (c - a), 128 / (d - b)))
+        origins = {focus: (217.5 - scale * (a + c) / 2, 151 - scale * (b + d) / 2)}
+    else:
+        scale, origins = sheet_layout(bounds, auto, section, perpendicular_bores, cuts)
     for name, group in entries.items():
         ox, oy = geometry["views"][name]["dxf_offset_mm"]
         px, py = origins[name]
@@ -154,7 +161,7 @@ def make_sheet(stage, geometry, *, auto=False, section=False, perpendicular_bore
             if e.dxf.layer == "HIDDEN":
                 e.dxf.ltscale = 1/scale
 
-    draw_frame(doc, geometry, scale, auto, cuts[0].parent.name if cuts else None)
+    draw_frame(doc, geometry, scale, auto, parent, focus=bool(focus))
     doc.saveas(stage/"sheet.dxf")
     data = {"scale":scale, "paper_mm":PAPER, "frame_mm":FRAME, "view_origins_paper_mm":origins,
             "geometry_sha256":digest(source_dir/"geometry.json"),"sheet_sha256":digest(stage/"sheet.dxf"),
@@ -222,6 +229,9 @@ def main():
     if op == "auto":
         from automatic import auto_job
         summary = auto_job(req, stage)
+    elif op == "section":
+        from assist import section_job
+        summary = section_job(req, stage)
     elif op == "projection":
         summary = project_job(req, stage)
     elif op == "dimensioned":

@@ -1,4 +1,4 @@
-"""Run manual and automatic MCP tools on a synthetic off-centre through hole, over real stdio."""
+"""Exercise the full MCP over real stdio on synthetic eccentric and dense hole fixtures."""
 import argparse
 import asyncio
 import hashlib
@@ -44,6 +44,8 @@ async def check(root, libraries):
     import pymupdf
     from ezdxf import bbox
     from mcp.client.stdio import stdio_client
+    from test_models import box, cut, cylinder
+    from test_models import save as write_step
 
     from mcp import ClientSession, StdioServerParameters
 
@@ -52,6 +54,11 @@ async def check(root, libraries):
         flags.extend(["--python-libs", str(lib)])
     path = root/"eccentric-hole.step"
     make_model(path)
+    pattern = root / "pattern.step"
+    part = box(136, 121, 12)
+    for i in range(12):
+        part = cut(part, cylinder(18 + 7.5 * i, 15 + 7.5 * i, -1, 4.5, 14))
+    write_step(part, pattern)
     digest = hashlib.sha256(path.read_bytes()).hexdigest()
     exe = Path(__file__).resolve().with_name("server.py")
     transport = StdioServerParameters(command=sys.executable, args=["-B",str(exe),"--workspace",str(root),*flags],
@@ -60,7 +67,8 @@ async def check(root, libraries):
     async with stdio_client(transport) as (r,w), ClientSession(r,w) as session:
         init = await session.initialize()
         names = sorted(t.name for t in (await session.list_tools()).tools)
-        assert names == ["cad_auto_three_view","cad_dimension_projection","cad_project_step","cad_projection_edges","cad_render_sheet"]
+        assert names == ["cad_auto_three_view", "cad_dimension_projection", "cad_hole_section",
+                         "cad_project_step", "cad_projection_edges", "cad_render_sheet", "cad_review_features"]
 
         async def call(name, **args):
             reply = await session.call_tool(name,args)
@@ -175,13 +183,61 @@ async def check(root, libraries):
         assert [(d["view"],d["displayed"]) for d in auto_dims if d.get("true_diameter")] == [("section_A",["Ø4.00"])]
         assert math.isclose(review["section"]["material_area_mm2"],260.,abs_tol=1e-6)
         assert set(review["by_view"])=={"front","top","left","section_A"}
+        hole = await call("cad_review_features", job=automatic["job"], feature="holes/0")
+        [record] = hole["items"]
+        assert record["sections"][0]["proof"]["hole"] == "holes/0"
+        assert any(d["displayed"] == ["Ø4.00"] for d in record["dimensions"])
+
+        # The client supplies no view vectors, edge IDs, cut locations or sheet coordinates.
+        short = await call("cad_auto_three_view", source=pattern.name, mode="professional", assist=True)
+        parent = root / short["job"]
+        checksums = {p.name: hashlib.sha256(p.read_bytes()).hexdigest() for p in parent.iterdir()}
+        full = read(parent / "result.json")
+        assert "coverage_gaps" not in short and "unsectioned_holes" not in short
+        assert short["first_unsectioned"] == full["unsectioned_holes"][0]
+        assert short["detail_section_count"] > 0 and short["detail_dimension_count"] == 0
+        assert short["status"] == "review_required" and short["manual_review_required"]
+        assert sum(c["count"] for c in short["checks"].values()) == len(full["coverage_gaps"])
+        assert short["warnings"] == full["warnings"]
+        rows = await call("cad_review_features", job=short["job"], feature="holes", limit=2)
+        assert rows["total"] == 12 and rows["next_offset"] == 2
+        remaining = await call("cad_review_features", job=short["job"], feature="holes", check="section")
+        assert {h["id"] for h in remaining["items"] if h.get("unsectioned")} == set(full["unsectioned_holes"])
+        key = short["first_unsectioned"]
+        [pending] = (await call("cad_review_features", job=short["job"], feature=key))["items"]
+        assert pending["unsectioned"] and not pending.get("sections")
+        assert any(d["displayed"] == ["12×Ø9.00"] for d in pending["dimensions"])
+        extra = await call("cad_hole_section", source=pattern.name, job=short["job"], hole=key)
+        detail = read(root / extra["files"]["review.json"])
+        assert detail["parent_review_sha256"] == checksums["review.json"]
+        assert extra["parent_gap_count"] == short["gap_count"]
+        assert extra["parent_draft_state"] == short["draft_state"]
+        assert extra["dxf_dimension_clearance_check"] == "not_applicable"
+        assert extra["gap_count"] == len(detail["coverage_gaps"])
+        assert detail["detail"]["holes"] == [key] and extra["dimension_count"] == 0
+        assert detail["manual_review_required"] and not detail["model_association_verified"]
+        [proof] = detail["detail"]["sections"][0]["bores"]
+        assert proof["hole"] == key and proof["axis_offset_mm"] < 1e-6
+        attachment = ezdxf.readfile(root / extra["files"]["detail.dxf"])
+        assert not attachment.audit().has_errors
+        assert all(attachment.entitydb[h].dxftype() == "LINE" for h in proof["parts"][0]["walls"])
+        assert {p.name: hashlib.sha256(p.read_bytes()).hexdigest() for p in parent.iterdir()} == checksums
         assert set(calls) == set(names)
         before = set(root.joinpath("output").iterdir())
         missing_dir = await session.call_tool("cad_auto_three_view",{"source":path.name,"front":[0,0,1]})
         assert missing_dir.isError
         wrong = await session.call_tool("cad_dimension_projection",{"job":job,"dimensions":[{**specs[3],"view":"front"}]})
         escaped = await session.call_tool("cad_project_step",{"source":"../outside.step"})
-        assert wrong.isError and escaped.isError and before==set(root.joinpath("output").iterdir())
+        assert wrong.isError and escaped.isError
+        for tool, request in [
+            ("cad_review_features", {"job": job}),
+            ("cad_review_features", {"job": short["job"], "limit": 0}),
+            ("cad_review_features", {"job": "../" + short["job"]}),
+            ("cad_hole_section", {"source": path.name, "job": short["job"], "hole": key}),
+            ("cad_hole_section", {"source": pattern.name, "job": short["job"], "hole": "holes/999"}),
+        ]:
+            assert (await session.call_tool(tool, request)).isError
+        assert before == set(root.joinpath("output").iterdir())
         assert digest==hashlib.sha256(path.read_bytes()).hexdigest()
     evidence={"transport":"stdio","server":init.serverInfo.model_dump(by_alias=True),"protocol":init.protocolVersion,
               "mcp_sdk":version("mcp"),"ocp_distribution":ocp_version,"ezdxf":ezdxf.__version__,
@@ -195,6 +251,7 @@ async def check(root, libraries):
               "invalid_reference_rejected":True,"source_unchanged":True,"outside_workspace_rejected":True,
               "auto_job":automatic["job"],"automatic":{"engines":review["engines"],"by_view":review["by_view"],
                   "cut_area_mm2":review["section"]["material_area_mm2"],"dimensions":[d["displayed"][0] for d in auto_dims]},
+              "assisted_job":short["job"], "section_job":extra["job"], "parent_unchanged":True,
               "projection_job":job,"dimension_job":drawing["job"],"print_job":printed["job"],
               "status":"review_required","manual_review_required":True,"warnings":drawing["warnings"],
               "base_warnings":base["warnings"]}

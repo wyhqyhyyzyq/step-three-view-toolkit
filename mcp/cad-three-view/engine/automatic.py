@@ -27,11 +27,17 @@ from job import (
 )
 from local_sections import local_sections
 from machining import unresolved_levels
-from placement import Layout
+from placement import Layout, reroute_leaders
 from pocket_sections import add_pocket_cuts, annotate_recesses, rectangular_pockets
 from project_step import project, read_step
 from recognition import (
-    advise, choose_views, face_info, resolve_bore_diameters, round_path, uncovered_levels, volume_check,
+    advise,
+    choose_views,
+    face_info,
+    resolve_bore_diameters,
+    round_path,
+    uncovered_levels,
+    volume_check,
 )
 from section_choice import measured_counterbores
 from section_visibility import simplify, verify_visibility
@@ -61,6 +67,24 @@ def input_checks(features, volumes, shape, gaps):
     return None
 
 
+def refine_dimension(select, layout, spec):
+    """Retry the same measurement on visible edges of its original projected view."""
+    view = select.views.get(spec["view"])
+    if view is None or "axes" in spec:
+        return None
+    visible = {curve["dxf_handle"] for curve in view.geo["visible"]}
+    for choice in (spec, *alternatives(spec, select.views)):
+        if choice["kind"] != spec["kind"] or not all(
+            choice[k] in visible for k in ("edge_a", "edge_b") if k in choice
+        ):
+            continue
+        item = layout.place(select.doc, choice, refine=True)
+        if item:
+            verify(select.doc, item)
+            return item
+    return None
+
+
 @dataclass
 class Supplement:
     select: Selection
@@ -84,8 +108,19 @@ class Supplement:
                 return True
         return False
 
+    def recover(self, select, recovered):
+        # Reuse a matching parent before making an extra page for one callout.
+        for spec in select.focus_targets.copy():
+            item = refine_dimension(self.select, self.layout, spec)
+            if item:
+                self.items.append(item)
+                select.items.remove(spec)
+                select.focus_targets.remove(spec)
+                select.gaps.remove(spec["feature"] + " 未能无冲突排布")
+                recovered.append(spec["feature"])
 
-def place_dimensions(select, layout, plan, supplement=None):
+
+def place_dimensions(select, layout, plan, supplement=None, recovered=None):
     derived = []
     doc, views = select.doc, select.views
     items = []
@@ -124,6 +159,7 @@ def place_dimensions(select, layout, plan, supplement=None):
             return -1, 0
         return 0, spec["expected_mm"]
 
+    failed = []
     for spec in sorted(select.items, key=order):
         original = spec.pop("_original", None)
         rule = plan.get(spec["feature"])
@@ -145,10 +181,23 @@ def place_dimensions(select, layout, plan, supplement=None):
         if item is None and supplement and supplement.place(direct if original else spec):
             select.items.remove(spec)
             continue
-        if item is None:
-            select.gaps.append(spec["feature"] + " 未能无冲突排布")
-        else:
+        if item is not None:
             items.append(item)
+        elif (recovered is not None and spec["view"] in ("front", "top", "left")
+              and spec["feature"].startswith(("fillets/", "chamfers/", "slots/"))
+              and spec["feature"].endswith((" 圆角", " 倒角边长", " 槽宽", " 槽长"))):
+            failed.append(spec)
+        else:
+            select.gaps.append(spec["feature"] + " 未能无冲突排布")
+    # Retry only after ordinary placement, without displacing any successful dimensions.
+    for spec in failed:
+        item = refine_dimension(select, layout, spec)
+        if item:
+            items.append(item)
+            recovered.append(item["feature"])
+        else:
+            select.focus_targets.append(spec)
+            select.gaps.append(spec["feature"] + " 未能无冲突排布")
     return items, derived
 
 
@@ -156,7 +205,7 @@ def bore_dimension(item):
     return item["kind"] == "diameter" and not item.get("bolt_circle")
 
 
-def prepare_draft(select, meta, sections, volume=None, *, supplement=None, local=()):
+def prepare_draft(select, meta, sections, volume=None, *, supplement=None, local=(), recovered=None):
     doc, scale = select.doc, meta["scale"]
     if sections and any(bore_dimension(i) and not i.get("unsectioned") for i in select.items):
         raise ValueError("有断面时禁止在圆视图重复标直径。")
@@ -171,7 +220,7 @@ def prepare_draft(select, meta, sections, volume=None, *, supplement=None, local
     if volume:
         plan.update(aligned_plan(select, plan))
     layout = Layout(doc, scale, limits)
-    items, derived = place_dimensions(select, layout, plan, supplement)
+    items, derived = place_dimensions(select, layout, plan, supplement, recovered)
     return layout, items, derived
 
 
@@ -213,7 +262,7 @@ def save_draft(select, meta, evidence, stage, layout, items, derived, *, crossin
     return items, len(derived)
 
 
-def extra_sheet(select, stage, folder, cuts, pending, faces, start, holes, pockets, marked):
+def extra_sheet(select, stage, folder, cuts, pending, faces, start, holes, pockets, marked, *, detail=False):
     """One extra sheet for the remaining bores, independently scaled from the same projection."""
     parent = cuts[0].parent
     remaining = pending.copy()
@@ -222,7 +271,7 @@ def extra_sheet(select, stage, folder, cuts, pending, faces, start, holes, pocke
     doc = ezdxf.readfile(folder / "base.dxf")
     view = View(doc, parent.geo, parent.name, meta)
     # Keep the witness lanes free on busy enlarged parent views.
-    if len(select.items) > 24:
+    if not detail and len(select.items) > 24:
         view.mark_setback = [min(24, view.bounds[0] - 35), min(42, 235 - view.bounds[2])]
     extra = Selection(doc, {view.name: view}, {"dimensions": select.proposals})
     extra.threads = select.threads
@@ -235,13 +284,18 @@ def extra_sheet(select, stage, folder, cuts, pending, faces, start, holes, pocke
     sections = draw_sections(extra, prepared, remaining, faces, False, [], start, supplement=True)
     unseen = {row["id"] for row in holes} - {r["id"] for group in select.hole_groups for r, *_ in group}
     annotate_recesses(extra, sections, faces, holes, pockets, remaining, unseen, marked)
+    if detail:
+        label = next(e for e in doc.modelspace().query("TEXT") if "与主图合用" in e.dxf.text)
+        label.dxf.text = "过轴剖视核查附图    与主图合用"
     layout, items, _ = prepare_draft(extra, meta, sections)
-    if len(sections) != len(cuts) or len(items) != len(extra.items):
+    if len(sections) != len(cuts) or (not detail and len(items) != len(extra.items)):
         return None
     if not items and not any(s["bores"] for s in sections):
         return None
     pending[:] = remaining
     select.matched.update(extra.matched)
+    if detail:
+        return Supplement(extra, meta, sections, layout, items)
     heading = next(e for e in select.doc.modelspace().query("TEXT") if e.dxf.text == "机械零件三视图")
     title = "补充剖视图" if all(s["kind"] == "section_view" for s in sections) else "补充剖视与断面"
     heading.dxf.text = "机械零件三视图    1 / 2    另见" + title
@@ -250,12 +304,12 @@ def extra_sheet(select, stage, folder, cuts, pending, faces, start, holes, pocke
     return Supplement(extra, meta, sections, layout, items)
 
 
-def save_extra(select, stage, folder, page, *, crossings):
+def save_extra(select, stage, folder, page, *, crossings, stem="supplement"):
     meta, sections, items = page.meta, page.sections, page.items
-    save_draft(page.select, meta, sections, folder, page.layout, items, [], crossings=crossings, sheet="supplement")
+    save_draft(page.select, meta, sections, folder, page.layout, items, [], crossings=crossings, sheet=stem)
     for path in folder.iterdir():
         name = path.name.removeprefix("sheet") if path.name.startswith("sheet") else "_" + path.name
-        path.rename(stage / ("supplement" + name))
+        path.rename(stage / (stem + name))
     select.gaps.extend(page.select.gaps)
     return {
         "print_scale": meta["scale"],
@@ -444,8 +498,16 @@ def auto_job(req, stage):
         elif select.section_targets:
             for spec in select.section_targets:
                 gaps.append(spec["feature"] + " 孔口被遮挡或投影重合，需补充过轴断面")
-        prepared = prepare_draft(select, meta, sections, geo["net_volume_mm3"], supplement=page, local=local)
+        recovered = [] if req.get("assist") else None
+        prepared = prepare_draft(
+            select, meta, sections, geo["net_volume_mm3"], supplement=page, local=local, recovered=recovered
+        )
         crossings = []
+        if req.get("assist"):
+            reroute_leaders(doc, prepared[0], prepared[1])
+            if page:
+                page.recover(select, recovered)
+                reroute_leaders(page.select.doc, page.layout, page.items)
         items, derived_count = save_draft(select, meta, sections + local, stage, *prepared, crossings=crossings)
         extra = save_extra(select, stage, folder, page, crossings=crossings) if page else None
     if single and not path and not gear:
@@ -464,12 +526,34 @@ def auto_job(req, stage):
     supplement = extra["sections"] if extra else []
     covered = {b["hole"] for s in sections + supplement + local for b in s["bores"]}
     missing = [h["id"] for h in holes if h["id"] not in covered]
+    detail = focus = None
+    if req.get("assist") and single and not (gear or axial or path or threads):
+        from assist import add_detail, add_focus
+
+        if missing:
+            detail = add_detail(
+                stage, stage, select, shape, faces, holes, missing, all_items,
+                len(sections + supplement), crossings, recovered,
+            )
+            if detail:
+                covered.update(detail["holes"])
+                missing = [key for key in missing if key not in covered]
+                diameter_ids = {f.split()[0] for f in detail["features"] if f.endswith(" 孔径")}
+                for i, gap in enumerate(gaps):
+                    key = gap.split()[0]
+                    if key in diameter_ids and gap == key + " 未找到沿孔轴的等径可见整圆，需辅助视图":
+                        gaps[i] = key + " 附图已核实孔径，主图孔口被遮挡，仍需复核入口和定位"
+        focus = add_focus(stage, select, crossings)
+        if focus:
+            for feature in focus["features"]:
+                gaps.remove(feature + " 未能无冲突排布")
+                recovered.append(feature)
     if missing:
         gaps.append("未通过过轴剖切与孔壁复核，需补剖视：" + "、".join(missing))
     if digest(source) != sha or geo["sha256"] != sha:
         raise ValueError("运行期间源文件发生变化，结果作废。")
     state, action = draft_state(items, gaps)
-    has_dimensions = items or (extra and extra["dimension_count"])
+    has_dimensions = items or any(page and page["dimension_count"] for page in (extra, detail, focus))
     clearance = "review_required" if crossings else "passed" if has_dimensions else "not_applicable"
     summary = {
         "draft_state": state,
@@ -505,6 +589,19 @@ def auto_job(req, stage):
         "manual_review_required": True,
         "warnings": [NATIVE_REVIEW, *notices],
     }
+    if recovered is not None:
+        summary["recovered_dimensions"] = recovered
+        summary["focus_dimension_count"] = focus["dimension_count"] if focus else 0
+        if focus:
+            # As on the supplement, transferred items are no longer main-sheet requests.
+            summary["requested_dimensions"] -= focus["dimension_count"]
+            summary["unplaced_count"] -= focus["dimension_count"]
+            summary["next_action"] += " 请一并核对定形尺寸附图 focus.pdf。"
+        summary["detail_section_count"] = detail["section_count"] if detail else 0
+        summary["detail_dimension_count"] = detail["dimension_count"] if detail else 0
+        if detail:
+            summary["detail_unplaced_count"] = detail["unplaced_count"]
+            summary["next_action"] += " 请一并核对过轴附图 detail.pdf。"
     if not single:
         summary["warnings"].append(geo["warnings"][-1])
     report = {
@@ -531,6 +628,10 @@ def auto_job(req, stage):
         "model_association_verified": False,
         "files_sha256": {p.name: digest(p) for p in stage.iterdir() if p.is_file()},
     }
+    if focus:
+        report["focus"] = focus
+    if detail:
+        report["detail"] = detail
     if gear:
         report["features"]["spur_gears"] = 1
         report["gear"] = gear.data

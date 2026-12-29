@@ -1,0 +1,285 @@
+"""Small, read-only views of an automatic job. Do not infer coverage from a shared callout."""
+
+import hashlib
+import json
+import re
+from collections import Counter, defaultdict
+
+FEATURE = re.compile(r"(?<![\w/])[a-z_]+/\d+(?![\w/])", re.ASCII)
+PAGES = ("sheet", "supplement", "detail", "focus")
+CHECKS = {
+    "input": "先核实体、识别器及源文件",
+    "layout": "核对漏排尺寸与图面",
+    "section": "逐孔核对轴线、孔壁与剖切",
+    "geometry": "核对真形、基准及落点",
+    "design": "按设计依据确认规格或深度",
+    "rounding": "核对原值与两位小数显示",
+    "other": "逐条复核其余记录",
+}
+
+
+def category(message):
+    if any(t in message for t in ("实体", "识别器", "未证实", "超时", "未通过核查", "体积积分")):
+        return "input"
+    if "排布" in message or "排版" in message or "引线交叉" in message:
+        return "layout"
+    if "舍入" in message:
+        return "rounding"
+    if any(t in message for t in ("设计依据", "螺纹", "非平底孔", "总深")):
+        return "design"
+    if any(t in message for t in ("断面", "剖", "孔壁", "孔轴", "孔口")):
+        return "section"
+    if FEATURE.search(message) or "基准" in message:
+        return "geometry"
+    return "other"
+
+
+def brief(result):
+    """An index into the report, not a replacement for the underlying findings."""
+    out = {
+        key: result[key]
+        for key in (
+            "job",
+            "source",
+            "source_sha256",
+            "mode",
+            "draft_state",
+            "gap_count",
+            "status",
+            "manual_review_required",
+            "warnings",
+            "net_volume_mm3",
+            "solid_count",
+            "next_action",
+            "dimension_count",
+            "derived_count",
+            "unplaced_count",
+            "section_count",
+            "local_section_count",
+            "sectioned_hole_count",
+            "supplement_section_count",
+            "supplement_dimension_count",
+            "detail_section_count",
+            "detail_dimension_count",
+            "focus_dimension_count",
+            "recovered_dimensions",
+            "leader_crossing_count",
+            "dxf_dimension_clearance_check",
+            "detail_unplaced_count",
+        )
+        if key in result
+    }
+    out["files"] = {
+        name: path
+        for name, path in result["files"].items()
+        if name == "review.json" or (name.endswith((".pdf", ".dxf")) and name.split(".")[0] in PAGES)
+    }
+    missing = result["unsectioned_holes"]
+    out["unsectioned_count"] = len(missing)
+    if missing:
+        out["first_unsectioned"] = missing[0]
+    totals = Counter(map(category, result["coverage_gaps"]))
+    out["checks"] = {k: {"count": totals[k], "action": text} for k, text in CHECKS.items() if totals[k]}
+    return out
+
+
+def load_auto(workspace, job):
+    """Only read direct children of this workspace and check v3 evidence before reuse."""
+    if not isinstance(job, str) or not re.fullmatch(r"output[/\\]auto-[0-9a-f]{12}", job):
+        raise ValueError("请使用自动任务返回的相对目录 output/auto-...。")
+    workspace = workspace.resolve()
+    path = (workspace / job).resolve()
+    if path != workspace / job:
+        raise ValueError("请提供本工程 cad_auto_three_view 返回的 job。")
+
+    def artifact(name):
+        p = path / name
+        if p.resolve() != p or not p.is_file() or p.stat().st_size == 0:
+            raise ValueError(f"任务文件缺失或路径无效 {name}。")
+        return p
+
+    result = json.loads(artifact("result.json").read_bytes())
+    report_bytes = artifact("review.json").read_bytes()
+    report = json.loads(report_bytes)
+    if not (isinstance(result, dict) and isinstance(report, dict) and "files_sha256" in report):
+        raise ValueError("任务记录格式无效。")
+    manifest = report.get("files_sha256")
+    required_keys = {
+        "source_sha256",
+        "coverage_gaps",
+        "draft_state",
+        "unsectioned_holes",
+        "warnings",
+        "dimension_count",
+        "status",
+        "manual_review_required",
+        "gap_count",
+        "source",
+        "mode",
+    }
+    job_id = path.relative_to(workspace).as_posix()
+    if (
+        not isinstance(manifest, dict)
+        or not required_keys <= result.keys()
+        or result.get("job") != job_id
+        or report.get("status") != "review_required"
+        or report.get("manual_review_required") is not True
+        or not isinstance(report.get("coverage_gaps"), list)
+        or report.get("gap_count") != len(report["coverage_gaps"])
+        or any(
+            report.get(k) != v for k, v in result.items() if k not in {"job", "files", "review_sha256"}
+        )
+        or result.get("files") != {f: f"{job_id}/{f}" for f in [*manifest, "result.json", "review.json"]}
+        or (
+            "review_sha256" in result
+            and hashlib.sha256(report_bytes).hexdigest() != result["review_sha256"]
+        )
+    ):
+        raise ValueError("审图报告与任务不一致，需重新生成。")
+    required = {"geometry.json", "projection.dxf", "base.dxf", "sheet_data.json", "dimensions.json"}
+    if not all(isinstance(report.get(k), dict) for k in ("engines", "features")):
+        raise ValueError("自动任务缺少识别记录。")
+    if "quiddity" in report["engines"]:
+        required.add("quiddity.json")
+    for page in PAGES:
+        if page == "sheet" or report.get(page):
+            required.update(f"{page}.{ext}" for ext in ("dxf", "png", "pdf"))
+            if page != "sheet":
+                required.add(f"{page}_dimensions.json")
+    if not required <= manifest.keys():
+        raise ValueError("自动任务文件清单不完整。")
+    for name, expected in manifest.items():
+        if not re.fullmatch(r"[a-z_0-9]+\.(json|dxf|pdf|png)", name):
+            raise ValueError("任务清单包含无效的文件名。")
+        with artifact(name).open("rb") as stream:
+            if hashlib.file_digest(stream, "sha256").hexdigest() != expected:
+                raise ValueError(f"任务文件已变更 {name}，需重新生成。")
+    if json.loads(artifact("geometry.json").read_bytes()).get("sha256") != report["source_sha256"]:
+        raise ValueError("投影几何与源文件不一致。")
+    return path, report, result
+
+
+def inspect_job(workspace, job, feature=None, offset=0, limit=10, check=None):
+    if offset < 0 or not 1 <= limit <= 50 or (check is not None and check not in CHECKS):
+        raise ValueError("offset 至少为 0，limit 为 1 至 50，check 须来自 checks。")
+    path, report, result = load_auto(workspace, job)
+    if not feature and not check:
+        return {**brief(result), "features": report["features"]}
+    out = {
+        k: report[k]
+        for k in ("source_sha256", "draft_state", "status", "manual_review_required", "warnings")
+    }
+
+    def page(rows):
+        stop = offset + limit
+        return {
+            **out,
+            "total": len(rows),
+            "next_offset": stop if stop < len(rows) else None,
+            "items": rows[offset:stop],
+        }
+
+    gaps = [(i, g) for i, g in enumerate(report["coverage_gaps"]) if not check or category(g) == check]
+    if not feature or feature == "gaps":
+        return page([{"index": i, "reason": g} for i, g in gaps])
+    if feature == "crossings":
+        if check or "leader_crossings" not in report:
+            raise ValueError("请使用已执行引线检查的任务直接查询 crossings。")
+        return page(report["leader_crossings"])
+
+    def read(name):
+        data = json.loads((path / name).read_bytes())
+        if data["source_sha256"] != report["source_sha256"]:
+            raise ValueError(f"{name} 与源文件不一致。")
+        return data
+
+    index = defaultdict(dict)
+    if "quiddity" in report["engines"] and report["engines"]["quiddity"]["ok"]:
+        data = json.loads((path / "quiddity.json").read_bytes())["data"]
+        if data["source_sha256"] != report["source_sha256"] or data["coordinate_space"] != "file":
+            raise ValueError("特征与源文件不一致。")
+        for row in data["records"]:
+            key = row["id"]
+            index[key]["recognition"] = row["evidence_status"]
+            if key == feature:
+                index[key]["recognizer_hints"] = row["parameters"]
+    if report.get("gear"):
+        index["spur_gears/0"]["geometry"] = report["gear"]
+    dimensions = []
+    for sheet in PAGES:
+        if sheet != "sheet" and not report.get(sheet):
+            continue
+        info = report if sheet == "sheet" else report[sheet]
+        data = read("dimensions.json" if sheet == "sheet" else f"{sheet}_dimensions.json")
+        if (
+            len(data["items"]) != info["dimension_count"]
+            or [d["dimension_handle"] for d in data["items"]] != info["verified_handles"]
+        ):
+            raise ValueError("尺寸记录与审图报告不一致。")
+        for item in data["items"]:
+            dim = {
+                "sheet": sheet,
+                **{
+                    k: item[k]
+                    for k in (
+                        "feature",
+                        "view",
+                        "dimension_handle",
+                        "displayed",
+                        "measured_mm",
+                        "measured_deg",
+                        "depth_mm",
+                        "witness_id",
+                        "points_verified",
+                        "count",
+                    )
+                    if k in item
+                },
+            }
+            sources = item.get("sources", [])
+            group = item.get("circle_handles") or item.get("arc_handles")
+            if group and len(group) == len(sources) and item["edge_a"] in group:
+                dim.setdefault("witness_id", sources[group.index(item["edge_a"])])
+            if feature in sources or feature == "dimensions":
+                dim["sources"] = sources
+                dim["edges"] = [item[k] for k in ("edge_a", "edge_b") if k in item]
+            dimensions.append(dim)
+            for key in sources:
+                index[key].setdefault("dimensions", []).append(dim)
+        for row in data.get("derived", []):
+            ref = row["reference"]
+            for key in ref["sources"]:
+                index[key].setdefault("derived", []).append(
+                    {
+                        "feature": ref["feature"],
+                        "formula": row["formula"],
+                        "depends": row["depends"],
+                    }
+                )
+        for section in info["sections"] + info.get("local_sections", []):
+            for proof in section.get("bores", []) + section.get("slots", []):
+                key = proof.get("hole") or proof["slot"]
+                record = {"sheet": sheet, "id": section["id"], "parent": section["parent"]}
+                if key == feature:
+                    record["proof"] = proof
+                index[key].setdefault("sections", []).append(record)
+    if feature == "dimensions":
+        if check:
+            raise ValueError("请用特征编号或特征族筛选待核项。")
+        return page(dimensions)
+
+    for key in report["unsectioned_holes"]:
+        index[key]["unsectioned"] = True
+    for i, gap in gaps:
+        for key in dict.fromkeys(FEATURE.findall(gap)):
+            index[key].setdefault("gap_indices", []).append(i)
+            if key == feature:
+                index[key].setdefault("reasons", []).append(gap)
+    rows = [
+        {"id": key, **row}
+        for key, row in index.items()
+        if (feature == key or feature == key.partition("/")[0]) and (not check or "gap_indices" in row)
+    ]
+    if not rows and not check:
+        raise ValueError("本任务未找到该特征，请按 features 的族名或完整编号查询。")
+    return page(rows)

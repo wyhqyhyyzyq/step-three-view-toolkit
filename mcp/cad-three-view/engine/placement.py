@@ -1,9 +1,11 @@
 """Trial actual DIMENSION graphics. All clearances are sheet millimetres, never tolerances."""
 
-from annotation import create, decoration, on_arc, support
+from copy import copy
+
+from annotation import create, decoration, display_value, on_arc, support
 from ezdxf import bbox
 from ezdxf.math import Vec2
-from shapely import STRtree, box
+from shapely import STRtree, box, linestrings
 from shapely.affinity import rotate
 from shapely.geometry import LineString, MultiLineString, Polygon
 from shapely.ops import unary_union
@@ -64,7 +66,7 @@ def overall_span(spec):
     return label.startswith("外形 ") or label in ("端面总长", "外圆直径")
 
 
-def linear_candidates(spec, pts, scale, bounds, demand=0):
+def linear_candidates(spec, pts, scale, bounds, demand=0, *, refine=False):
     axis = int(spec["kind"] == "vertical")
     x, y, u, v = bounds
     lo, hi = (x, u) if axis else (y, v)
@@ -79,7 +81,8 @@ def linear_candidates(spec, pts, scale, bounds, demand=0):
         preferred = min(6, max(3, 1 + demand // 2))
     elif "outer_lane" not in spec and overall_span(spec) and demand > 1:
         preferred = demand // 2
-    lanes = sorted(range(9), key=lambda n: abs(preferred - n))
+    steps = (n / 7 for n in range(57)) if refine else range(9)
+    lanes = sorted(steps, key=lambda n: abs(preferred - n))
     for rank, step in enumerate(lanes):
         for order, side in enumerate(sides):
             offset = 10 + step * 7
@@ -94,7 +97,7 @@ def linear_candidates(spec, pts, scale, bounds, demand=0):
             if b - a < size + 18 or fallback or spec.get("point_b") in ("axis", "center"):
                 # Try both sides first, then leave an extra arrow length for
                 # outside arrows. Some reversed witnesses force these outward.
-                gaps = (2.5, 6.5, 10.5, 14.5)
+                gaps = (2.5, 6.5, 10.5, 14.5) + ((18.5, 22.5) if refine else ())
                 if spec["view"].startswith("section_"):
                     gaps += (21,)
                 for gap in (6.5, 10.5, 2.5) if spec.get("chamfer_edges") else gaps:
@@ -106,36 +109,46 @@ def linear_candidates(spec, pts, scale, bounds, demand=0):
                         delta = 3.5 / 2 + 0.6
                         opts.append([pos - delta, along] if axis else [along, pos + delta])
             for idx, text in enumerate(opts):
-                cost = rank * 6 + order * 12 + idx * 1.5
+                cost = rank * 6 / (7 if refine else 1) + order * 12 + idx * 1.5
                 yield {"paper_at_mm": at, "text_at_mm": text}, cost + (90 if fallback and text else 0)
 
 
-def radial_candidates(pts, scale, bounds, edge):
+def radial_candidates(pts, scale, bounds, edge, refine=False):
     c = pts[0] * scale
     r = edge.dxf.radius * scale
     x, y, u, v = bounds
     dirs = []
-    for angle in range(15, 360, 15):
-        if angle % 90 == 0 or not on_arc(edge, angle):
+    # Only after the ordinary search fails. Short true arcs can fall between 15° rays.
+    angles = range(5, 360, 5) if refine else range(15, 360, 15)
+    if refine and edge.dxftype() == "ARC":
+        start = edge.dxf.start_angle
+        span = (edge.dxf.end_angle - start) % 360
+        angles = [(start + span * n / 48) % 360 for n in range(1, 48)]
+    for angle in angles:
+        if min(angle % 90, 90 - angle % 90) < 1e-7 or not on_arc(edge, angle):
             continue
-        vec = Vec2.from_deg_angle(angle)
-        distance = min(
-            (u - c.x if vec.x > 0 else c.x - x) / abs(vec.x),
-            (v - c.y if vec.y > 0 else c.y - y) / abs(vec.y),
-        )
-        dirs.append((max(distance, r), angle, vec))
-    for stretch in (0, 9, 18, 28):
-        for distance, _, vec in sorted(dirs):
-            length = max(distance + 11, r + 9) + stretch
+        for inward in (False, True) if refine and edge.dxftype() == "ARC" else (False,):
+            vec = Vec2.from_deg_angle(angle) * (-1 if inward else 1)
+            distance = min(
+                (u - c.x if vec.x > 0 else c.x - x) / abs(vec.x),
+                (v - c.y if vec.y > 0 else c.y - y) / abs(vec.y),
+            )
+            dirs.append((max(distance, r), angle, inward, vec))
+    for stretch in (-7, -4, 0, 4, 8, 12, 16, 20, 24, 28) if refine else (0, 9, 18, 28):
+        for distance, _, inward, vec in sorted(dirs):
+            length = max(distance + 11 + stretch, r + 9 + max(0, stretch))
             pos = c + vec * length
             if 29 < pos.x < 405 and 46 < pos.y < 265:
-                yield {"paper_at_mm": list(pos)}, length * 0.25 + abs(abs(vec.x) - 0.7) * 4
+                args = {"paper_at_mm": list(pos)}
+                if refine:
+                    args["center_side"] = inward
+                yield args, length * 0.25 + abs(abs(vec.x) - 0.7) * 4
 
 
-def candidates(spec, doc, scale, bounds, demand=0):
+def candidates(spec, doc, scale, bounds, demand=0, *, refine=False):
     pts, _ = support(doc, spec)
     if spec["kind"] in ("horizontal", "vertical"):
-        yield from linear_candidates(spec, pts, scale, bounds, demand)
+        yield from linear_candidates(spec, pts, scale, bounds, demand, refine=refine)
     elif spec["kind"] == "angular":
         c, a, b = pts
         bisector = ((a - c).normalize() + (b - c).normalize()).normalize()
@@ -153,7 +166,7 @@ def candidates(spec, doc, scale, bounds, demand=0):
                     label = at + Vec2(17 if bisector.x > 0 else -17, sign * 7)
                     yield {"paper_at_mm": list(at), "angle_label_mm": list(label)}, 20 + n * 0.25
     else:
-        yield from radial_candidates(pts, scale, bounds, doc.entitydb[spec["edge_a"]])
+        yield from radial_candidates(pts, scale, bounds, doc.entitydb[spec["edge_a"]], refine)
 
 
 class Layout:
@@ -194,7 +207,7 @@ class Layout:
         headers = {
             e.dxf.text: e.dxf.align_point.y * scale
             for e in doc.modelspace().query("TEXT")
-            if e.dxf.text.replace("—", "-") in ("A-A", "B-B", "C-C", "D-D", "E-E")
+            if e.dxf.text.replace("—", "-") in ("A-A", "B-B", "C-C", "D-D", "E-E", "F-F", "G-G", "H-H", "K-K")
         }
         bottom = 46
         for code, height in sorted(headers.items(), key=lambda t: t[1]):
@@ -281,13 +294,25 @@ class Layout:
                 raise ValueError("同侧包含尺寸的内外顺序不符。")
             self.spans.setdefault(ruler[0], []).append(ruler[1])
 
-    def place(self, doc, spec):
+    def place(self, doc, spec, *, refine=False, previous=None):
         best = None
         scale = self.scale
         # Rendering into a disposable block uses the actual font, arrows and extension lines.
         low, high = self.rows.get(spec["view"], (45.5, 264.5))
         demand = self.demand.get((spec["view"], spec["kind"]), 0)
-        for args, cost in candidates(spec, doc, scale, self.limits[spec["view"]], demand):
+        bounds = self.limits[spec["view"]]
+        options = candidates(spec, doc, scale, bounds, demand, refine=refine)
+        if previous is not None:
+            lines, radial_indices = previous
+            old = set(self.rulers.query(lines, predicate="crosses"))
+            targets = old if radial_indices is None else old & radial_indices
+            if not targets:
+                return None
+            max_ink = len(self.lines.query(lines, predicate="crosses"))
+            if radial_indices is None:
+                foot = max((s.length for s in lines.geoms if s.bounds[3] - s.bounds[1] < 1e-7), default=0)
+                options = self.routes(doc, spec, bounds, old, foot)
+        for args, cost in options:
             if spec["kind"] == "horizontal" and not low <= args["paper_at_mm"][1] <= high:
                 continue
             label = args.get("text_at_mm")
@@ -302,6 +327,14 @@ class Layout:
             block = dim.dxf.geometry
             try:
                 metric = self.assess(dim)
+                if (refine or previous is not None) and metric is not None:
+                    crossed = set(self.rulers.query(metric[2], predicate="crosses"))
+                    if previous is None:
+                        if crossed:
+                            continue
+                    elif (not crossed <= old or targets <= crossed
+                          or len(self.lines.query(metric[2], predicate="crosses")) > max_ink):
+                        continue
                 if metric is not None and (best is None or metric[0] + cost < best[0]):
                     best = metric[0] + cost, item, metric
             finally:
@@ -314,6 +347,40 @@ class Layout:
         self.remember(doc, item)
         self.reserve(metric)
         return {**item, "dimension_handle": dim.dxf.handle, "text_box_paper_mm": list(metric[1].bounds)}
+
+    def routes(self, doc, spec, bounds, old, foot):
+        # Shortlist rays on the original arc or an already verified equal member.
+        # Only a fully rendered DIMENSION can be accepted by assess().
+        primary = spec["edge_a"]
+        group = spec.get("arc_handles") or spec.get("circle_handles") or []
+        rays, choices = [], []
+        value = support(doc, spec)[1]
+        for handle in dict.fromkeys([primary, *group]):
+            pts, actual = support(doc, {**spec, "edge_a": handle})
+            if abs(actual - value) > 1e-8 or display_value(actual) != display_value(value):
+                continue
+            edge = doc.entitydb[handle]
+            center = pts[0] * self.scale
+            for args, cost in radial_candidates(pts, self.scale, bounds, edge, refine=True):
+                end = Vec2(args["paper_at_mm"])
+                tail = end + Vec2(foot if end.x > center.x else -foot, 0)
+                radius = edge.dxf.radius * self.scale
+                arrow = 4 - radius if args["center_side"] else radius + 4
+                rays.append([center + (end - center).normalize(arrow), end, tail])
+                choices.append(({**args, "edge_a": handle}, cost + (handle != primary)))
+        if not rays:
+            return
+        rays = linestrings(rays)
+        blocked = set(self.notes.query(rays, predicate="intersects")[0])
+        hits = {}
+        for i, j in self.rulers.query(rays, predicate="crosses").T:
+            if j not in old:
+                blocked.add(i)
+            else:
+                hits.setdefault(i, set()).add(j)
+        possible = (i for i in range(len(choices)) if i not in blocked and hits.get(i, set()) != old)
+        for i in sorted(possible, key=lambda i: (len(hits.get(i, ())), choices[i][1]))[:160]:
+            yield choices[i]
 
     def check_saved(self, doc, items):
         """Read actual dimension blocks. A soft layout penalty is not a clearance check."""
@@ -329,15 +396,19 @@ class Layout:
         return leader_crossings(items, lines)
 
 
-def leader_crossings(items, lines):
-    """One record per crossing pair. Shared endpoints and linear/linear pairs are excluded."""
+def leader_pairs(items, lines):
+    """Exclude shared endpoints and linear/linear pairs."""
     tree = STRtree(lines)
     pairs = {
         tuple(sorted((i, int(j)))) for i, item in enumerate(items) if item["kind"] in ("radius", "diameter")
         for j in tree.query(lines[i], predicate="crosses") if i != j
     }
+    return sorted(pairs)
+
+
+def leader_crossings(items, lines):
     hits = []
-    for i, j in sorted(pairs):
+    for i, j in leader_pairs(items, lines):
         points = lines[i].intersection(lines[j])
         hits.append({
             "handles": [items[k]["dimension_handle"] for k in (i, j)],
@@ -346,3 +417,43 @@ def leader_crossings(items, lines):
             "points_paper_mm": [[pt.x, pt.y] for pt in getattr(points, "geoms", [points])],
         })
     return hits
+
+
+def reroute_leaders(doc, layout, items):
+    """Accept only a strict subset of the original crossings within the same dimension group."""
+    shapes = [geometry(doc.entitydb[d["dimension_handle"]], layout.scale) for d in items]
+    pairs = leader_pairs(items, [shape[1] for shape in shapes])
+    targets = {n for pair in pairs for n in pair}
+    radial = {i for i in targets if items[i]["kind"] in ("radius", "diameter")}
+    if not targets:
+        return
+    empty = Layout(doc, layout.scale, layout.limits)
+    # Move leaders first. Only then try shifting the crossed linear rulers,
+    # preserving all definition points and the order of nested dimensions.
+    for i in [*sorted(radial), *sorted(targets - radial)]:
+        spec = items[i]
+        if i not in radial and spec["kind"] not in ("horizontal", "vertical"):
+            continue
+        # Projected outlines, cut marks and view extents never move.
+        trial = copy(empty)
+        trial.labels, trial.ink, trial.spans = empty.labels.copy(), empty.ink.copy(), {}
+        leaders = set()
+        for k, (text, lines, arrows) in enumerate(shapes):
+            if k == i:
+                continue
+            if k in radial:
+                leaders.add(len(trial.ink))
+            if i not in radial:
+                trial.remember(doc, items[k])
+            trial.labels.append(text)
+            trial.ink.extend((lines, arrows))
+        trial.refresh()
+        prior = shapes[i][1], None if i in radial else leaders
+        replacement = trial.place(doc, spec, previous=prior)
+        if replacement:
+            old = doc.entitydb[spec["dimension_handle"]]
+            block = old.dxf.geometry
+            doc.modelspace().delete_entity(old)
+            doc.blocks.delete_block(block, safe=False)
+            items[i] = replacement
+            shapes[i] = geometry(doc.entitydb[replacement["dimension_handle"]], layout.scale)

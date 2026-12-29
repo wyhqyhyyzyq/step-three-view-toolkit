@@ -2,7 +2,8 @@
 param(
     [Parameter(Mandatory, Position=0)][string]$Source,
     [Parameter(Position=1)][ValidateSet('quote','professional')][string]$Mode,
-    [string]$Gear
+    [string]$Gear,
+    [switch]$Assist
 )
 $ErrorActionPreference = 'Stop'
 $cad = Join-Path $PSScriptRoot 'mcp/cad-three-view'
@@ -39,6 +40,7 @@ if ($LASTEXITCODE) {
 $arguments = @($inputPath, '--workspace', $PSScriptRoot, '--auto')
 if ($Mode) { $arguments += $Mode.ToLowerInvariant() }
 if ($Gear) { $arguments += @("--gear", $Gear) }
+if ($Assist) { $arguments += "--assist" }
 $savedEncoding = [Console]::OutputEncoding
 try {
     [Console]::OutputEncoding = [Text.UTF8Encoding]::new($false)
@@ -49,8 +51,19 @@ try {
 }
 $result = ConvertFrom-Json -InputObject ($output -join "`n")
 "$($result.draft_state)  $($result.mode)  主图尺寸 $($result.dimension_count) 项  已复算 $($result.derived_count) 项  排布缺项 $($result.unplaced_count) 项  主图剖视或断面 $($result.section_count) 个  局部剖视 $($result.local_section_count) 个  待核 $($result.gap_count) 项"
-if ($result.sectioned_hole_count -or $result.unsectioned_holes.Count) {
-    "已过轴核查 $($result.sectioned_hole_count) 孔  待补剖视 $($result.unsectioned_holes.Count) 孔"
+$missing = if ($Assist) { $result.unsectioned_count } else { $result.unsectioned_holes.Count }
+if ($result.sectioned_hole_count -or $missing) {
+    "已过轴核查 $($result.sectioned_hole_count) 孔  待补剖视 $missing 孔"
+}
+if ($result.leader_crossing_count) {
+    "引线交叉待核 $($result.leader_crossing_count) 对，见 review.json 的 leader_crossings"
+}
+if ($Assist) {
+    foreach ($entry in $result.checks.PSObject.Properties) {
+        "$($entry.Name)  $($entry.Value.count) 项  $($entry.Value.action)"
+    }
+    if ($result.recovered_dimensions) { "补排成功 $($result.recovered_dimensions -join '、')" }
+    if ($result.first_unsectioned) { "首个待核孔 $($result.first_unsectioned)" }
 }
 $result.next_action
 Join-Path $PSScriptRoot $result.files.'sheet.pdf'
@@ -59,6 +72,16 @@ if ($result.supplement_section_count) {
     "补页尺寸 $($result.supplement_dimension_count) 项  剖视或断面 $($result.supplement_section_count) 个"
     Join-Path $PSScriptRoot $result.files.'supplement.pdf'
     Join-Path $PSScriptRoot $result.files.'supplement.dxf'
+}
+if ($result.focus_dimension_count) {
+    "定形核查附图尺寸 $($result.focus_dimension_count) 项"
+    Join-Path $PSScriptRoot $result.files.'focus.pdf'
+    Join-Path $PSScriptRoot $result.files.'focus.dxf'
+}
+if ($result.detail_section_count) {
+    "过轴核查附图尺寸 $($result.detail_dimension_count) 项  剖视 $($result.detail_section_count) 个  待补标 $($result.detail_unplaced_count) 项"
+    Join-Path $PSScriptRoot $result.files.'detail.pdf'
+    Join-Path $PSScriptRoot $result.files.'detail.dxf'
 }
 Join-Path $PSScriptRoot $result.files.'review.json'
 "$($result.status)  manual_review_required=$($result.manual_review_required.ToString().ToLowerInvariant())"
