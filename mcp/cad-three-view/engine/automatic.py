@@ -10,7 +10,7 @@ import ezdxf
 import gear_drawing
 import gear_geometry
 import project_step
-from annotation import verify
+from annotation import create, verify
 from compact import aligned_plan, connect_centers, symmetry_plan, verify_derived
 from cut_regions import verify_hatches
 from ezdxf.math import Vec3
@@ -27,7 +27,7 @@ from job import (
 )
 from local_sections import local_sections
 from machining import unresolved_levels
-from placement import Layout, reroute_leaders
+from placement import Layout, geometry, reroute_leaders
 from pocket_sections import add_pocket_cuts, annotate_recesses, rectangular_pockets
 from project_step import project, read_step
 from recognition import (
@@ -103,13 +103,74 @@ class Supplement:
     def place(self, spec):
         if not self.accepts(spec):
             return False
-        for choice in (spec, *alternatives(spec, self.select.views)):
+        choices = (spec, *alternatives(spec, self.select.views))
+        for choice in choices:
             item = self.layout.place(self.select.doc, choice)
             if item is not None:
                 verify(self.select.doc, item)
                 self.items.append(item)
                 return True
+        if spec.get("slot_ends") and spec["feature"].endswith(" 槽宽"):
+            for choice in choices:
+                if choice["kind"] == spec["kind"]:
+                    trial = self.layout.insert_width(self.select.doc, self.items, choice)
+                    if trial:
+                        self.layout = trial
+                        return True
         return False
+
+    def transfer_location(self, select, item, required):
+        """A projected location may change sheets, never witnesses, source group or value."""
+        if (not self.accepts(item) or not item["feature"].endswith((" 定位X", " 定位Y"))
+                or item["feature"] in required):
+            return False
+        matches = [s for s in select.items if s["feature"] == item["feature"]]
+        if len(matches) != 1:
+            return False
+        doc = self.select.doc
+        trial = self.layout.fork()
+        shapes = [geometry(doc.entitydb[s["dimension_handle"]], trial.scale) for s in self.items]
+        leaders = [g[1] for s, g in zip(self.items, shapes, strict=True) if s["kind"] in ("radius", "diameter")]
+        moved = trial.plan(doc, item, leaders=leaders)
+        if not moved:
+            return False
+        moved["dimension_handle"] = create(doc, moved, trial.scale).dxf.handle
+        verify(doc, moved)
+        self.layout = trial
+        self.items.append(moved)
+        select.items.remove(matches[0])
+        return True
+
+    def separate_arrows(self, select, layout, items, originals, required):
+        """Only repair actual arrow penetrations. Keep unsuccessful trials off both sheets."""
+        doc = select.doc
+        for d in items.copy():
+            if (d.get("slot_ends") and d in items and d["kind"] in ("horizontal", "vertical")
+                    and layout.arrow_clash(doc, [d], items)):
+                layout.separate_width(doc, items, d)
+        # The width repair may have rebuilt location objects. Group only live handles.
+        groups = {}
+        for d in items:
+            if d.get("axes") and d["feature"] in originals:
+                key = (d["view"], d["kind"], d["edge_a"], d["point_a"])
+                groups.setdefault(key, []).append(d)
+        for group in groups.values():
+            if len(group) < 2 or not layout.arrow_clash(doc, group, group):
+                continue
+            added, blocked = layout.distribute(doc, items, group)
+            if blocked:
+                targets = [originals[d["feature"]] for d in blocked]
+                chain = [direct for _, direct in targets]
+                if (any(not self.accepts(d) or d["feature"] in required for d in chain)
+                        or len({(d["kind"], d["edge_a"], d["point_a"]) for d in chain}) != 1):
+                    continue
+                trial = self.layout.fit_chain(self.select.doc, self.items, chain)
+                if not trial:
+                    continue
+                self.layout = trial
+                for spec, _ in targets:
+                    select.items.remove(spec)
+            layout.replace(doc, items, group, added)
 
     def recover(self, select, recovered):
         # Reuse a matching parent before making an extra page for one callout.
@@ -162,7 +223,7 @@ def place_dimensions(select, layout, plan, supplement=None, recovered=None):
             return -1, 0
         return 0, spec["expected_mm"]
 
-    failed, chains = [], {}
+    failed, chains, originals = [], {}, {}
     for spec in sorted(select.items, key=order):
         original = spec.pop("_original", None)
         rule = plan.get(spec["feature"])
@@ -191,6 +252,10 @@ def place_dimensions(select, layout, plan, supplement=None, recovered=None):
                 chains.setdefault(key, []).append((spec, target))
         if item is not None:
             items.append(item)
+            if (original and item.get("axes") and spec["feature"].endswith((" 定位X", " 定位Y"))):
+                direct = {**spec, **original}
+                direct.pop("axes")
+                originals[item["feature"]] = (spec, direct)
         elif (recovered is not None and spec["view"] in ("front", "top", "left")
               and spec["feature"].startswith(("fillets/", "chamfers/", "slots/"))
               and spec["feature"].endswith((" 圆角", " 倒角边长", " 槽宽", " 槽长"))):
@@ -216,6 +281,12 @@ def place_dimensions(select, layout, plan, supplement=None, recovered=None):
         else:
             select.focus_targets.append(spec)
             select.gaps.append(spec["feature"] + " 未能无冲突排布")
+    if supplement:
+        required = {name for rule in derived for name in rule["depends"]}
+        reroute_leaders(
+            doc, layout, items, transfer=lambda item: supplement.transfer_location(select, item, required)
+        )
+        supplement.separate_arrows(select, layout, items, originals, required)
     return items, derived
 
 
@@ -522,8 +593,9 @@ def auto_job(req, stage):
         )
         crossings = []
         if req.get("assist"):
-            reroute_leaders(doc, prepared[0], prepared[1])
-            if page:
+            if not page:
+                reroute_leaders(doc, prepared[0], prepared[1])
+            else:
                 page.recover(select, recovered)
                 reroute_leaders(page.select.doc, page.layout, page.items)
         items, derived_count = save_draft(select, meta, sections + local, stage, *prepared, crossings=crossings)

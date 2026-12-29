@@ -98,6 +98,7 @@ def add_detail(
         unplaced = len(page.select.items) - len(page.items) + len(pending)
         if recovered is not None:
             page.recover(select, recovered)
+        page.layout.separate_counterbores(page.select.doc, page.items)
         info = save_extra(
             select, stage, folder, page, stem="detail", crossings=crossings
         )

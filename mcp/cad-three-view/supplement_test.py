@@ -2,6 +2,7 @@
 
 import sys
 import unittest
+from functools import partial
 from itertools import pairwise
 from pathlib import Path
 from tempfile import TemporaryDirectory
@@ -11,10 +12,10 @@ import ezdxf
 
 sys.path.insert(0, str(Path(__file__).resolve().parent / "engine"))
 
-from annotation import verify
+from annotation import create, verify
 from automatic import Supplement, place_dimensions
 from job import draw_frame
-from placement import Layout
+from placement import Layout, reroute_leaders
 
 
 def drawing(stop, scale=1, horizontal=False):
@@ -114,6 +115,152 @@ class SupplementTests(unittest.TestCase):
                     )
                 lanes = [item["paper_at_mm"][int(horizontal)] for item in extra.items]
                 self.assertTrue(all(5 <= b - a <= 10 for a, b in pairwise(lanes)))
+
+    def test_crossed_location_transfers_once_but_never_breaks_a_dependency(self):
+        for required in (False, True):
+            main, extra = drawing(300), drawing(300)
+            doc = main.select.doc
+            spec = main.select.items[-1]
+            items = [{**spec, "paper_at_mm": [207, 143]}]
+            for i, y in enumerate((115, 170)):
+                edge = doc.modelspace().add_circle((140, y), 4)
+                items.append(
+                    {
+                        "feature": f"holes/{i} 孔径",
+                        "view": "front",
+                        "kind": "diameter",
+                        "edge_a": edge.dxf.handle,
+                        "paper_at_mm": [230, y],
+                    }
+                )
+            for d in items:
+                d["dimension_handle"] = create(doc, d, 1).dxf.handle
+                verify(doc, d)
+            self.assertEqual(len(main.layout.check_saved(doc, items)), 2)
+            deps = {spec["feature"]} if required else set()
+            reroute_leaders(
+                doc,
+                main.layout,
+                items,
+                transfer=partial(extra.transfer_location, main.select, required=deps),
+            )
+            self.assertEqual(len(items) + len(extra.items), 3)
+            self.assertEqual(len(doc.modelspace().query("DIMENSION")), len(items))
+            self.assertEqual(len(extra.items), int(not required))
+            if not required:
+                [moved] = extra.items
+                verify(extra.select.doc, moved)
+                self.assertEqual(moved["sources"], spec["sources"])
+                self.assertAlmostEqual(moved["measured_mm"], spec["expected_mm"])
+                self.assertFalse(
+                    Layout(doc, 1, main.layout.limits).check_saved(doc, items)
+                )
+
+    def test_short_width_fits_without_losing_locations(self):
+        extra = drawing(245, horizontal=True)
+        doc = extra.select.doc
+        for d in extra.select.items[1:]:
+            self.assertTrue(extra.place(d))
+        arc = doc.modelspace().add_arc((128, 152), 3.175, 0, 180).dxf.handle
+        partner = doc.modelspace().add_arc((128, 130), 3.175, 180, 360).dxf.handle
+        spec = {
+            "feature": "slots/4 槽宽",
+            "view": "front",
+            "kind": "horizontal",
+            "edge_a": arc,
+            "edge_b": arc,
+            "point_a": "west",
+            "point_b": "east",
+            "sides": [1],
+            "slot_ends": [arc, partner],
+            "plan_hints": [],
+            "sources": ["slots/4"],
+            "expected_mm": 6.35,
+        }
+        self.assertIsNone(extra.layout.place(doc, spec))
+        self.assertTrue(extra.place(spec))
+        self.assertEqual(len(doc.modelspace().query("DIMENSION")), 4)
+        self.assertEqual(
+            [d["displayed"] for d in extra.items],
+            [["6.35"], ["62.00"], ["71.00"], ["86.00"]],
+        )
+        self.assertFalse(Layout(doc, 1, extra.layout.limits).check_saved(doc, extra.items))
+
+    def test_shared_axis_arrows_split_without_changing_their_tangents(self):
+        main, extra = drawing(300), drawing(300)
+        doc, layout = main.select.doc, main.layout
+        model = doc.modelspace()
+        group, originals = [], {}
+        for i, spec in enumerate(main.select.items[1:3]):
+            y, x = 105 + i * 2, 207 + i * 7
+            doc.entitydb[spec["edge_b"]].dxf.center = (125 + i * 20, y)
+            axis = model.add_line((140, y), (160, y), dxfattribs={"layer": "CENTER"})
+            record = {
+                "circle": spec["edge_b"],
+                "tangents": [
+                    model.add_line((140, y + dy), (160, y + dy)).dxf.handle for dy in (-2, 2)
+                ],
+                "coordinate_mm": y,
+                "direction": 1,
+                "axis_handle": axis.dxf.handle,
+                "circle_origin_mm": 0,
+                "circle_direction": 1,
+                "coordinate_sign": 1,
+                "axis_origin_mm": 0,
+            }
+            spec["expected_mm"] = y - 100
+            d = dict(spec, axes=[record], edge_b=axis.dxf.handle, point_b="axis", sides=[1, -1],
+                     paper_at_mm=[x, (y + 100) / 2], text_at_mm=[x - 2.35, 75])
+            d["dimension_handle"] = create(doc, d, 1).dxf.handle
+            verify(doc, d)
+            originals[spec["feature"]] = (spec, spec.copy())
+            group.append(d)
+        axes = [d["axes"] for d in group]
+        self.assertTrue(layout.arrow_clash(doc, group, group))
+        extra.separate_arrows(main.select, layout, group, originals, set())
+        self.assertFalse(layout.arrow_clash(doc, group, group))
+        self.assertEqual([d["axes"] for d in group], axes)
+        self.assertEqual([d["displayed"] for d in group], [["5.00"], ["7.00"]])
+        self.assertFalse(Layout(doc, 1, layout.limits).check_saved(doc, group))
+
+    def test_counterbore_extension_cannot_run_through_the_bore_arrow(self):
+        doc = ezdxf.new("R2018", units=4)
+        draw_frame(doc, {"sha256": "0" * 64, "net_volume_mm3": 1}, 1, auto=True)
+        model = doc.modelspace()
+        items = []
+        for i, width in enumerate((3, 5)):
+            edges = [
+                model.add_line(
+                    (x, 125), (x, 137), dxfattribs={"layer": "SECTION"}
+                ).dxf.handle
+                for x in (270 - width / 2, 270 + width / 2)
+            ]
+            item = {
+                "feature": "holes/0 " + ("沉孔直径" if i else "孔径"),
+                "view": "section_A",
+                "kind": "horizontal",
+                "true_diameter": True,
+                "cylinder_face": i,
+                "edge_a": edges[0],
+                "edge_b": edges[1],
+                "point_a": "start",
+                "point_b": "start",
+                "counterbore": bool(i),
+                "paper_at_mm": [270, 115 - 7 * i],
+                "sides": [1, -1],
+                "text_at_mm": [295, 117.35 - 7 * i],
+                "expected_mm": width,
+            }
+            item["dimension_handle"] = create(doc, item, 1).dxf.handle
+            verify(doc, item)
+            items.append(item)
+        layout = Layout(doc, 1, {"section_A": (236, 125, 286, 137)})
+        self.assertTrue(layout.arrow_clash(doc, items, items))
+        layout.separate_counterbores(doc, items)
+        self.assertFalse(layout.arrow_clash(doc, items, items))
+        self.assertEqual({d["measured_mm"] for d in items}, {3, 5})
+        self.assertEqual(len(model.query("DIMENSION")), 2)
+        self.assertFalse(Layout(doc, 1, layout.limits).check_saved(doc, items))
 
     def test_different_parents_never_share_references(self):
         main, extra = drawing(202), drawing(232)
