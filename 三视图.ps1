@@ -62,7 +62,7 @@ if ($result.linear_crossing_count) {
     "线性尺寸线交叉待核 $($result.linear_crossing_count) 对，见 review.json 的 linear_crossings"
 }
 if ($result.outline_obstruction_count) {
-    "轮廓穿入箭头待核 $($result.outline_obstruction_count) 项，见 review.json 的 outline_obstructions"
+    "轮廓穿入箭头待核 $($result.outline_obstruction_count) 对，见 review.json 的 outline_obstructions"
 }
 if ($result.arrow_obstruction_count) {
     "箭头遮挡待核 $($result.arrow_obstruction_count) 对，见 review.json 的 arrow_obstructions"
