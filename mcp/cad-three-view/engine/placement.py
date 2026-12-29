@@ -2,7 +2,7 @@
 
 from copy import copy
 
-from annotation import create, decoration, display_value, on_arc, support
+from annotation import create, decoration, display_value, on_arc, support, verify
 from ezdxf import bbox
 from ezdxf.math import Vec2
 from shapely import STRtree, box, linestrings
@@ -66,7 +66,7 @@ def overall_span(spec):
     return label.startswith("外形 ") or label in ("端面总长", "外圆直径")
 
 
-def linear_candidates(spec, pts, scale, bounds, demand=0, *, refine=False):
+def linear_candidates(spec, pts, scale, bounds, demand=0, *, refine=False, lane=None):
     axis = int(spec["kind"] == "vertical")
     x, y, u, v = bounds
     lo, hi = (x, u) if axis else (y, v)
@@ -83,10 +83,15 @@ def linear_candidates(spec, pts, scale, bounds, demand=0, *, refine=False):
         preferred = demand // 2
     steps = (n / 7 for n in range(57)) if refine else range(9)
     lanes = sorted(steps, key=lambda n: abs(preferred - n))
+    if lane is not None:
+        side, position = lane
+        if side not in sides:
+            return
+        sides, lanes = [side], [0]
     for rank, step in enumerate(lanes):
         for order, side in enumerate(sides):
             offset = 10 + step * 7
-            pos = lo - offset if side < 0 else hi + offset
+            pos = position if lane is not None else (lo - offset if side < 0 else hi + offset)
             at = [pos, mid] if axis else [mid, pos]
             if pos < ([30, 48][1 - axis]) or pos > ([405, 262][1 - axis]):
                 continue
@@ -295,13 +300,21 @@ class Layout:
             self.spans.setdefault(ruler[0], []).append(ruler[1])
 
     def place(self, doc, spec, *, refine=False, previous=None):
+        item = self.plan(doc, spec, refine=refine, previous=previous)
+        if item:
+            item["dimension_handle"] = create(doc, item, self.scale).dxf.handle
+        return item
+
+    def plan(self, doc, spec, *, refine=False, previous=None, options=None, leaders=()):
+        """Reserve the best trial on this layout. Only place() or a complete chain commits it."""
         best = None
         scale = self.scale
         # Rendering into a disposable block uses the actual font, arrows and extension lines.
         low, high = self.rows.get(spec["view"], (45.5, 264.5))
         demand = self.demand.get((spec["view"], spec["kind"]), 0)
         bounds = self.limits[spec["view"]]
-        options = candidates(spec, doc, scale, bounds, demand, refine=refine)
+        if options is None:
+            options = candidates(spec, doc, scale, bounds, demand, refine=refine)
         if previous is not None:
             lines, radial_indices = previous
             old = set(self.rulers.query(lines, predicate="crosses"))
@@ -327,6 +340,8 @@ class Layout:
             block = dim.dxf.geometry
             try:
                 metric = self.assess(dim)
+                if metric is not None and leaders and any(line.crosses(metric[2]) for line in leaders):
+                    continue
                 if (refine or previous is not None) and metric is not None:
                     crossed = set(self.rulers.query(metric[2], predicate="crosses"))
                     if previous is None:
@@ -343,10 +358,64 @@ class Layout:
         if best is None:
             return None
         _, item, metric = best
-        dim = create(doc, item, scale)
         self.remember(doc, item)
         self.reserve(metric)
-        return {**item, "dimension_handle": dim.dxf.handle, "text_box_paper_mm": list(metric[1].bounds)}
+        return {**item, "dimension_handle": None, "text_box_paper_mm": list(metric[1].bounds)}
+
+    def fit_chain(self, doc, items, chain):
+        """Free a shared datum by moving outside text to the other end of its own ruler."""
+        first = chain[0]
+        view, axis = first["view"], int(first["kind"] == "vertical")
+        bounds = self.limits[view]
+        points = [support(doc, spec)[0] for spec in chain]
+        datum = points[0][0][axis] * self.scale
+        for old in items:
+            if old["view"] != view or old["kind"] != first["kind"] or not old.get("text_at_mm"):
+                continue
+            box = old["text_box_paper_mm"]
+            if not box[axis] <= datum <= box[axis + 2]:
+                continue
+            text = old["text_at_mm"].copy()
+            text[axis] = 2 * old["paper_at_mm"][axis] - text[axis]
+            key, (_, _, position) = self.ruler(doc, old)
+            side = key[2]
+            fixed = [item for item in items if item is not old]
+            base = Layout(doc, self.scale, self.limits)
+            base.demand = self.demand
+            leaders = []
+            for item in fixed:
+                shape = geometry(doc.entitydb[item["dimension_handle"]], self.scale)
+                base.remember(doc, item)
+                base.reserve((0, *shape))
+                if item["kind"] in ("radius", "diameter"):
+                    leaders.append(shape[1])
+            options = [({"paper_at_mm": old["paper_at_mm"], "text_at_mm": text}, 0)]
+            moved = base.plan(doc, old, options=options, leaders=leaders)
+            if not moved:
+                continue
+            # Try the usual 7 mm first. Keep the 3.5 mm lettering and all ink checks.
+            for pitch in (7, 6.5, 6, 5.5):
+                trial = copy(base)
+                trial.labels, trial.ink = base.labels.copy(), base.ink.copy()
+                trial.spans = {k: spans.copy() for k, spans in base.spans.items()}
+                added = [moved]
+                for n, (spec, pts) in enumerate(zip(chain, points, strict=True), 1):
+                    distance = position + n * pitch
+                    if any(abs(other - distance) < 5 for _, _, other in trial.spans[key]):
+                        break
+                    options = linear_candidates(spec, pts, self.scale, bounds, lane=(side, side * distance))
+                    item = trial.plan(doc, spec, options=options, leaders=leaders)
+                    if not item:
+                        break
+                    added.append(item)
+                else:
+                    for item in added:
+                        item["dimension_handle"] = create(doc, item, self.scale).dxf.handle
+                        verify(doc, item)
+                    remove_dimension(doc, old)
+                    items[:] = fixed + added
+                    return trial
+        return None
 
     def routes(self, doc, spec, bounds, old, foot):
         # Shortlist rays on the original arc or an already verified equal member.
@@ -419,6 +488,13 @@ def leader_crossings(items, lines):
     return hits
 
 
+def remove_dimension(doc, item):
+    dim = doc.entitydb[item["dimension_handle"]]
+    block = dim.dxf.geometry
+    doc.modelspace().delete_entity(dim)
+    doc.blocks.delete_block(block, safe=False)
+
+
 def reroute_leaders(doc, layout, items):
     """Accept only a strict subset of the original crossings within the same dimension group."""
     shapes = [geometry(doc.entitydb[d["dimension_handle"]], layout.scale) for d in items]
@@ -451,9 +527,6 @@ def reroute_leaders(doc, layout, items):
         prior = shapes[i][1], None if i in radial else leaders
         replacement = trial.place(doc, spec, previous=prior)
         if replacement:
-            old = doc.entitydb[spec["dimension_handle"]]
-            block = old.dxf.geometry
-            doc.modelspace().delete_entity(old)
-            doc.blocks.delete_block(block, safe=False)
+            remove_dimension(doc, spec)
             items[i] = replacement
             shapes[i] = geometry(doc.entitydb[replacement["dimension_handle"]], layout.scale)

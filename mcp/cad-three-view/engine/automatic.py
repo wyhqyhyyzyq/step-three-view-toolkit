@@ -93,12 +93,15 @@ class Supplement:
     layout: Layout
     items: list
 
-    def place(self, spec):
-        # Only references from the very same projected parent survive transfer.
+    def accepts(self, spec):
         # Created axes and dimensions in the primary DXF have different handles.
-        if "axes" in spec or spec["view"] != self.sections[0]["parent"]:
-            return False
-        if not spec["feature"].startswith(("holes/", "slots/", "fillets/")):
+        return (
+            "axes" not in spec and spec["view"] == self.sections[0]["parent"]
+            and spec["feature"].startswith(("holes/", "slots/", "fillets/"))
+        )
+
+    def place(self, spec):
+        if not self.accepts(spec):
             return False
         for choice in (spec, *alternatives(spec, self.select.views)):
             item = self.layout.place(self.select.doc, choice)
@@ -159,7 +162,7 @@ def place_dimensions(select, layout, plan, supplement=None, recovered=None):
             return -1, 0
         return 0, spec["expected_mm"]
 
-    failed = []
+    failed, chains = [], {}
     for spec in sorted(select.items, key=order):
         original = spec.pop("_original", None)
         rule = plan.get(spec["feature"])
@@ -178,9 +181,14 @@ def place_dimensions(select, layout, plan, supplement=None, recovered=None):
                 item = place(choice_spec)
                 if item is not None:
                     break
-        if item is None and supplement and supplement.place(direct if original else spec):
-            select.items.remove(spec)
-            continue
+        if item is None and supplement:
+            target = direct if original else spec
+            if supplement.place(target):
+                select.items.remove(spec)
+                continue
+            if supplement.accepts(target) and target["feature"].endswith((" 定位X", " 定位Y")):
+                key = target["kind"], target["edge_a"], target["point_a"], target.get("pair_a")
+                chains.setdefault(key, []).append((spec, target))
         if item is not None:
             items.append(item)
         elif (recovered is not None and spec["view"] in ("front", "top", "left")
@@ -189,6 +197,16 @@ def place_dimensions(select, layout, plan, supplement=None, recovered=None):
             failed.append(spec)
         else:
             select.gaps.append(spec["feature"] + " 未能无冲突排布")
+    # Only a complete chain on the same parent and datum can clear the original gaps.
+    for group in chains.values():
+        if len(group) < 2:
+            continue
+        trial = supplement.layout.fit_chain(supplement.select.doc, supplement.items, [s for _, s in group])
+        if trial:
+            supplement.layout = trial
+            for spec, _ in group:
+                select.items.remove(spec)
+                select.gaps.remove(spec["feature"] + " 未能无冲突排布")
     # Retry only after ordinary placement, without displacing any successful dimensions.
     for spec in failed:
         item = refine_dimension(select, layout, spec)
