@@ -17,8 +17,9 @@ TOOLS = {"cad_auto_three_view", "cad_project_step", "cad_projection_edges", "cad
 
 
 async def connect(settings):
-    from mcp import ClientSession, StdioServerParameters
     from mcp.client.stdio import stdio_client
+
+    from mcp import ClientSession, StdioServerParameters
     launch = StdioServerParameters(command=settings["command"], args=settings["args"],
                                    env={"PYTHONIOENCODING":"utf-8"})
     async with (
@@ -88,6 +89,11 @@ def setup(root, libraries):
             print("正在解压目录中创建 Python 环境。", flush=True)
             subprocess.run([sys.executable,"-m","venv",str(env_dir)],check=True)
         if not can_import(executable, []):
+            # Both OCP wheels install the same extension. Do not overlay a legacy installation.
+            probe = ("from importlib.metadata import distributions; "
+                     "print(any(d.name.lower().replace('_','-') == 'cadquery-ocp' for d in distributions()))")
+            if subprocess.check_output([str(executable), "-B", "-c", probe], text=True).strip() == "True":
+                raise ValueError("检测到旧版 OCP 环境，请按 docs/使用指南.md 使用独立环境，避免混装两个内核。")
             print("正在安装几何内核和 MCP 依赖。初次安装需要联网。", flush=True)
             subprocess.run([str(executable),"-m","pip","install","-r",str(HERE/"requirements.txt")],check=True)
     for lib in libraries:

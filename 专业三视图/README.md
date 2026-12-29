@@ -1,5 +1,7 @@
 # 专业三视图
 
+本地候选版基于 v2.1.1。原版默认安装 VTK 和 MCP，候选版按需安装 MCP，使用同版本无 VTK 的几何内核。36 组同源对照中尺寸记录、PDF 绘图指令和 PNG 像素保持一致。视向、标注完整性与动态关联仍需复核。下方下载为原正式版。
+
 用于工程审图、技术沟通和加工前的图样核对。先核实模型、版本和设计依据，再用三视图、必要的剖视与详图交代结构。专业版同时检查尺寸来源、关联状态和打印后的可读性。
 
 [下载专业版 ZIP](https://github.com/wyhqyhyyzyq/step-three-view-toolkit/raw/refs/heads/main/downloads/v2.1.1/step-three-view-professional.zip) · [更新记录](../docs/更新记录.md) · [安装和自测](../docs/使用指南.md) · [专业制图技能](../.agents/skills/gbt-precision-drawing/SKILL.md)
@@ -39,7 +41,7 @@
 | 补充技术要求 | 对照正式图和明确的适用标准，核对公差带、基准顺序及配合 | 来源文件、版次、视图和依据 |
 | 导出与复核 | 重开 DXF 检查尺寸，渲染 PDF 检查比例、图框和引线。小尺寸外置，数字不得压线 | 原生关联、打印结果、未解决事项 |
 
-查看[特征与尺寸覆盖](../.agents/skills/gbt-precision-drawing/references/feature-dimension-coverage.md)、[视图方案](../.agents/skills/gbt-precision-drawing/references/view-plan-checks.md)、[剖视与辅助视图](../.agents/skills/gbt-precision-drawing/references/native-supplementary-views.md)和[关联检查](../.agents/skills/gbt-precision-drawing/references/native-association-check.md)。
+查看[特征与尺寸覆盖](../.agents/skills/gbt-mechanical-dimensioning/references/feature-dimension-coverage.md)、[视图方案](../.agents/skills/gbt-precision-drawing/references/view-plan-checks.md)、[剖视与辅助视图](../.agents/skills/gbt-mechanical-dimensioning/references/native-supplementary-views.md)和[关联检查](../.agents/skills/gbt-mechanical-dimensioning/references/native-association-check.md)。
 
 ## 何时仍需复核
 

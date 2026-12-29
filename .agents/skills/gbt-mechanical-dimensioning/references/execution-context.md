@@ -1,6 +1,6 @@
 # 执行环境与授权边界
 
-保留原尺寸标注、投影、关联验证、国标来源索引；仅移除指定软件的调用路线。当前执行入口与 BASELINE.md 同步，校验见 baseline-manifest.json。
+保留原尺寸标注、投影、关联验证、国标来源索引；仅移除指定软件的调用路线。两版共用[尺寸规范](../SKILL.md)，校验值见各专项技能目录下的 `baseline-manifest.json`。
 
 - 在解压目录内操作，遵守当前 `AGENTS.md`。本项目不启动、连接或重试 SolidWorks，永久禁止 Computer Use。
 - 主流程为 `.agents/skills/cad-three-view-workflow/SKILL.md`；GB/T审查按需读 `.agents/skills/mechanical-drafting-gbt/SKILL.md`。采用可用 AutoCAD 原生接口，或用户授权的几何内核/脚本，不伪造接口与关联状态。

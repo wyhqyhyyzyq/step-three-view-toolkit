@@ -33,13 +33,19 @@ def make_model(path):
 
 
 async def check(root, libraries):
-    from importlib.metadata import version
+    from importlib.metadata import PackageNotFoundError, version
+
+    try:
+        ocp_version = version("cadquery-ocp-novtk")
+    except PackageNotFoundError:
+        ocp_version = version("cadquery-ocp")
 
     import ezdxf
     import pymupdf
     from ezdxf import bbox
-    from mcp import ClientSession, StdioServerParameters
     from mcp.client.stdio import stdio_client
+
+    from mcp import ClientSession, StdioServerParameters
 
     flags = []
     for lib in libraries:
@@ -92,6 +98,15 @@ async def check(root, libraries):
             views[view]=response
         first = await call("cad_projection_edges",job=job,view="top",offset=0,limit=1)
         assert first["next_offset"] == 1 and len(first["edges"]) == 1
+
+        for kind in ("line", "circle", "arc"):
+            filtered = [c for c in views["top"]["edges"] if c["type"] == kind]
+            response = await call("cad_projection_edges", job=job, view="top", edge_type=kind,
+                                  compact=True, limit=1)
+            assert response["total"] == len(filtered)
+            assert response["next_offset"] == (1 if len(filtered) > 1 else None)
+            rows = [dict(zip(response["columns"][row[0]], row, strict=True)) for row in response["edges"]]
+            assert rows == filtered[:1]
 
         def endpoint(view, xy):
             for c in views[view]["edges"]:
@@ -169,7 +184,7 @@ async def check(root, libraries):
         assert wrong.isError and escaped.isError and before==set(root.joinpath("output").iterdir())
         assert digest==hashlib.sha256(path.read_bytes()).hexdigest()
     evidence={"transport":"stdio","server":init.serverInfo.model_dump(by_alias=True),"protocol":init.protocolVersion,
-              "mcp_sdk":version("mcp"),"ocp_distribution":version("cadquery-ocp"),"ezdxf":ezdxf.__version__,
+              "mcp_sdk":version("mcp"),"ocp_distribution":ocp_version,"ezdxf":ezdxf.__version__,
               "pymupdf":pymupdf.VersionBind,"tools":names,"successful_calls":calls,"source_sha256":digest,
               "geometry":{"model_mm":[30,20,10],"bore_diameter_mm":4,"bore_center_xy_mm":[7,4],
                           "analytic_volume_mm3":theory,"measured_volume_mm3":base["net_volume_mm3"],

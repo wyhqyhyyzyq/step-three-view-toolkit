@@ -103,8 +103,13 @@ def draw_curve(layout, curve, layer):
     raise ValueError(f"未知曲线类型 {kind}")
 
 
-def project(source, destination, directions, *, loaded=None):
-    digest = hashlib.sha256(source.read_bytes()).hexdigest()
+def digest(source):
+    with source.open("rb") as stream:
+        return hashlib.file_digest(stream, "sha256").hexdigest()
+
+
+def project(source, destination, directions, *, loaded=None, curves_for=projected_curves):
+    source_sha = digest(source)
     shape, source_units, volumes = loaded if loaded is not None else read_step(source)
     doc = ezdxf.new("R2018")
     doc.units = 4
@@ -114,7 +119,7 @@ def project(source, destination, directions, *, loaded=None):
     doc.layers.new("OUTLINE", dxfattribs={"lineweight": 50})
     views, groups, bounds = {}, {}, {}
     for name, (normal, right) in directions.items():
-        curves = projected_curves(shape, normal, right)
+        curves = curves_for(shape, normal, right)
         groups[name] = []
         for visibility, layer in (("hidden", "HIDDEN"), ("visible", "OUTLINE")):
             for curve in curves[visibility]:
@@ -139,12 +144,12 @@ def project(source, destination, directions, *, loaded=None):
     warnings = ["投影底图需补标零件尺寸、完成图纸排版并复核。DXF 与源 STEP 的动态关联未验证。"]
     if len(volumes) > 1:
         warnings.append("多实体分别列出体积；实体重叠与装配净体积需单独核查。")
-    evidence = {"source": source.name, "sha256": digest, "source_length_units": source_units,
+    evidence = {"source": source.name, "sha256": source_sha, "source_length_units": source_units,
                 "model_units": "mm", "solid_count": len(volumes), "bodies": volumes,
                 "net_volume_mm3": volumes[0]["volume_mm3"] if len(volumes) == 1 else None,
                 "curve_sampling_target_mm": 0.0015, "first_angle": True, "views": views,
                 "status": "review_required", "manual_review_required": True, "warnings": warnings}
-    if hashlib.sha256(source.read_bytes()).hexdigest() != digest:
+    if digest(source) != source_sha:
         raise ValueError("输入文件在读取期间发生变化，请重新运行。")
     dxf_path = destination / "projection.dxf"
     doc.saveas(dxf_path)
@@ -152,9 +157,8 @@ def project(source, destination, directions, *, loaded=None):
     expected = {e.dxf.handle for items in groups.values() for e in items}
     if reopened.units != 4 or {e.dxf.handle for e in reopened.modelspace()} != expected:
         raise ValueError("DXF 回读单位或投影实体记录与写入结果不一致。")
-    (destination / "geometry.json").write_text(
-        json.dumps(evidence, ensure_ascii=False, indent=2), encoding="utf-8"
-    )
+    with (destination / "geometry.json").open("w", encoding="utf-8") as stream:
+        json.dump(evidence, stream, ensure_ascii=False, separators=(",", ":"), allow_nan=False)
 
 
 def main():

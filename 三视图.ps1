@@ -5,7 +5,7 @@ param(
 )
 $ErrorActionPreference = 'Stop'
 $cad = Join-Path $PSScriptRoot 'mcp/cad-three-view'
-$req = Join-Path $cad 'requirements.txt'
+$req = Join-Path $cad 'requirements-cli.txt'
 $inputPath = [IO.Path]::GetFullPath($Source, $PSScriptRoot)
 $relative = [IO.Path]::GetRelativePath($PSScriptRoot, $inputPath)
 if ($relative.StartsWith('..\') -or
@@ -28,10 +28,22 @@ $check = @"
 import sys
 from importlib.metadata import distributions
 installed = {p.name.lower().replace("_","-"): p.version for p in distributions()}
+# An existing full OCP installation already provides the same kernel.
+legacy = "cadquery-ocp" in installed
+if legacy:
+    if "cadquery-ocp-novtk" in installed:
+        sys.exit(2)
+    installed["cadquery-ocp-novtk"] = installed["cadquery-ocp"]
 with open(sys.argv[1], encoding="utf-8") as f:
-    sys.exit(any(installed.get(k.lower().replace("_","-")) != v for k,v in (line.strip().split("==") for line in f if line.strip())))
+    for line in f:
+        pin = line.partition("#")[0].strip()
+        if pin:
+            name, version = pin.split("==")
+            if installed.get(name.lower().replace("_", "-")) != version:
+                sys.exit(2 if legacy else 1)
 "@
-& $python -c $check $req
+& $python -B -c $check $req
+if ($LASTEXITCODE -eq 2) { throw '现有 OCP 环境与本版不兼容。请按 docs/使用指南.md 使用独立环境，避免混装两个内核。' }
 if ($LASTEXITCODE) {
     if ($python -eq $existing) { throw '现有 .venv 依赖与本版本不符。请按 docs/使用指南.md 安装。' }
     if (Get-Command uv -ErrorAction SilentlyContinue) {

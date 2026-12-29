@@ -1,6 +1,7 @@
 """End-to-end automatic draft, kept separate from the existing manual jobs."""
 
 from collections import Counter
+from functools import cache
 from pathlib import Path
 from tempfile import TemporaryDirectory
 
@@ -21,7 +22,7 @@ from job import (
     write,
 )
 from placement import Layout
-from project_step import project, read_step
+from project_step import project, projected_curves, read_step
 from recognition import advise, choose_views, face_info, round_path, volume_check
 from sections import draw_sections, plan_sections
 from selection import Selection, View, alternatives, hole_center
@@ -212,8 +213,11 @@ def auto_job(req, stage):
     proposal = tools.get("draftwright", {}).get("data", {})
     rows = features.get("records", [])
     records = [r for r in rows if r.get("evidence_status") == "verified"]
-    dirs, choice = choose_views(faces, records, req, path, shape)
-    project(source, stage, dirs, loaded=loaded)
+    # Reuse exact HLR results only within this job, including side probes during orientation.
+    curves_for = cache(projected_curves)
+    dirs, choice = choose_views(faces, records, req, path, shape, curves_for)
+    project(source, stage, dirs, loaded=loaded, curves_for=curves_for)
+    curves_for.cache_clear()
     geo = read(stage / "geometry.json")
     geo.update(path=path, choice=choice)
     write(stage / "geometry.json", geo)

@@ -115,7 +115,7 @@ def coaxial_view(cylinders, planes, faces, axes):
     return None
 
 
-def visible_side(shape, front, right, holes):
+def visible_side(shape, front, right, holes, curves_for=projected_curves):
     # Keep the primary plane fixed. Reversing the right direction swaps the two
     # adjacent viewing sides while retaining a consistent first-angle triad.
     lateral = [
@@ -129,7 +129,7 @@ def visible_side(shape, front, right, holes):
             return any(
                 c["type"] == "circle"
                 for side in ("top", "left")
-                for c in projected_curves(shape, *views[side])["visible"]
+                for c in curves_for(shape, *views[side])["visible"]
             )
 
         if not exposes_circle(right) and exposes_circle(-right):
@@ -154,7 +154,7 @@ def rank_planes(planes, holes):
     return candidates
 
 
-def choose_views(faces, records, request, path, shape):
+def choose_views(faces, records, request, path, shape, curves_for=projected_curves):
     """Orient plates by real planar faces and edges; prefer entrances over the back of a blind bore."""
     if request.get("front") is not None:
         return view_directions(request["front"], request["right"]), {"method": "specified"}
@@ -198,7 +198,7 @@ def choose_views(faces, records, request, path, shape):
     ]
     right = max(choices, key=lambda x: x[:3])[-1] if choices else min(axes, key=lambda a: abs(front.dot(a)))
     right = (right - front * right.dot(front)).normalize()
-    right, reversed_side = visible_side(shape, front, right, holes)
+    right, reversed_side = visible_side(shape, front, right, holes, curves_for)
     return view_directions(front, right), {
         "method": "face + axis + edge",
         "reversed_for_visible_side": reversed_side,

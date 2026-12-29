@@ -1,5 +1,7 @@
 # 报价三视图
 
+本地候选版基于 v2.1.1。原版默认安装 VTK 和 MCP，候选版按需安装 MCP，使用同版本无 VTK 的几何内核。36 组同源对照中尺寸记录、PDF 绘图指令和 PNG 像素保持一致。视向、标注完整性与动态关联仍需复核。下方下载为原正式版。
+
 用于询价、核料和加工难度判断。将影响材料用量、装夹或工序的几何信息放在一张主图上。交付内容包括三视图和测量记录，价格、费率和采购余量由报价人员另行确认。
 
 [下载报价版 ZIP](https://github.com/wyhqyhyyzyq/step-three-view-toolkit/raw/refs/heads/main/downloads/v2.1.1/step-three-view-quote.zip) · [更新记录](../docs/更新记录.md) · [安装和自测](../docs/使用指南.md) · [报价技能](../.agents/skills/mechanical-quote-essentials/SKILL.md)
@@ -42,6 +44,6 @@
 
 ## 出图前后检查
 
-- 按[报价特征清单](../.agents/skills/mechanical-quote-essentials/references/quote-coverage.md)逐项核对，详细算法见[体积精度](../.agents/skills/mechanical-quote-essentials/references/volume-accuracy.md)和[展开与真长](../.agents/skills/mechanical-quote-essentials/references/unfolding-and-length.md)。
+- 按[报价特征清单](../.agents/skills/mechanical-quote-essentials/references/quote-coverage.md)逐项核对，详细算法见[体积精度](../.agents/skills/gbt-mechanical-dimensioning/references/volume-accuracy.md)和[展开与真长](../.agents/skills/mechanical-quote-essentials/references/unfolding-and-length.md)。
 - 回读 DXF 尺寸的定义点、基准、方向、数值与显示。放大 PDF 检查引线落点和短尺寸避让，确认图上单位、比例和体积。
 - 列出缺失或冲突的依据、未完成的原生关联检查和原始警告。自动模式对可验证的等截面圆管、圆杆直段与圆弧计算中心线长度。复杂过渡、实际下料补偿及未能核实的剖面须另核。

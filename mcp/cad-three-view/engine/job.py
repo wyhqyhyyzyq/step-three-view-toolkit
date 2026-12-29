@@ -1,5 +1,4 @@
 """Place OCCT projections on a common first-angle sheet and retain DXF witnesses."""
-import hashlib
 import json
 import math
 import sys
@@ -9,7 +8,7 @@ import ezdxf
 from annotation import create, verify
 from ezdxf import bbox
 from ezdxf.enums import TextEntityAlignment
-from project_step import project, view_directions
+from project_step import digest, project, view_directions
 from render_sheet import render_sheet
 
 PAPER = (420.0, 297.0)
@@ -22,11 +21,10 @@ def read(path):
 
 
 def write(path, data):
-    path.write_text(json.dumps(data, ensure_ascii=False, indent=2, allow_nan=False), encoding="utf-8")
-
-
-def digest(path):
-    return hashlib.sha256(path.read_bytes()).hexdigest()
+    # Public regression fixtures pin dimension hashes. Keep that format and the human review.
+    options = {"indent": 2} if path.name in {"dimensions.json", "review.json"} else {"separators": (",", ":")}
+    with path.open("w", encoding="utf-8") as stream:
+        json.dump(data, stream, ensure_ascii=False, allow_nan=False, **options)
 
 
 def drawing_scale(limit):

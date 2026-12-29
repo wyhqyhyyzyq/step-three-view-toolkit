@@ -5,6 +5,7 @@ import hashlib
 import json
 import math
 import re
+import shutil
 import subprocess
 import sys
 from collections import Counter
@@ -17,7 +18,6 @@ import ezdxf
 import pymupdf
 from ezdxf import bbox
 from shapely.geometry import Polygon, box
-
 from test_models import build
 
 sys.path.insert(0, str(Path(__file__).resolve().parent / "engine"))
@@ -354,7 +354,6 @@ def check_guards():
     from ezdxf.math import Vec2, Vec3
     from hlr_curves import join_visible
     from interference import bounds, pair
-
     from test_models import box as block
     from test_models import cut, cylinder
 
@@ -415,15 +414,60 @@ def check_timeout(root):
     assert sha(stage / "sheet.png") == sha(root / "professional-off/sheet.png")
 
 
+def compare_baseline(before, after):
+    """Compare the same STEP bytes: the title block includes the model hash."""
+    from PIL import Image
+
+    cases = read(after / "regression.json")
+    assert cases and read(before / "regression.json") == cases
+    # A missing baseline case must not silently disappear from the comparison.
+    folders = {p.parent.name for p in after.glob("*/review.json")} - {"timeout"}
+    assert len(folders) == len(cases)
+    assert folders == {p.parent.name for p in before.glob("*/review.json")} - {"timeout"}
+    totals = [Counter(), Counter()]
+    for name in sorted(folders):
+        old, new = before / name, after / name
+        assert {p.name for p in old.iterdir()} == {p.name for p in new.iterdir()}, old
+        for p in old.iterdir():
+            q = new / p.name
+            if p.name.startswith("replay."):
+                continue
+            for counter, path in zip(totals, (p, q), strict=True):
+                counter[path.suffix] += path.stat().st_size
+            if p.name.endswith("dimensions.json"):
+                assert p.read_bytes() == q.read_bytes(), p
+            elif p.name in ("geometry.json", "review.json", "render.json", "supplement_render.json"):
+                a, b = read(p), read(q)
+                for data in (a, b):
+                    data.pop("files_sha256", None)  # Checked against each run's files in check().
+                assert a == b, p
+            elif p.suffix == ".png":
+                with Image.open(p) as a, Image.open(q) as b:
+                    assert a.info.get("dpi") == b.info.get("dpi") and a.size == b.size, p
+                    assert a.convert("RGB").tobytes() == b.convert("RGB").tobytes(), p
+            elif p.suffix == ".pdf":
+                with pymupdf.open(p) as a, pymupdf.open(q) as b:
+                    assert len(a) == len(b) == 1 and a[0].rect == b[0].rect, p
+                    assert a[0].read_contents() == b[0].read_contents(), p
+    print("Baseline / candidate bytes:", *map(dict, totals))
+
+
 def main():
     if not __debug__:
         raise RuntimeError("运行回归测试时请去掉 -O。")
     parser = argparse.ArgumentParser(description="新建合成测试集并验证投影、尺寸、断面与回读")
     parser.add_argument("--workspace", required=True, type=Path)
-    root = parser.parse_args().workspace.resolve()
+    parser.add_argument("--baseline", type=Path, help="复用既有回归目录的 STEP 并逐图比较尺寸、像素和 PDF 绘图指令")
+    args = parser.parse_args()
+    root = args.workspace.resolve()
     root.mkdir(parents=True, exist_ok=False)
     check_guards()
-    build(root / "models")
+    if args.baseline:
+        (root / "models").mkdir()
+        for name in MODELS:
+            shutil.copyfile(args.baseline / "models" / f"{name}.step", root / "models" / f"{name}.step")
+    else:
+        build(root / "models")
     cases = []
     for mode, names in (
         ("professional", MODELS),
@@ -454,6 +498,8 @@ def main():
     (root / "regression.json").write_text(
         json.dumps(cases, ensure_ascii=False, indent=2) + "\n", encoding="utf-8"
     )
+    if args.baseline:
+        compare_baseline(args.baseline, root)
     print(f"{len(cases)} cases passed")
 
 
