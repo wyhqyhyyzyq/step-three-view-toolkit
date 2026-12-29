@@ -23,7 +23,21 @@ def pocket_frame(p, planes):
     else:
         return None
     axes = []
-    for hint in (x, y):
+    hints = (x, y)
+    if len(planes) == 2:
+        # Open ends have no axial wall. Recover a longitudinal direction
+        # from a real side instead, but never treat it as a length witness.
+        if p.get("rectangular_boundary") is not False:
+            return None
+        pts = planes[0][1]
+        a = min(pts, key=x.dot)
+        directions = [(pt - a).normalize() for pt in pts if a.distance(pt) > TOL]
+        along = next((u for u in directions if u.distance(x) <= TOL), None)
+        if along is None:
+            return None
+        axes.append(along)
+        hints = (y,)
+    for hint in hints:
         hits = [n for n, _ in planes if n.distance(hint) <= TOL]
         if not hits or any(n.distance(hits[0]) > TOL for n in hits):
             return None
@@ -69,20 +83,29 @@ def rectangular_pockets(records, faces):
             continue
         x, y, z = frame
         origin = Vec3(p.get("origin", (0, 0, 0)))
-        # Four inward walls must bound the same recess. The floor can be
-        # pierced by a bore and may not be among the defining faces.
+        # The floor can be pierced and may not be among the defining faces.
         bounds = BoundingBox(
             tuple((pt - origin).dot(a) for a in frame) for _, corners in planes for pt in corners
         )
         lo, hi = bounds.extmin, bounds.extmax
         span, center = bounds.size, bounds.center
+        open_ends = len(planes) == 2
+        if open_ends and not all(
+            any(abs((pt - origin).dot(x) - at) <= TOL and abs((pt - origin).dot(z) - level) <= TOL
+                for pt in corners)
+            for _, corners in planes
+            for at in (lo.x, hi.x)
+            for level in (lo.z, hi.z)
+        ):
+            continue
+        walls = ((1, y),) if open_ends else ((0, x), (1, y))
         if min(span) <= TOL or not all(
             any(
                 normal.distance(axis * sign) <= TOL
                 and all(abs((pt - origin).dot(axis) - end[j]) <= TOL for pt in corners)
                 for normal, corners in planes
             )
-            for j, axis in enumerate((x, y))
+            for j, axis in walls
             for sign, end in ((1, lo), (-1, hi))
         ):
             continue
@@ -95,7 +118,7 @@ def rectangular_pockets(records, faces):
             origin + x * center.x + y * center.y + z * center.z,
             z,
             span.z,
-            ((x, span.x, "长"), (y, span.y, "宽")),
+            ((y, span.y, "宽"),) if open_ends else ((x, span.x, "长"), (y, span.y, "宽")),
         )
 
 
@@ -137,13 +160,15 @@ def pocket_walls(edges, o, x, y, pocket):
 
 def add_pocket_cuts(select, shape, main, extra, pockets):
     """Keep the main page fixed. A second cut must fit with the same parent view."""
-    for pocket in pockets:
-        _, center, depth_axis, _, _ = pocket
-        for parent in list(select.views.values()):
-            if not hasattr(parent, "geo") or (extra and extra[0].parent is not parent):
-                continue
-            geo = parent.geo
-            z = Vec3(geo["normal_toward_viewer"])
+    # Keep the principal view available to hole locations before considering
+    # a less useful parent just because the recogniser listed its walls first.
+    for parent in select.views.values():
+        if not hasattr(parent, "geo") or (extra and extra[0].parent is not parent):
+            continue
+        geo = parent.geo
+        z = Vec3(geo["normal_toward_viewer"])
+        for pocket in pockets:
+            _, center, depth_axis, _, _ = pocket
             if abs(z.dot(depth_axis)) < 1 - 1e-9:
                 continue
             size = (parent.hi - parent.lo).magnitude * 4
@@ -311,9 +336,13 @@ def mark_cross_bores(select, sec, o, x, y, faces, pending, missing):
 
 def annotate_recesses(select, sections, faces, holes, pockets, pending, unseen, marked):
     if not pockets:
-        return
+        # A dedicated cut can prove a hidden entrance independently of
+        # whether a neighbouring recess has a rectangular profile.
+        unseen = unseen.intersection(b["hole"] for s in sections for b in s["bores"])
     missing = []
     for row in holes:
+        if not pockets and row["id"] not in unseen:
+            continue
         spec = next((d for d in pending if d["sources"] == [row["id"]]), None)
         if spec or row["id"] in unseen:
             missing.append((row, spec))

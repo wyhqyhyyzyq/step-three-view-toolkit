@@ -212,7 +212,7 @@ def extra_sheet(select, stage, folder, cuts, pending, faces, start, holes, pocke
     parent = cuts[0].parent
     remaining = pending.copy()
     meta = make_sheet(folder, read(stage / "geometry.json"), auto=True, cuts=cuts, source_dir=stage)
-    (folder / "sheet.dxf").rename(folder / "base.dxf")
+    (folder / "sheet.dxf").replace(folder / "base.dxf")
     doc = ezdxf.readfile(folder / "base.dxf")
     view = View(doc, parent.geo, parent.name, meta)
     # Keep the witness lanes free on busy enlarged parent views.
@@ -292,12 +292,14 @@ def annotate_sections(select, stage, folder, shape, faces, axial, holes, path, p
         more = add_pocket_cuts(select, shape, main, more, pockets)
 
     def make_extra(cuts):
-        return extra_sheet(select, stage, folder, cuts, pending, faces, len(sections), holes, pockets, marked)
+        return extra_sheet(select, stage, folder, cuts, pending, faces, len(sections), holes, pockets, marked.copy())
 
     extra = make_extra(more) if more else None
     if local is None and not axial:
         local = local_sections(select, shape, faces, sections + (extra.sections if extra else []))
-    if not more and not axial and not path:
+    # A rejected pocket page has no usable witnesses. Still try a clean
+    # through-axis page for the uncovered holes, as for an empty plan.
+    if extra is None and not axial and not path:
         shown = {b["hole"] for s in sections + local for b in s["bores"]}
         missing = [h for h in holes if h["id"] not in shown]
         cuts = additional_cuts(select, shape, faces, missing, pending)

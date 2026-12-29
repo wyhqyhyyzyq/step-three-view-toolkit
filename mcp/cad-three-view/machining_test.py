@@ -353,6 +353,57 @@ class MachinedFeatures(unittest.TestCase):
                     self.assertEqual(self.features["holes/0 孔径"], "Ø10.00 ↧ 16.93")
                     self.assertFalse(self.report["unsectioned_holes"])
 
+    def test_open_recess_proves_only_across_the_two_named_walls(self):
+        u = 25.4 / 3
+        stock = cut(box(100, 80, 26), box(20, 82, 12, (81, -1, -1)))
+        shape = cut(stock, box(102, 2 * u, u + 1, (-1, 30 - u, -1)))
+        self.draw(shape, "professional")
+        dims = {d["feature"]: d for d in self.items + self.extra}
+        self.assertNotIn("pockets/0 腔长", dims)
+        for label, value, text in (("宽", 2 * u, "16.93"), ("深", u, "8.47"), ("宽方向定位", 30 - u, "21.53")):
+            d = dims["pockets/0 腔" + label]
+            self.assertAlmostEqual(d["measured_mm"], value)
+            self.assertEqual(d["displayed"], [text])
+            verify(self.file if d in self.items else self.supplement, d)
+        self.assertTrue(any(g.startswith("pockets/0 ") for g in self.report["coverage_gaps"]))
+
+        def missing_wall(*args):
+            hints = advise(*args)
+            row = next(r for r in hints["quiddity"]["data"]["records"] if r["id"] == "pockets/0")
+            row["faces"][1] = row["faces"][0]
+            return hints
+
+        with patch("automatic.advise", missing_wall):
+            self.draw(shape, "professional")
+        self.assertFalse(any(d["feature"].startswith("pockets/") for d in self.items + self.extra))
+
+    def test_hidden_bore_axes_without_a_pocket_or_after_a_rejected_page(self):
+        # The bores under the overhangs have no visible circular entrance.
+        # Repeat with six narrow channels that overfill the first section.
+        body = cut(box(100, 80, 12), box(12, 82, 11, (89, -1, 2)))
+        for y, width in ((6, 14), (74, 13)):
+            body = cut(body, box(88, width, 3, (-1, y - 7, 4)))
+            for x in (12, 78):
+                body = cut(body, cylinder(x, y, -1, 1.6256, 6))
+        for count in (0, 6):
+            with self.subTest(channels=count):
+                for i in range(count):
+                    body = cut(body, box(102, 7.2 + i * 0.05, 7.35, (-1, 16 + i * 8.5344, 5.65)))
+                self.draw(body, "professional")
+                self.assertEqual(self.report["unsectioned_holes"], [])
+                self.assertEqual(self.report["supplement_dimension_count"], 4)
+                sections = self.report["supplement"]["sections"]
+                self.assertEqual([s["id"] for s in sections], ["A-A", "B-B"])
+                for sec in sections:
+                    verify_walls(self.supplement, sec)
+                holes = {f"holes/{i}" for i in range(4)}
+                self.assertEqual({b["hole"] for s in sections for b in s["bores"]}, holes)
+                self.assertEqual({d["feature"] for d in self.extra}, {name + " 孔径" for name in holes})
+                for d in self.extra:
+                    verify(self.supplement, d)
+                    self.assertEqual(d["displayed"], ["Ø3.25"])
+                    self.assertIn(d["sources"][0] + " 断面已核孔径，孔口和孔轴定位需复核", self.report["coverage_gaps"])
+
     def test_opposite_counterbores(self):
         plate = box(100, 60, 16)
         for x, y, z in [(20, 15, -1), (75, 40, 11)]:
