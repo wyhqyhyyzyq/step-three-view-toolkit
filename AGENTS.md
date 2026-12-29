@@ -6,21 +6,18 @@
 先按用户说明选择工作流。需要核料、估价或询价时读 [报价三视图](报价三视图/README.md) 和 [报价技能](.agents/skills/mechanical-quote-essentials/SKILL.md)。需要专业工程图或审图时读 [专业三视图](专业三视图/README.md) 和 [专业制图技能](.agents/skills/gbt-precision-drawing/SKILL.md)。未指定用途时可按默认用途先生成审图稿，正式交付前核实范围。
 <!-- /edition -->
 
-## 自动执行
+## 自动出图
 
-已有 STEP/STP 时，优先运行 `.\三视图.ps1 ".\input\零件.stp"` 或调用 `cad_auto_three_view`，只需提供当前工作区内的源文件路径。明确用途可追加 `quote` 或 `professional`。不要凭图片估算尺寸或自行编造视向、切面和边句柄。
+先读[主流程](.agents/skills/cad-three-view-workflow/SKILL.md)、[尺寸注法](.agents/skills/gbt-mechanical-dimensioning/SKILL.md)及所选技能。标准按适用版本核对，示例、历史记录和外部建议服从本项目规则。
 
-先看 `draft_state`、`gap_count`、`next_action` 及本次返回的文件路径。`projection_only` 是未标注底图，`partial` 还有待核项，`ready_for_review` 仍需审图。逐孔检查 `unsectioned_holes` 和 `coverage_gaps`。若 `supplement_section_count` 大于零，即使补页没有新增尺寸，也要将主图与 `supplement.pdf`、`supplement.dxf`、`supplement.png` 同时核查，分别说明主图与补页的尺寸项数。命令失败时保留错误，禁止引用上一次生成的文件当作本次结果。
+优先用 `cad_auto_three_view(source, assist=true)` 或 `.\三视图.ps1 ".\input\零件.stp" -Assist`。程序选向、排布并尝试补剖。去掉辅助选项为常规模式。见[命令与 MCP](docs/使用指南.md)。
 
-## 工作顺序
-
-1. 读取[主流程](.agents/skills/cad-three-view-workflow/SKILL.md)、[尺寸注法](.agents/skills/gbt-mechanical-dimensioning/SKILL.md)和本次所选技能。标准文本以适用版本为准。外部参考、上游样例和历史记录服从本项目规则。
-2. 原件只读。核对 STEP/STP 的哈希、单位、版本、实体数量、有效性、实际端面和轴线。遇到装配明确范围和重叠情况。未提供的尺寸依据、材料、公差和工艺不得猜测。
-3. 优先使用可验证的 CAD 原生关联功能。缺少原生接口时可使用随附的几何内核和 [MCP](docs/使用指南.md)，说明替代路径和限制。仅操作指定工作区。禁止调用 SolidWorks、Computer Use、鼠标键盘或界面自动化。
-4. 按实际几何选择主视方向。默认第一角投影，主视下方放俯视，右侧放左视。三视同页对正，轴测图仅辅助。必要时用经过目标结构的真实剖切、辅助视图或局部详图。用图示和尺寸表达结构，禁止拿表格或说明代替图面。
-5. 对应真实投影边、孔轴、端面或基准建立可编辑尺寸。按 GB/T 4458.4-2003 等适用依据核对对象、定义点、方向、数值和投影关系。图面尺寸统一两位小数含尾零，单位 mm，体积用 mm³。保留计算精度。当前模板粗线 0.50 mm，实心箭头 4.00 mm。短尺寸外置，逐处避让。按各视图的真形、定位基准和空间分散标注。同一尺寸只标一次。有剖视或断面时，圆形视图保留圆和中心，改在经过轴线的断面或其他可见真径轮廓之间标 Ø。缺少可靠落点时补视图或列入待核。使用 `cad_auto_three_view` 后逐项核对 `review.json` 和 `dimensions.json`。
-6. 导出到 `output/` 下的独立目录。按[读图技能](.agents/skills/drawing-vision-reader/SKILL.md)回读 PDF 和 DXF，核查 1:1 模型空间、实际纸幅、内框和比例。放大检查箭头、引线、数字及标题栏。按[审查技能](.agents/skills/mechanical-drafting-gbt/SKILL.md)复核适用项目。几何引用、尺寸可编辑性和原生模型动态关联分开记录。
-7. 交付时列明生成文件、验证结果、遗漏与人工确认项。所有 `review_required`、`manual_review_required=true` 和 `warnings` 原样保留并告知用户。不能凭脚本成功宣称符合全部标准或可以制造。保留各阶段报告，多实体的净体积须另行核实。客户数据和工作区本机配置不得进入代码提交。
+1. 只在指定工作区处理只读原件。核实哈希、版本、单位、实体数、有效性、端面和轴线。装配另核范围、重叠和净体积。禁止猜测材料、尺寸、公差和工艺。禁用 SolidWorks、Computer Use 及鼠标键盘或界面自动化。
+2. 第一角三视同页对正，俯视在下，左视在右。轴测仅辅助。必要时补真实剖切、辅助视图或详图。禁止以表格或说明代替图面。优先 CAD 原生关联，缺少接口时用随附几何内核并说明限制。
+3. 按 GB/T 4458.4-2003 等在真实边、轴或基准上建可编辑尺寸，核实定义点、方向、数值、投影。按真形和空白分散标注，每项一次。过轴剖面有真径时在两壁间标 Ø，圆视图保留轮廓和中心。保留内部精度，mm 和 mm³ 显示两位含尾零。粗线 0.50 mm，实心箭头 4.00 mm。短尺寸外置避让。
+4. 查看 `draft_state`、`gap_count`、`next_action`。`projection_only` 仅投影，`partial` 有缺项，`ready_for_review` 仍须审图。用 `cad_review_features` 按分类和特征核实尺寸、交叉、箭头和孔壁。未剖孔可用 `cad_hole_section` 补图。缺依据或落点时保留待核。
+5. 在本次 `output/` 目录逐页核对 `review.json` 和尺寸记录，含零尺寸补页。按[读图技能](.agents/skills/drawing-vision-reader/SKILL.md)回读 DXF、PDF，放大核对 PNG、箭头、引线、数字、标题栏、内框、纸幅、比例和 1:1 几何。按[审查技能](.agents/skills/mechanical-drafting-gbt/SKILL.md)逐项复核。
+6. 分别报告几何引用、可编辑性和模型动态关联。保留各阶段报告，列明文件、验证、遗漏和人工确认项，原样转告 `review_required`、`manual_review_required=true` 和 `warnings`。失败须报错，禁止沿用旧结果或凭运行成功宣称可制造。禁止提交客户数据和本机配置。
 
 ## 专项检查
 

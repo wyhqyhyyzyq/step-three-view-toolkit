@@ -1,10 +1,25 @@
 # STEP / STP 转三视图
 
-**v3.0.0  ·  Windows  ·  Python 3.12**　从 STEP 实体生成第一角三视图、剖视与断面，输出可编辑的 DXF、A3 PDF、PNG 和逐项核查记录。
+**v3.0.1 轻量化候选版 · Windows · Python 3.12**　从 STEP 实体生成第一角三视图、剖视与断面，输出可编辑的 DXF、A3 PDF、PNG 和逐项核查记录。
+
+已发布版本仍为 v3.0.0。以下两个 ZIP 使用旧版命令和功能。
 
 [报价版 ZIP](https://github.com/wyhqyhyyzyq/step-three-view-toolkit/releases/download/v3.0.0/step-three-view-quote.zip)　·　[专业版 ZIP](https://github.com/wyhqyhyyzyq/step-three-view-toolkit/releases/download/v3.0.0/step-three-view-professional.zip)　·　[SHA-256](https://github.com/wyhqyhyyzyq/step-three-view-toolkit/releases/download/v3.0.0/step-three-view-SHA256SUMS.txt)
 
-## v3.0.0 相比上一正式版 v2.1.1
+## v3.0.1 候选版与 v3.0.0 的差异
+
+**使用 `-Assist` 后，程序会先试排、补剖，再把待核项按原因归类。** 在 v3.0.0 中，助手要从完整结果里寻找需要处理的孔、槽和尺寸。现在可以按 `holes/2` 等特征号直接查图页、尺寸、引用边和待核原因，或单独补做一张过轴剖视图。原稿与完整报告保留。省略 `-Assist` 使用常规模式，也会检查保存后的 DXF 并报告交叉及遮挡。
+
+以同一件 NIST FTC07 的专业模式为例。v3.0.0 有一组圆角未排入，22 项分布在两页。候选版把 28.80 和 35.15 的定位移到补页，辅助模式补出 2×R3.05，共 23 项。新增 D—D 剖切将过轴核查从 6 个孔增加到 8 个孔。两次主图均为 A3、比例 1:5，净体积均为 1,726,247.58 mm³。
+
+| v3.0.0 主图 | v3.0.1 候选版主图，开启辅助 |
+| --- | --- |
+| [![FTC07 原主图](docs/v3.0.1/FTC07-before.png)](docs/v3.0.1/FTC07-before.png) | [![FTC07 辅助主图](docs/v3.0.1/FTC07.png)](docs/v3.0.1/FTC07.png) |
+| [原补页](docs/v3.0.1/FTC07-before-extra.png) | [新补页](docs/v3.0.1/FTC07-extra.png) · [过轴附页](docs/v3.0.1/FTC07-detail.png) |
+
+**这件样件仍有 122 条待核记录。** 圆角落点、其余 15 个孔的过轴证据、设计基准与模型动态关联须人工复核。详见[验证范围与限制](docs/v3.0.1/复验记录.md)。
+
+## 历史对照 · v3.0.0 与 v2.1.1
 
 **[NIST D906 散热板](https://www.nist.gov/document/nist-d2mi-modelszip)的主图从 20 项尺寸增加到 25 项，可见虚线从 337 条减到 99 条。** 两版使用同一份 STEP，主图均为 A3、1:1，净体积均为 22,869.37 mm³。下方是程序直接输出的两张图，点击可放大。
 
@@ -36,7 +51,9 @@
 .\三视图.ps1 ".\input\零件.stp"
 ```
 
-完整仓库默认报价模式，两个 ZIP 各自采用对应模式。需要指定用途时在路径后面加 `quote` 或 `professional`。运行结束后打开打印出的 `sheet.pdf` 和 `review.json`。如果另有 `supplement.pdf`，两页要一起看。有缺项先补核，只有投影时须另做零件标注。所有结果都需要工程师审图。
+完整仓库默认报价模式，两个 ZIP 各自采用对应模式。需要指定用途时在路径后面加 `quote` 或 `professional`。运行结束后打开打印出的 `sheet.pdf` 和 `review.json`。核对 `sheet_count`，把列出的 `supplement.pdf`、`detail.pdf` 和 `focus.pdf` 与主图一起看。有缺项先补核，只有投影时须另做零件标注。所有结果都需要工程师审图。
+
+使用本候选版时，可在路径后加 `-Assist`。参数、查询和补剖示例见[使用指南](docs/使用指南.md)。
 
 ## 选择用途
 

@@ -13,7 +13,16 @@ from ezdxf.fonts import fonts
 from ezdxf.math import Vec2, Vec3
 from job import detail_scale
 from OCP.GeomAbs import GeomAbs_Cylinder
-from section_choice import Cut, best_bundle, cut_lines, find_cuts, match, pair_in_section, slot_proofs, source_walls
+from section_choice import (
+    Cut,
+    best_bundle,
+    cut_lines,
+    find_cuts,
+    match,
+    pair_in_section,
+    slot_proofs,
+    source_walls,
+)
 from section_visibility import bore_proofs, draw_rear, retained_edges
 from witness_choices import section_details
 
@@ -525,14 +534,45 @@ def plan_sections(select, shape, faces, axial, old, holes, path):
     return main, more
 
 
-def additional_cuts(select, shape, faces, missing, pending):
+def named_walls(proof, params):
+    faces = [params.get("bore_faces") or []]
+    if params.get("cbore"):
+        faces.insert(0, params["cbore"].get("faces") or [])
+    return len(faces) == len(proof["parts"]) and all(
+        part["cylinder_face"] in indices for part, indices in zip(proof["parts"], faces, strict=True)
+    )
+
+
+def additional_cuts(select, shape, faces, missing, pending, *, named=False):
     """A hidden entrance need not have a visible circle to be cut through its real axis."""
     if not missing:
         return []
     views = [v for v in select.views.values() if hasattr(v, "geo")]
     size = 4 * max((v.hi - v.lo).magnitude for v in views)
     wanted = {key for d in pending for key in d["sources"]}
-    best, rank = [], ()
+    limit = 3 if named else 2
+    options = []
+
+    def priority(group):
+        return len(wanted.intersection(r["id"] for r in group)), len(group)
+
+    def fit(bundle):
+        first = bundle[0]
+        scale = detail_scale(*(first.parent.hi - first.parent.lo), bundle)
+        normal = first.x.cross(first.y)
+        if any(abs((a.origin - b.origin).dot(normal)) * scale < 17 for a, b in combinations(bundle, 2)):
+            return ()
+        return (*priority([r for c in bundle for r in c.features]), scale, -len(bundle))
+
+    def prepare(cut):
+        if cut.rear is None:
+            try:
+                cut.rear = tuple(retained_edges(shape, cut, size))
+            except (RuntimeError, ValueError):
+                cut.rear = ()
+            cut.height = cut.bounds().size.y * cut.parent.scale
+        return bool(cut.rear)
+
     for parent in views:
         axis = Vec3(parent.geo["normal_toward_viewer"])
         rows = [r for r in missing if axis.cross(r["parameters"]["axis"]).magnitude < TOL]
@@ -543,37 +583,39 @@ def additional_cuts(select, shape, faces, missing, pending):
             normal = x.cross(y)
             stations = group_stations(rows, lambda r, n=normal: Vec3(r["parameters"]["location"]).dot(n))
 
-            def priority(group):
-                return len(wanted.intersection(r["id"] for r in group)), len(group)
-
-            # Each candidate requires a real Boolean intersection. Try the
-            # busiest two stations in each direction before drawing anything.
+            # Test actual material and walls on the busiest stations first.
             cuts = []
-            for group in sorted(stations.values(), key=priority, reverse=True)[:2]:
+            for group in sorted(stations.values(), key=priority, reverse=True)[:limit]:
                 o = Vec3(group[0]["parameters"]["location"])
                 loops = plane_regions(shape, o, x, y, size)
                 if not loops:
                     continue
                 cut = Cut(parent, o, x, y, loops, tuple(group), vertical=vertical)
-                hits = {b["hole"] for b in bore_proofs(cut, cut_lines(loops), faces, vertical)}
+                proofs = bore_proofs(cut, cut_lines(loops), faces, vertical)
+                if named:
+                    # Require both the real walls and their original STEP face IDs on a new check sheet.
+                    params = {r["id"]: r["parameters"] for r in group}
+                    proofs = [b for b in proofs if named_walls(b, params[b["hole"]])]
+                hits = {b["hole"] for b in proofs}
                 if not hits:
                     continue
                 cut.features = tuple(r for r in group if r["id"] in hits)
-                try:
-                    cut.rear = tuple(retained_edges(shape, cut, size))
-                except (RuntimeError, ValueError):
-                    continue
                 cut.height = cut.bounds().size.y * parent.scale
-                cuts.append(cut)
-            for n in (1, 2):
+                if named or prepare(cut):
+                    cuts.append(cut)
+            for n in range(1, limit + 1):
                 for bundle in combinations(cuts, n):
-                    scale = detail_scale(*(parent.hi - parent.lo), bundle)
-                    if n == 2 and abs((bundle[0].origin - bundle[1].origin).dot(x.cross(y))) * scale < 17:
-                        continue
-                    hits = [r for c in bundle for r in c.features]
-                    score = (*priority(hits), scale, -n)
-                    if score > rank:
-                        best, rank = list(bundle), score
+                    if score := fit(bundle):
+                        options.append((score, bundle))
+
+    # Rear geometry can only enlarge a section's bounds. Use the initial
+    # score as an upper bound and run exact retained-solid HLR before acceptance.
+    best, rank = [], ()
+    for upper, bundle in sorted(options, key=lambda item: item[0], reverse=True):
+        if upper <= rank:
+            break
+        if all(prepare(cut) for cut in bundle) and (score := fit(bundle)) > rank:
+            best, rank = list(bundle), score
     return best
 
 
@@ -602,7 +644,7 @@ def letter_offset(select, cut, cuts):
 
 
 def draw_sections(select, cuts, old, faces, axial, holes, start=0, path=None, *, supplement=False):
-    letters = "ABCDEF"[start:]
+    letters = "ABCDEFGHK"[start:]
     locations = [(87, 129)] if len(cuts) == 1 else [(110, 142), (60, 92)]
     thin = (
         len(cuts) == 2

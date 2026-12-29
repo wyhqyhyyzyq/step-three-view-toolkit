@@ -9,11 +9,20 @@ from typing import Annotated, Literal
 
 from mcp.server.fastmcp import FastMCP
 from mcp.types import ToolAnnotations
-from project import default_mode, run_job, source_file, step, workspace_path
+from project import (
+    default_mode,
+    hole_section,
+    run_job,
+    source_file,
+    step,
+    workspace_path,
+)
 from pydantic import BaseModel, ConfigDict, Field
+from review import inspect_job
 
 server = FastMCP("cad-three-view", instructions=(
-    "优先调用 cad_auto_three_view，仅需 source。先读 draft_state、gap_count 和 next_action，再查 review.json。"
+    "优先 cad_auto_three_view(source, assist=True) 自动补排和补剖。先看 draft_state、checks、next_action。"
+    "用 cad_review_features 按编号核对尺寸和孔壁，缺剖可用 cad_hole_section。保留所有复核标记。"
     "手动流程先用 cad_project_step 生成第一角三视底图，用 cad_projection_edges 读取可见边句柄。"
     "需要标注时按实际设计选择几何引用，用 cad_dimension_projection 生成新的图纸。"
     "cad_render_sheet 可单独渲染已排版的毫米 DXF。输入、输出均在当前工程目录内。"))
@@ -70,10 +79,27 @@ def cad_auto_three_view(
     front: Vector | None = None,
     right: Vector | None = None,
     gear: GearSpec | None = None,
+    assist: bool = False,
 ) -> dict:
-    """自动第一角审图稿。直齿圆柱齿轮可在 gear 中给出设计参数。partial 有缺项，所有状态均需审图。"""
+    """自动第一角审图稿。assist=True 自动补排、补过轴附图并只返回核查摘要。gear 仅用已确认参数。partial 有缺项，所有状态均需审图。"""
     data = GearSpec.model_validate(gear).model_dump(exclude_none=True) if gear is not None else None
-    return step(WORKSPACE, source, mode or default_mode(), front, right, LIBS, gear=data)
+    return step(WORKSPACE, source, mode or default_mode(), front, right, LIBS, gear=data, assist=assist)
+
+
+@server.tool(annotations=READ)
+def cad_review_features(
+    job: str, feature: str | None = None,
+    offset: Annotated[int, Field(ge=0)] = 0, limit: Annotated[int, Field(ge=1, le=50)] = 10,
+    check: Literal["input", "layout", "section", "geometry", "design", "rounding", "other"] | None = None,
+) -> dict:
+    """只读自动任务。省略 feature 看汇总，填 holes、holes/2 等查实绘、复算及过轴证据，dimensions 查实绘，crossings 查引线交叉，linear_crossings 查线性尺寸线交叉，arrows 查尺寸间箭头遮挡，outlines 查轮廓穿入箭头，gaps 查原待核项。check 按 checks 分类。"""
+    return inspect_job(WORKSPACE, job, feature, offset, limit, check)
+
+
+@server.tool(annotations=WRITE)
+def cad_hole_section(source: str, job: str, hole: str) -> dict:
+    """给已有自动稿的未过轴孔（如 holes/2）单独补一张核查附图。需同源 STEP，程序选切面与比例，原图及状态不变。"""
+    return hole_section(WORKSPACE, source, job, hole, LIBS)
 
 
 @server.tool(annotations=WRITE)

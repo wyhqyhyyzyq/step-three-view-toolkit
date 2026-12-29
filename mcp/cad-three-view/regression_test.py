@@ -210,8 +210,26 @@ def check(path, stage, mode, **options):
     assert len(dims["derived"]) == summary["derived_count"] and summary["unplaced_count"] == 0
     assert len(items) + len(dims["derived"]) == summary["requested_dimensions"]
     assert len(items) == summary["dimension_count"]
+    assert summary["sheet_count"] == 1 + int(bool(report["supplement"]))
+    assert summary["total_dimension_count"] == len(items) + report["supplement_dimension_count"]
     assert report["by_view"] == dict(Counter(d["view"] for d in items))
     assert summary["gap_count"] == len(report["coverage_gaps"])
+    assert summary["leader_crossing_count"] == len(report["leader_crossings"]) == int(name == "tube")
+    assert summary["linear_crossing_count"] == len(report["linear_crossings"]) == 0
+    assert summary["arrow_obstruction_count"] == len(report["arrow_obstructions"]) == 0
+    assert summary["outline_obstruction_count"] == len(report["outline_obstructions"]) == int(name == "bar")
+    if name == "bar":
+        [hit] = report["outline_obstructions"]
+        assert hit["features"] == ["中心线弯曲半径"] and hit["displayed"] == [["R32.00"]]
+        assert len(hit["outlines"]) == 1 and any("轮廓穿入箭头" in gap for gap in report["coverage_gaps"])
+    clearance = "review_required" if name in ("tube", "bar") else "passed" if items else "not_applicable"
+    assert summary["dxf_dimension_clearance_check"] == report["dxf_dimension_clearance_check"] == clearance
+    if name == "tube":
+        [hit] = report["leader_crossings"]
+        assert hit["sheet"] == "sheet" and hit["displayed"] == [["Ø12.00"], ["R32.00"]]
+        assert hit["handles"] == [d["dimension_handle"] for d in items if d["feature"] in ("外径", "中心线弯曲半径")]
+        assert len(hit["points_paper_mm"]) == 2
+        assert any("引线交叉待核" in gap for gap in report["coverage_gaps"])
     state = "projection_only" if not items else "partial" if summary["gap_count"] else "ready_for_review"
     assert summary["draft_state"] == report["draft_state"] == state
     if name not in ("tube", "bar", "two", "overlap", "cross", "half"):
@@ -494,7 +512,29 @@ def compare_baseline(before, after):
     from PIL import Image
 
     cases = read(after / "regression.json")
-    assert cases and read(before / "regression.json") == cases
+    baseline = read(before / "regression.json")
+    # The old tube DXF already had this pair. Only its new disclosure is expected.
+    legacy = "leader_crossings" not in read(before / "professional-tube/review.json")
+    if legacy:
+        [tube] = [c for c in baseline if c["case"] == "tube"]
+        outer, bend = [d["dimension_handle"] for d in read(before / "professional-tube/dimensions.json")["items"]
+                       if d["feature"] in ("外径", "中心线弯曲半径")]
+        finding = f"sheet.dxf 引线交叉待核 外径 Ø12.00 [{outer}] / 中心线弯曲半径 R32.00 [{bend}]"
+        tube["coverage_gaps"].append(finding)
+    old_tips = "outline_obstructions" not in read(before / "professional-bar/review.json")
+    if old_tips:
+        from placement import VisibleInk, geometry
+
+        [bar] = [c for c in baseline if c["case"] == "bar"]
+        folder = before / "professional-bar"
+        [item] = [d for d in read(folder / "dimensions.json")["items"] if d["feature"] == "中心线弯曲半径"]
+        bend = item["dimension_handle"]
+        doc = ezdxf.readfile(folder / "sheet.dxf")
+        scale = read(folder / "sheet_data.json")["scale"]
+        [edge] = VisibleInk(doc, scale).hits(geometry(doc.entitydb[bend], scale)[-1], item)
+        contact = f"sheet.dxf 轮廓穿入箭头 [{edge}]待核 中心线弯曲半径 R32.00 [{bend}]"
+        bar["coverage_gaps"].append(contact)
+    assert cases and baseline == cases
     # A missing baseline case must not silently disappear from the comparison.
     folders = {p.parent.name for p in after.glob("*/review.json")} - {"timeout"}
     assert len(folders) == len(cases)
@@ -515,6 +555,29 @@ def compare_baseline(before, after):
                 a, b = read(p), read(q)
                 for data in (a, b):
                     data.pop("files_sha256", None)  # Checked against each run's files in check().
+                if p.name == "review.json" and "sheet_count" not in a:
+                    assert b.pop("sheet_count") == 1 + int(bool(a["supplement"]))
+                    assert b.pop("total_dimension_count") == a["dimension_count"] + a["supplement_dimension_count"]
+                if legacy and p.name == "review.json":
+                    if name == "professional-tube":
+                        a["gap_count"] += 1
+                        a["coverage_gaps"].append(finding)
+                        a["dxf_dimension_clearance_check"] = "review_required"
+                    elif not a["dimension_count"]:
+                        a["dxf_dimension_clearance_check"] = "not_applicable"
+                    # Explicitly asserted against the reopened fixture in check().
+                    b.pop("leader_crossings")
+                    b.pop("leader_crossing_count")
+                    assert b.pop("linear_crossings") == [] and b.pop("linear_crossing_count") == 0
+                    assert b.pop("arrow_obstructions") == [] and b.pop("arrow_obstruction_count") == 0
+                if old_tips and p.name == "review.json":
+                    if name == "professional-bar":
+                        a["gap_count"] += 1
+                        a["coverage_gaps"].append(contact)
+                        a["dxf_dimension_clearance_check"] = "review_required"
+                    assert len(b.pop("outline_obstructions")) == b.pop("outline_obstruction_count") == int(
+                        name == "professional-bar"
+                    )
                 assert a == b, p
             elif p.suffix == ".png":
                 with Image.open(p) as a, Image.open(q) as b:

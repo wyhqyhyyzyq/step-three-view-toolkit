@@ -16,7 +16,7 @@ from test_models import flange as threaded_flange
 
 sys.path.insert(0, str(Path(__file__).resolve().parent / "engine"))
 from annotation import create, verify, witness
-from automatic import auto_job
+from automatic import auto_job, reconcile_features
 from job import detail_scale, draw_frame, read
 from recognition import advise
 from section_visibility import verify_walls
@@ -24,6 +24,22 @@ from thread_views import verify_threads
 
 
 class DrawingWitnesses(unittest.TestCase):
+    def test_focus_diameter_does_not_clear_incomplete_pocket(self):
+        rows = [{"id": "pockets/0", "family": "pockets"}, {"id": "holes/0", "family": "holes"}]
+        main = [{"feature": "pockets/0 腔长"}]
+        extra = {"features": ["pockets/0 腔宽"]}
+        focus = {"features": ["holes/0 孔径"]}
+        pocket = "pockets/0 特征需单独复核"
+        hidden = "holes/0 未找到沿孔轴的等径可见整圆，需辅助视图"
+        depth = "holes/0 孔深待核"
+        gaps = [pocket, hidden, depth]
+        reconcile_features(rows, main, extra, focus, gaps)
+        self.assertEqual(gaps, [pocket, depth])
+        extra["features"].append("pockets/0 腔深")
+        gaps = [pocket, hidden, depth]
+        reconcile_features(rows, main, extra, None, gaps)
+        self.assertEqual(gaps, [hidden, depth])
+
     def test_detail_allowance_is_in_paper_mm(self):
         def scale(width, height, depth):
             cut = SimpleNamespace(parent=SimpleNamespace(scale=0.5), height=depth / 2, vertical=True,
@@ -190,6 +206,8 @@ class MachinedFeatures(unittest.TestCase):
                         for axis in "XY":
                             self.assertTrue(any(w["location_source"] in item["sources"]
                                                 and item["feature"].endswith("定位" + axis) for item in self.items))
+                with self.assertRaises(ValueError):
+                    verify(self.file, {**dim, "boss_witnesses": [a, a]})
                 self.file.entitydb[b["end_circle"]].dxf.radius += 0.001
                 for dim in group:
                     with self.assertRaises(ValueError):

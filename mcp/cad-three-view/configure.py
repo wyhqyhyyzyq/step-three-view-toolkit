@@ -13,7 +13,10 @@ from pathlib import Path
 
 NAME = "cad-three-view"
 HERE = Path(__file__).resolve().parent
-TOOLS = {"cad_auto_three_view", "cad_project_step", "cad_projection_edges", "cad_dimension_projection", "cad_render_sheet"}
+TOOLS = {
+    "cad_auto_three_view", "cad_hole_section", "cad_review_features", "cad_project_step",
+    "cad_projection_edges", "cad_dimension_projection", "cad_render_sheet",
+}
 
 
 async def connect(settings):
@@ -125,7 +128,7 @@ def setup(root, libraries):
         finally:
             draft.unlink(missing_ok=True)
     print(json.dumps(info, ensure_ascii=False))
-    print(f"已验证五个工具并配置此工程：{config}")
+    print(f"已验证 {len(TOOLS)} 个工具并配置此工程，配置文件为 {config}")
 
 
 if __name__ == "__main__":

@@ -152,7 +152,9 @@ def render_sheet(dxf_path, pdf_path, png_path, paper_width, paper_height,
         edges = _frame_readback(printed, paper_height, frame_mm)
         # BLACK linework on WHITE paper has identical channels. Preserve RGB for embedded images.
         space = fitz.csRGB if printed.get_images() else fitz.csGRAY
-        printed.get_pixmap(dpi=180, colorspace=space, alpha=False).save(png_path)
+        pixmap = printed.get_pixmap(dpi=180, colorspace=space, alpha=False)
+        # Encode the same samples twice. Filtered Deflate wins on most line drawings.
+        png_path.write_bytes(min(pixmap.tobytes("png"), pixmap.pil_tobytes("PNG", optimize=True), key=len))
     return {"paper_mm": actual, "paper_mm_per_model_mm": scale, "origin_model_mm": [ox, oy],
             "pdf_frame_verified": True, "dxf_dimensions": _sheet_dimensions(source, ox, oy, xmax, ymax),
             "frame_mm_left_bottom_right_top": list(frame_mm), "pdf_frame_edge_lengths_mm": edges,

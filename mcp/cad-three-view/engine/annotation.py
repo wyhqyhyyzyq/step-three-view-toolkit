@@ -132,6 +132,8 @@ def decoration(spec):
         prefix += "C"
     if spec.get("true_diameter"):
         prefix += "⌴Ø" if spec.get("counterbore") else "Ø"
+    if spec.get("circle_span"):
+        prefix += "Ø"
     if "depth_mm" in spec:
         suffix = " ↧ " + display_value(spec["depth_mm"])
     if spec.get("equally_spaced"):
@@ -160,16 +162,29 @@ def create(doc, spec, scale):
     if kind in ("diameter", "radius"):
         edge = doc.entitydb[spec["edge_a"]]
         center = points[0]
-        if at.distance(center) < TOL or not on_arc(edge, (at - center).angle_deg):
+        inward = spec.get("center_side", False)
+        direction = center - at if inward else at - center
+        if direction.magnitude < TOL or not on_arc(edge, direction.angle_deg):
             raise ValueError("径向引线未落在所选圆弧上。")
-        fn = m.add_diameter_dim if kind == "diameter" else m.add_radius_dim
-        obj = fn(
-            center=center,
-            radius=edge.dxf.radius,
-            location=at,
-            override={"dimtoh": 1, "dimtmove": 1},
-            **style,
-        )
+        if inward:
+            if kind != "radius" or edge.dxftype() != "ARC":
+                raise ValueError("圆心侧引线只能用于已核实的圆弧半径。")
+            # A location passed to add_radius_dim would reverse the measured
+            # point. Keep the arrow on this arc and set only the label side.
+            obj = m.add_radius_dim(
+                center=center, mpoint=center + direction.normalize(edge.dxf.radius),
+                override={"dimtoh": 1, "dimtih": 1, "dimtmove": 2}, **style,
+            )
+            obj.user_location_override(at)
+        else:
+            fn = m.add_diameter_dim if kind == "diameter" else m.add_radius_dim
+            obj = fn(
+                center=center,
+                radius=edge.dxf.radius,
+                location=at,
+                override={"dimtoh": 1, "dimtmove": 1},
+                **style,
+            )
     elif kind == "angular":
         o, p, q = points
         obj = m.add_angular_dim_3p(
@@ -190,6 +205,9 @@ def create(doc, spec, scale):
         p, q = sorted(points, key=lambda pt: pt[int(kind == "vertical")])
         if "depth_mm" in spec:
             style["override"] = {"dimtxsty": "SYMBOL"}
+        if spec.get("circle_span"):
+            # A gap could start the witness beyond the next concentric circle.
+            style.setdefault("override", {})["dimexo"] = 0.0
         obj = m.add_linear_dim(base=at, p1=p, p2=q, angle=90 if kind == "vertical" else 0, **style)
         if text_at is not None:
             obj.set_location(Vec2(text_at) / scale, leader=bool(spec.get("feature")))
@@ -420,10 +438,61 @@ def verify_bolt_circle(doc, record):
             raise ValueError("孔组起始角与孔心或基准轴不符。")
 
 
+def verify_circle_span(doc, record, kind, measured):
+    """DIMLINEAR between opposite extrema of a single visible circle, never a pair of walls."""
+    proof = record["circle_span"]
+    handle = proof["circle"]
+    ring = doc.entitydb[handle]
+    axis = int(kind == "vertical")
+    ends = ("south", "north") if axis else ("west", "east")
+    if (
+        kind not in ("horizontal", "vertical") or record.get("true_diameter")
+        or not record.get("unsectioned") or handle != record["edge_a"] or handle != record["edge_b"]
+        or ring.dxftype() != "CIRCLE" or ring.dxf.layer != "OUTLINE" or ring.dxf.invisible
+        or (record["point_a"], record["point_b"]) != ends
+        or record["feature"].split()[-1] != proof["role"] or proof["role"] not in ("孔径", "沉孔直径")
+        or len(record["sources"]) != record["count"] or handle not in record["circle_handles"]
+        or record["sources"][record["circle_handles"].index(handle)] != proof["source"]
+        or abs(2 * ring.dxf.radius - measured) > TOL
+    ):
+        raise ValueError("整圆外置尺寸的原圈、对径、孔组或用途不符。")
+    companion = proof.get("companion")
+    if companion:
+        other = doc.entitydb[companion]
+        if (other.dxftype() != "CIRCLE" or other.dxf.layer != "OUTLINE"
+                or ring.dxf.center.distance(other.dxf.center) > TOL
+                or (other.dxf.radius - ring.dxf.radius) * (1 if proof["role"] == "孔径" else -1) <= TOL):
+            raise ValueError("同心孔与沉孔的引用不符。")
+    dim = doc.entitydb[record["dimension_handle"]]
+    a, b = Vec2(dim.dxf.defpoint2), Vec2(dim.dxf.defpoint3)
+    if (a.lerp(b).distance(Vec2(ring.dxf.center)) > TOL or abs(a.distance(b) - measured) > TOL
+            or dim.dxf.text != decoration(record)[0].replace("Ø", "%%c") + "<>" + decoration(record)[1]):
+        raise ValueError("整圆尺寸不是过心实测直径。")
+    graphics = list(dim.virtual_entities())
+    tips = [e.dxf for e in graphics if e.dxftype() == "INSERT"]
+    lines = [e.dxf for e in graphics if e.dxftype() == "LINE"]
+    factor = doc.dimstyles.get(dim.dxf.dimstyle).dxf.dimscale
+    pos = dim.dxf.defpoint[1 - axis]
+    if len(tips) != 2 or abs(pos - ring.dxf.center[1 - axis]) <= ring.dxf.radius:
+        raise ValueError("整圆尺寸线必须外置并保留两个箭头。")
+    for pt in (a, b):
+        end = Vec2(pos, pt.y) if axis else Vec2(pt.x, pos)
+        if not any(
+            Vec2(t.insert).distance(end) < TOL and t.name.upper() == "_CLOSEDFILLED"
+            and abs(t.xscale - 4 * factor) < TOL and abs(t.yscale - 4 * factor) < TOL for t in tips
+        ) or not any(
+            Vec2(line.start).distance(pt) < TOL and abs(line.end[axis] - pt[axis]) < TOL
+            and (line.end[1 - axis] - pos) * (pos - pt[1 - axis]) > 0 for line in lines
+        ):
+            raise ValueError("整圆尺寸的实心箭头或尺寸界线未对应原圈极点。")
+
+
 def verify_features(doc, record, kind, measured):
     verify_copies(doc, record, measured)
     if "boss_witnesses" in record:
         verify_bosses(doc, record, measured)
+    if record.get("circle_span"):
+        verify_circle_span(doc, record, kind, measured)
     if rings := record.get("circle_handles"):
         if record["edge_a"] not in rings or len(set(rings)) != record["count"]:
             raise ValueError("孔径数量或圆引用不符。")
@@ -494,6 +563,20 @@ def verify(doc, record):
         actual = [p.lerp(q) if kind == "diameter" else p]
         if not on_arc(doc.entitydb[record["edge_a"]], (q - actual[0]).angle_deg):
             raise ValueError("回读引线未对应所选弧段。")
+        if record.get("center_side"):
+            graphics = list(e.virtual_entities())
+            arrows = [v.dxf for v in graphics if v.dxftype() == "INSERT"]
+            scale = doc.dimstyles.get(e.dxf.dimstyle).dxf.dimscale
+            ray = (q - p).normalize()
+            elbow = Vec2(record["paper_at_mm"]) * scale
+            if (len(arrows) != 1 or Vec2(arrows[0].insert).distance(q) > TOL
+                    or abs(arrows[0].xscale - 4 * scale) > TOL
+                    or Vec2.from_deg_angle(arrows[0].rotation).distance(ray) > TOL
+                    or p.distance(elbow) < TOL or (p - elbow).normalize().distance(ray) > TOL
+                    or not any(Vec2(v.dxf.start).distance(q - ray * (4 * scale)) < TOL
+                               and Vec2(v.dxf.end).distance(elbow) < TOL
+                               for v in graphics if v.dxftype() == "LINE")):
+                raise ValueError("圆心侧引线的箭头或连接线与实测圆弧不符。")
     if any(p.distance(q) > TOL for p, q in zip(points, actual, strict=True)):
         raise ValueError(f"尺寸 {eid} 定义点与投影几何不符。")
     shown = [v.plain_text() for v in e.virtual_entities() if v.dxftype() in {"TEXT", "MTEXT"}]
