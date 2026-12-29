@@ -9,6 +9,8 @@ from types import SimpleNamespace
 from unittest.mock import patch
 
 import ezdxf
+from OCP.BRepPrimAPI import BRepPrimAPI_MakeCone
+from OCP.gp import gp_Ax2, gp_Dir, gp_Pnt
 from test_models import box, chamfered_plate, cut, cylinder, four_rows, fuse, rotate, save
 from test_models import flange as threaded_flange
 
@@ -158,6 +160,77 @@ class MachinedFeatures(unittest.TestCase):
         self.assertCountEqual(pocket, [("腔长", "36.00"), ("腔宽", "24.00"), ("腔深", "6.00")])
         self.assertEqual(self.review["unplaced_count"], 0)
         self.assertEqual(self.review["supplement_section_count"], 1)
+
+    @staticmethod
+    def twin_bosses(diameter_delta=0, height_delta=0, drilled=False):
+        body = box(92, 64, 12)
+        for y, d, h in ((14, 16, 7), (46, 16 + diameter_delta, 7 + height_delta)):
+            body = fuse(body, cylinder(36, y, 12, d / 2, h))
+            if drilled:
+                body = cut(body, cylinder(36, y, -1, 3, 22))
+        return body
+
+    def test_coincident_boss_profiles_keep_two_independent_end_circles(self):
+        for drilled in (False, True):
+            with self.subTest(drilled=drilled):
+                self.draw(self.twin_bosses(drilled=drilled), "professional")
+                group = [d for d in self.items if "凸台" in d["feature"]]
+                self.assertCountEqual([d["displayed"][0] for d in group], ["2×Ø16.00", "2×7.00"])
+                for dim in group:
+                    verify(self.file, dim)
+                    a, b = dim["boss_witnesses"]
+                    self.assertEqual(dim["sources"], ["bosses/0", "bosses/1"])
+                    self.assertTrue(set(a["cylinder_faces"]).isdisjoint(b["cylinder_faces"]))
+                    self.assertNotEqual(a["end_circle"], b["end_circle"])
+                    self.assertAlmostEqual(math.dist(a["tip_3d"], b["tip_3d"]), 32)
+                    for w in (a, b):
+                        self.assertEqual(len(w["end_faces"]), 2)
+                        self.assertAlmostEqual(math.dist(w["base_3d"], w["tip_3d"]), 7)
+                        self.assertAlmostEqual(w["diameter_mm"], 16)
+                        for axis in "XY":
+                            self.assertTrue(any(w["location_source"] in item["sources"]
+                                                and item["feature"].endswith("定位" + axis) for item in self.items))
+                self.file.entitydb[b["end_circle"]].dxf.radius += 0.001
+                for dim in group:
+                    with self.assertRaises(ValueError):
+                        verify(self.file, dim)
+
+    def test_boss_straight_band_excludes_a_conical_transition(self):
+        body = box(92, 64, 12)
+        for y in (14, 46):
+            body = fuse(body, cylinder(36, y, 12, 8, 7))
+            axis = gp_Ax2(gp_Pnt(36, y, 19), gp_Dir(0, 0, 1))
+            body = fuse(body, BRepPrimAPI_MakeCone(axis, 8, 6, 2).Shape())
+            body = fuse(body, cylinder(36, y, 21, 6, 4))
+        self.draw(body, "professional")
+        length, = [i for i in self.items if i["feature"].endswith("凸台柱段长度")]
+        self.assertEqual(length["displayed"], ["2×4.00"])
+        self.assertFalse(any(f.endswith("凸台高度") for f in self.features))
+        for w in length["boss_witnesses"]:
+            self.assertEqual([end[0]["type"] for end in w["end_faces"]], ["Cone", "Plane"])
+            self.assertTrue(any(g.startswith(w["feature"] + " ") and "总高需复核" in g
+                                for g in self.report["coverage_gaps"]))
+
+    def test_equal_display_and_missing_faces_do_not_count_as_repeated_bosses(self):
+        for dd, dh in ((0.002, 0), (0, 0.002)):
+            with self.subTest(diameter_delta=dd, height_delta=dh):
+                self.draw(self.twin_bosses(dd, dh), "professional")
+                dims = [d for d in self.items if "凸台" in d["feature"]]
+                self.assertCountEqual([d["displayed"][0] for d in dims], ["Ø16.00", "7.00"] * 2)
+                self.assertTrue(all(len(d["sources"]) == 1 for d in dims))
+                self.assertEqual(len({d["edge_a"] for d in dims}), 2)
+
+        def wrong_band(*args):
+            hints = advise(*args)
+            rows = [r for r in hints["quiddity"]["data"]["records"] if r["family"] == "bosses"]
+            rows[1]["faces"] = rows[0]["faces"]
+            return hints
+
+        with patch("automatic.advise", wrong_band):
+            self.draw(self.twin_bosses(), "professional")
+        dims = [d for d in self.items if "凸台" in d["feature"]]
+        self.assertEqual([d["sources"] for d in dims], [["bosses/0"], ["bosses/0"]])
+        self.assertTrue(any(g.startswith("bosses/1 ") for g in self.report["coverage_gaps"]))
 
     def test_pocket_cuts_prove_blind_and_intersecting_side_bores(self):
         body = cut(box(120, 80, 40), cylinder(42, 40, -1, 8, 55))

@@ -5,7 +5,7 @@ from __future__ import annotations
 import math
 import re
 
-from ezdxf.math import Vec2
+from ezdxf.math import Vec2, Vec3
 
 TOL = 1e-6
 EXTREMA = {"east": 0, "north": 90, "west": 180, "south": 270}
@@ -313,6 +313,57 @@ def verify_pitch(doc, record, span):
                 raise ValueError("等距孔的孔心、共线或等径条件不成立。")
 
 
+def same_boss_profile(a, b):
+    """The side projection may coincide. The solid and the end circles must be independent."""
+    axis = Vec3(a["axis"])
+    return (
+        a["end_view"] == b["end_view"] and a["end_circle"] != b["end_circle"]
+        and set(a["cylinder_faces"]).isdisjoint(b["cylinder_faces"])
+        and Vec2(a["center_mm"]).distance(b["center_mm"]) > TOL
+        and abs(Vec2(a["center_mm"]).distance(b["center_mm"]) - Vec3(a["tip_3d"]).distance(b["tip_3d"])) <= TOL
+        and axis.distance(b["axis"]) <= TOL
+        and all(abs((Vec3(a[k]) - Vec3(b[k])).dot(axis)) <= TOL for k in ("base_3d", "tip_3d"))
+        and all(abs(a[k] - b[k]) <= TOL and display_mm(a[k]) == display_mm(b[k])
+                for k in ("diameter_mm", "height_mm"))
+        and [[e["type"] for e in end] for end in a["end_faces"]]
+        == [[e["type"] for e in end] for end in b["end_faces"]]
+    )
+
+
+def verify_bosses(doc, record, measured):
+    """The shared side walls prove size, never quantity or end positions."""
+    members = record["boss_witnesses"]
+    if (
+        not members or len(members) != record.get("count", 1)
+        or [m["feature"] for m in members] != record["sources"]
+        or len(set(record["sources"])) != len(members)
+        or record["cylinder_face"] not in members[0]["cylinder_faces"]
+    ):
+        raise ValueError("凸台数量或来源与独立圆柱面不符。")
+    wall = doc.entitydb[record["edge_a"]]
+    for i, member in enumerate(members):
+        dia, height = member["diameter_mm"], member["height_mm"]
+        span = Vec3(member["tip_3d"]) - Vec3(member["base_3d"])
+        if (
+            any(not same_boss_profile(other, member) for other in members[:i])
+            or len(member["end_faces"]) != 2 or not all(member["end_faces"])
+            or abs(span.magnitude - height) > TOL
+            or span.distance(Vec3(member["axis"]) * height) > TOL
+            or not math.isclose(member["area_mm2"], math.pi * dia * height, rel_tol=1e-7)
+            or abs(measured - (dia if record.get("true_diameter") else height)) > TOL
+            or wall.dxftype() != "LINE" or abs(wall.dxf.start.distance(wall.dxf.end) - height) > TOL
+        ):
+            raise ValueError("凸台柱面、轴向或直段长度不符。")
+        for key in ("end_circle", "location_circle"):
+            circle = doc.entitydb.get(member[key])
+            if (
+                not circle or circle.dxftype() != "CIRCLE" or circle.dxf.layer != "OUTLINE"
+                or Vec2(circle.dxf.center).distance(member["center_mm"]) > TOL
+                or (key == "end_circle" and abs(2 * circle.dxf.radius - dia) > TOL)
+            ):
+                raise ValueError("凸台端圆或同心定位引用不符。")
+
+
 def verify_copies(doc, record, measured):
     wall = record.get("other_wall")
     if wall and abs(support(doc, {**record, "edge_a": wall, "edge_b": wall})[1] - measured) > TOL:
@@ -371,6 +422,8 @@ def verify_bolt_circle(doc, record):
 
 def verify_features(doc, record, kind, measured):
     verify_copies(doc, record, measured)
+    if "boss_witnesses" in record:
+        verify_bosses(doc, record, measured)
     if rings := record.get("circle_handles"):
         if record["edge_a"] not in rings or len(set(rings)) != record["count"]:
             raise ValueError("孔径数量或圆引用不符。")

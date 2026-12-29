@@ -157,6 +157,7 @@ class Selection:
         self.section_targets = []
         self.slots = []
         self.slot_groups = defaultdict(list)
+        self.boss_profiles = {}
         self.threads = []
         self.center_axes = {}
         self.repeats = {}
@@ -848,7 +849,7 @@ class Selection:
         round_axes = "XY" if any(i.get("rim_circle") for i in self.items) else outer_diameter(self, bands)
         for row in records:
             family = row["family"]
-            if family == "bosses" and boss(self, row, bands):
+            if family == "bosses" and boss(self, row, bands, faces):
                 continue
             if family == "through_steps" and through_step(self, row, faces):
                 continue

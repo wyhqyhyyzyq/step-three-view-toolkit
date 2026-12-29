@@ -4,10 +4,13 @@ import math
 from collections import defaultdict
 from dataclasses import dataclass
 
-from annotation import TOL, on_arc
+from annotation import TOL, on_arc, same_boss_profile
 from ezdxf.math import Vec2, Vec3
-from OCP.GeomAbs import GeomAbs_Cylinder
-from OCP.TopAbs import TopAbs_REVERSED
+from OCP.BRepAdaptor import BRepAdaptor_Curve
+from OCP.GeomAbs import GeomAbs_Circle, GeomAbs_Cylinder, GeomAbs_Plane
+from OCP.TopAbs import TopAbs_EDGE, TopAbs_REVERSED
+from OCP.TopoDS import TopoDS
+from project_step import shapes
 from recognition import HINT_MM, canonical, cylinder_ends, full_cylinder_area, planar_faces
 from section_choice import pair_in_section
 
@@ -148,6 +151,8 @@ def measured_boss(row, bands):
     """A named cylindrical face can belong to just one complete band."""
     params = row["parameters"]
     axis = Vec3(params["axis"])
+    if abs(axis.magnitude - 1) > TOL:
+        return None
     for band in bands:
         base, tip = sorted((band.start, band.end), key=axis.dot)
         height = base.distance(tip)
@@ -163,7 +168,43 @@ def measured_boss(row, bands):
     return None
 
 
-def boss(select, row, bands):
+def boss_ends(band, base, tip, faces):
+    """Trace both full rims to adjacent STEP faces, including split cylinders."""
+    axis = (tip - base).normalize()
+    turns = [0.0, 0.0]
+    ends = [{}, {}]
+    for index in band.faces:
+        for edge in shapes(faces[index][1], TopAbs_EDGE):
+            curve = BRepAdaptor_Curve(TopoDS.Edge(edge))
+            if curve.GetType() != GeomAbs_Circle:
+                continue
+            circle = curve.Circle()
+            center = Vec3(circle.Location().Coord())
+            k = int(center.distance(tip) <= TOL)
+            if (
+                center.distance((base, tip)[k]) > TOL
+                or abs(2 * circle.Radius() - band.diameter) > TOL
+                or axis.cross(circle.Axis().Direction().Coord()).magnitude > TOL
+            ):
+                return None
+            neighbors = [
+                (i, surface) for i, face, surface, _ in faces if i not in band.faces
+                and any(edge.IsSame(e) for e in shapes(face, TopAbs_EDGE))
+            ]
+            if len(neighbors) != 1:
+                return None
+            i, surface = neighbors[0]
+            if surface.GetType() == GeomAbs_Plane:
+                if axis.cross(surface.Plane().Axis().Direction().Coord()).magnitude > TOL:
+                    return None
+            ends[k][i] = surface.GetType().name.removeprefix("GeomAbs_")
+            turns[k] += curve.LastParameter() - curve.FirstParameter()
+    if any(abs(angle - math.tau) * band.diameter / 2 > TOL for angle in turns):
+        return None
+    return [[{"face": i, "type": kind} for i, kind in sorted(end.items())] for end in ends]
+
+
+def boss(select, row, bands, faces):
     measured = measured_boss(row, bands)
     if not measured:
         return False
@@ -172,8 +213,43 @@ def boss(select, row, bands):
     end = band.end_view(select.views)
     if not end or full_outline(end, band):
         return False
+    base = band.start if tip == band.end else band.end
+    rims = boss_ends(band, base, tip, faces)
+    if not rims:
+        return False
+    center = end.point(tip)
+    circles = [
+        c for c in end.circles
+        if Vec2(c.dxf.center).distance(center) <= TOL and abs(2 * c.dxf.radius - band.diameter) <= TOL
+    ]
+    if len(circles) != 1:
+        return False
+    handle = circles[0].dxf.handle
+    location = next(
+        ((key[0], fid) for pt, key, fid in select.located[end.name]
+         if key[1] == "center" and pt.distance(center) <= TOL), None
+    )
+    witness = dict(
+        feature=name, cylinder_faces=band.faces, end_faces=rims,
+        base_3d=list(base), tip_3d=list(tip), axis=list((tip - base).normalize()),
+        diameter_mm=band.diameter, height_mm=height, area_mm2=sum(faces[i][3] for i in band.faces),
+        end_view=end.name, end_circle=handle, center_mm=list(center),
+        location_circle=location[0] if location else handle,
+        location_source=location[1] if location else name,
+    )
+    planar = all(e["type"] == "Plane" for rim in rims for e in rim)
     for view, j, pair in band.side_views(select.views):
-        if not diameter(
+        key = view.name, pair[0][0], pair[1][0]
+        previous = select.boss_profiles.get(key)
+        if previous:
+            if not all(same_boss_profile(w, witness) for w in previous[0]["boss_witnesses"]):
+                continue
+            for item in previous:
+                item["sources"].append(name)
+                item["count"] = len(item["sources"])
+                item["boss_witnesses"].append(witness)
+            break
+        width = diameter(
             select,
             view,
             pair,
@@ -183,12 +259,14 @@ def boss(select, row, bands):
             [name],
             j,
             cylinder_face=band.faces[0],
-        ):
+            boss_witnesses=[witness],
+        )
+        if not width:
             return False
         h = pair[0][0]
-        select.linear(
+        length = select.linear(
             view,
-            name + " 凸台高度",
+            name + (" 凸台高度" if planar else " 凸台柱段长度"),
             1 - j,
             (h, "start"),
             (h, "end"),
@@ -196,13 +274,20 @@ def boss(select, row, bands):
             expected=height,
             sources=[name],
             cylinder_face=band.faces[0],
+            boss_witnesses=[witness],
         )
-        center = end.point(tip)
-        if not any(pt.distance(center) < TOL for pt, _, _ in select.located[end.name]):
-            edge = end.circle(center, band.diameter)
-            select.locate(end, center, (edge.dxf.handle, "center"), name)
-        return True
-    return False
+        if not length:
+            select.items.remove(width)
+            return False
+        select.boss_profiles[key] = (width, length)
+        break
+    else:
+        return False
+    if not location:
+        select.locate(end, center, (handle, "center"), name)
+    if not planar:
+        select.gaps.append(name + " 柱段端部存在过渡面，仅核直段长度，凸台总高需复核")
+    return True
 
 
 def measured_slot(row, faces):
