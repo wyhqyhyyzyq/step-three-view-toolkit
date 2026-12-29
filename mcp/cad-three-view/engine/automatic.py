@@ -655,8 +655,33 @@ def auto_job(req, stage):
             reroute_leaders(page.select.doc, page.layout, page.items)
         elif recovered is not None:
             reroute_leaders(doc, prepared[0], prepared[1])
-        items, derived_count = save_draft(select, meta, sections + local, stage, *prepared, crossings=crossings)
-        extra = save_extra(select, stage, folder, page, crossings=crossings) if page else None
+        supplement = page.sections if page else []
+        covered = {b["hole"] for s in sections + supplement + local for b in s["bores"]}
+        missing = [h["id"] for h in holes if h["id"] not in covered]
+        ordinary = single and not (gear or axial or path or threads)
+        pending_detail = detail = focus = None
+        with TemporaryDirectory(dir=stage) as tmp_detail:
+            if recovered is not None and ordinary and missing:
+                from assist import prepare_detail
+
+                pending_detail = prepare_detail(
+                    stage, Path(tmp_detail), select, shape, faces, holes, missing,
+                    prepared[1] + (page.items if page else []), len(sections + supplement), recovered,
+                )
+                if pending_detail:
+                    covered.update(pending_detail[1]["holes"])
+                    missing = [key for key in missing if key not in covered]
+            if ordinary:
+                from assist import finish_placements
+
+                main = Supplement(select, meta, sections + local, prepared[0], prepared[1])
+                focus = finish_placements(stage, main, page, pending_detail, missing, recovered, crossings)
+            items, derived_count = save_draft(select, meta, sections + local, stage, *prepared, crossings=crossings)
+            extra = save_extra(select, stage, folder, page, crossings=crossings) if page else None
+            if pending_detail:
+                from assist import save_detail
+
+                detail = save_detail(select, stage, Path(tmp_detail), pending_detail, crossings)
     if single and not path and not gear:
         all_items = items + (read(stage / "supplement_dimensions.json")["items"] if extra else [])
         # Keep a gap unless the supporting wall or the placed feature accounts for this level.
@@ -670,31 +695,12 @@ def auto_job(req, stage):
                 gaps[:] = [g for g in gaps if g != name + " 特征需单独复核"]
             if name + " 孔径" in drawn:
                 gaps[:] = [g for g in gaps if g != name + " 未找到沿孔轴的等径可见整圆，需辅助视图"]
-    supplement = extra["sections"] if extra else []
-    covered = {b["hole"] for s in sections + supplement + local for b in s["bores"]}
-    missing = [h["id"] for h in holes if h["id"] not in covered]
-    detail = focus = None
-    if req.get("assist") and single and not (gear or axial or path or threads):
-        from assist import add_detail, add_focus
-
-        if missing:
-            detail = add_detail(
-                stage, stage, select, shape, faces, holes, missing, all_items,
-                len(sections + supplement), crossings, recovered,
-            )
-            if detail:
-                covered.update(detail["holes"])
-                missing = [key for key in missing if key not in covered]
-                diameter_ids = {f.split()[0] for f in detail["features"] if f.endswith(" 孔径")}
-                for i, gap in enumerate(gaps):
-                    key = gap.split()[0]
-                    if key in diameter_ids and gap == key + " 未找到沿孔轴的等径可见整圆，需辅助视图":
-                        gaps[i] = key + " 附图已核实孔径，主图孔口被遮挡，仍需复核入口和定位"
-        focus = add_focus(stage, select, crossings)
-        if focus:
-            for feature in focus["features"]:
-                gaps.remove(feature + " 未能无冲突排布")
-                recovered.append(feature)
+    if detail:
+        diameter_ids = {f.split()[0] for f in detail["features"] if f.endswith(" 孔径")}
+        for i, gap in enumerate(gaps):
+            key = gap.split()[0]
+            if key in diameter_ids and gap == key + " 未找到沿孔轴的等径可见整圆，需辅助视图":
+                gaps[i] = key + " 附图已核实孔径，主图孔口被遮挡，仍需复核入口和定位"
     if missing:
         gaps.append("未通过过轴剖切与孔壁复核，需补剖视：" + "、".join(missing))
     if digest(source) != sha or geo["sha256"] != sha:

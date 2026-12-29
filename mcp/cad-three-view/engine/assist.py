@@ -44,9 +44,9 @@ def pending_diameters(rows, items):
                 }
 
 
-def add_detail(
+def prepare_detail(
     base,
-    stage,
+    folder,
     select,
     shape,
     faces,
@@ -54,7 +54,6 @@ def add_detail(
     missing,
     items,
     start,
-    crossings,
     recovered=None,
 ):
     rows = [r for r in holes if r["id"] in missing and "_bore_axis" in r]
@@ -71,43 +70,43 @@ def add_detail(
     chosen = {r["id"] for cut in cuts for r in cut.features}
     pending = [d for d in pending if d["sources"][0] in chosen]
     params = {r["id"]: r["parameters"] for r in rows}
-    with TemporaryDirectory(dir=stage) as tmp:
-        folder = Path(tmp)
-        page = extra_sheet(
-            select,
-            base,
-            folder,
-            cuts,
-            pending,
-            faces,
-            start,
-            [],
-            [],
-            set(),
-            detail=True,
-        )
-        if not page:
-            return None
-        proofs = [b for s in page.sections for b in s["bores"]]
-        proved = {b["hole"] for b in proofs}
-        if (
-            not proved
-            or any(not named_walls(b, params[b["hole"]]) for b in proofs)
-            or any(not set(d["sources"]) <= proved for d in page.items)
-        ):
-            raise ValueError("附图尺寸与实际过轴孔壁不符。")
-        unplaced = len(page.select.items) - len(page.items) + len(pending)
-        if recovered is not None:
-            page.recover(select, recovered)
-        page.layout.separate_counterbores(page.select.doc, page.items)
-        info = save_extra(
-            select, stage, folder, page, stem="detail", crossings=crossings
-        )
-        info["holes"] = sorted(proved)
-        for spec in pending:
-            select.gaps.append(spec["feature"] + " 附图未取得可标注的孔壁，需复核")
-        info["unplaced_count"] = unplaced
-        return info
+    page = extra_sheet(
+        select,
+        base,
+        folder,
+        cuts,
+        pending,
+        faces,
+        start,
+        [],
+        [],
+        set(),
+        detail=True,
+    )
+    if not page:
+        return None
+    proofs = [b for s in page.sections for b in s["bores"]]
+    proved = {b["hole"] for b in proofs}
+    if (
+        not proved
+        or any(not named_walls(b, params[b["hole"]]) for b in proofs)
+        or any(not set(d["sources"]) <= proved for d in page.items)
+    ):
+        raise ValueError("附图尺寸与实际过轴孔壁不符。")
+    unplaced = len(page.select.items) - len(page.items) + len(pending)
+    if recovered is not None:
+        page.recover(select, recovered)
+    page.layout.separate_counterbores(page.select.doc, page.items)
+    for spec in pending:
+        select.gaps.append(spec["feature"] + " 附图未取得可标注的孔壁，需复核")
+    return page, {"holes": sorted(proved), "unplaced_count": unplaced}
+
+
+def save_detail(select, stage, folder, prepared, crossings):
+    if not prepared:
+        return None
+    page, evidence = prepared
+    return save_extra(select, stage, folder, page, stem="detail", crossings=crossings) | evidence
 
 
 def section_job(req, stage):
@@ -159,9 +158,9 @@ def section_job(req, stage):
         + report.get("detail_section_count", 0)
     )
     crossings = []
-    info = add_detail(
-        base, stage, select, shape, faces, holes, [key], items, start, crossings
-    )
+    with TemporaryDirectory(dir=stage) as tmp:
+        pending = prepare_detail(base, Path(tmp), select, shape, faces, holes, [key], items, start)
+        info = save_detail(select, stage, Path(tmp), pending, crossings)
     if not info or key not in info["holes"]:
         raise ValueError(f"{key} 未取得可验证的过轴剖视，保留原图待核项。")
     if sha != digest(source) or req["review_sha256"] != digest(base / "review.json"):
@@ -252,3 +251,21 @@ def add_focus(stage, select, crossings):
         )
         info["parent"] = name
         return info
+
+
+def finish_placements(stage, main, supplement, pending, missing, recovered, crossings):
+    """Use measured sections first. Consider remaining unsectioned hole groups only."""
+    from circle_layout import blocked_groups, replace_group
+
+    select, layout, items = main.select, main.layout, main.items
+    other = (supplement.items if supplement else []) + (pending[0].items if pending else [])
+    unresolved = set(missing) - select.ambiguous_holes
+    groups = blocked_groups(select.doc, layout.scale, items, unresolved, other)
+    for group in groups:
+        replace_group(select.doc, layout, items, group)
+    focus = add_focus(stage, select, crossings) if recovered is not None else None
+    if focus:
+        for feature in focus["features"]:
+            select.gaps.remove(feature + " 未能无冲突排布")
+            recovered.append(feature)
+    return focus
