@@ -103,7 +103,7 @@ def draw_curve(layout, curve, layer):
     raise ValueError(f"未知曲线类型 {kind}")
 
 
-def project(source, destination, directions, *, loaded=None):
+def project(source, destination, directions, *, loaded=None, probed=None):
     digest = hashlib.sha256(source.read_bytes()).hexdigest()
     shape, source_units, volumes = loaded if loaded is not None else read_step(source)
     doc = ezdxf.new("R2018")
@@ -114,7 +114,9 @@ def project(source, destination, directions, *, loaded=None):
     doc.layers.new("OUTLINE", dxfattribs={"lineweight": 50})
     views, groups, bounds = {}, {}, {}
     for name, (normal, right) in directions.items():
-        curves = projected_curves(shape, normal, right)
+        curves = (probed or {}).get((normal, right))
+        if curves is None:
+            curves = projected_curves(shape, normal, right)
         groups[name] = []
         for visibility, layer in (("hidden", "HIDDEN"), ("visible", "OUTLINE")):
             for curve in curves[visibility]:

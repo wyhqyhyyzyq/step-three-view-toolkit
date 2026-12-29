@@ -32,6 +32,18 @@ Pair = tuple[float, float]
 Vector = tuple[float, float, float]
 
 
+class GearSpec(BaseModel):
+    """用户已确认的直齿圆柱齿轮设计数据。省略缺少依据的值。"""
+
+    model_config = ConfigDict(extra="forbid", allow_inf_nan=False, strict=True)
+    kind: Literal["external", "internal"] | None = None
+    teeth: int | None = Field(default=None, ge=6)
+    module_mm: float | None = Field(default=None, gt=0)
+    pitch_diameter_mm: float | None = Field(default=None, gt=0)
+    pressure_angle_deg: float | None = Field(default=None, gt=0, lt=90)
+    profile_shift: float | None = None
+
+
 class Dimension(BaseModel):
     """Use a visible DXF handle from the chosen view and a label position in A3 paper mm."""
     model_config = ConfigDict(extra="forbid", allow_inf_nan=False)
@@ -112,16 +124,22 @@ def default_mode() -> str:
 
 
 @server.tool(annotations=WRITE)
-def cad_auto_three_view(source: str, mode: Literal["quote", "professional"] | None = None,
-                        front: Vector | None = None, right: Vector | None = None) -> dict:
-    """仅给 source 即可生成第一角审图稿。partial 表示有缺项，projection_only 仅供查看投影。所有状态均需审图。"""
+def cad_auto_three_view(
+    source: str,
+    mode: Literal["quote", "professional"] | None = None,
+    front: Vector | None = None,
+    right: Vector | None = None,
+    gear: GearSpec | None = None,
+) -> dict:
+    """自动第一角审图稿。直齿圆柱齿轮可在 gear 中给出设计模数或分度圆直径。partial 有缺项，所有状态均需审图。"""
     path = source_file(source, {".step", ".stp"})
     if (front is None) != (right is None):
         raise ValueError("固定视向时请同时给出 front 和 right。")
     mode = mode or default_mode()
     if mode not in ("quote", "professional"):
         raise ValueError("请选择 quote 或 professional。")
-    return run_job("auto", {"source": str(path), "mode": mode, "front": front, "right": right})
+    data = GearSpec.model_validate(gear).model_dump(exclude_none=True) if gear is not None else None
+    return run_job("auto", {"source": str(path), "mode": mode, "front": front, "right": right, "gear": data})
 
 
 @server.tool(annotations=WRITE)

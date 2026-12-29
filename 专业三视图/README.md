@@ -1,5 +1,7 @@
 # 专业三视图
 
+**功能修改分支 · 基于 v2.1.1，未发布。** 原来逐齿投影的单件直齿圆柱齿轮现在按内、外齿绘制齿顶圆、分度圆和齿根圆，轴向剖切时轮齿留白。只有提供模数或分度圆直径才绘制分度圆。齿形、加工要求和动态关联仍需审图。[图样对照与复测](../docs/圆柱齿轮与特征标注.md)
+
 用于工程审图、技术沟通和加工前的图样核对。先核实模型、版本和设计依据，再用三视图、必要的剖视与详图交代结构。专业版同时检查尺寸来源、关联状态和打印后的可读性。
 
 [下载专业版 ZIP](https://github.com/wyhqyhyyzyq/step-three-view-toolkit/raw/refs/heads/main/downloads/v2.1.1/step-three-view-professional.zip) · [更新记录](../docs/更新记录.md) · [安装和自测](../docs/使用指南.md) · [专业制图技能](../.agents/skills/gbt-precision-drawing/SKILL.md)

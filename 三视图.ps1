@@ -1,7 +1,8 @@
 #requires -Version 7.0
 param(
     [Parameter(Mandatory, Position=0)][string]$Source,
-    [Parameter(Position=1)][ValidateSet('quote','professional')][string]$Mode
+    [Parameter(Position=1)][ValidateSet('quote','professional')][string]$Mode,
+    [string]$Gear
 )
 $ErrorActionPreference = 'Stop'
 $cad = Join-Path $PSScriptRoot 'mcp/cad-three-view'
@@ -44,6 +45,7 @@ if ($LASTEXITCODE) {
 
 $arguments = @($inputPath, '--workspace', $PSScriptRoot, '--auto')
 if ($Mode) { $arguments += $Mode.ToLowerInvariant() }
+if ($Gear) { $arguments += @('--gear', $Gear) }
 $output = & $python -X utf8 -B (Join-Path $cad 'project.py') @arguments
 if ($LASTEXITCODE) { exit $LASTEXITCODE }
 $result = $output | ConvertFrom-Json

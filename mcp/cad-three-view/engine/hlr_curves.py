@@ -3,10 +3,16 @@
 import json
 import math
 from collections import defaultdict
+from itertools import pairwise
 
 from OCP.BRepAdaptor import BRepAdaptor_Curve
 from OCP.BRepLib import BRepLib
-from OCP.GeomAbs import GeomAbs_BSplineCurve, GeomAbs_Circle, GeomAbs_Line
+from OCP.GeomAbs import (
+    GeomAbs_BSplineCurve,
+    GeomAbs_Circle,
+    GeomAbs_Ellipse,
+    GeomAbs_Line,
+)
 from OCP.TopAbs import TopAbs_EDGE
 from OCP.TopExp import TopExp_Explorer
 from OCP.TopoDS import TopoDS
@@ -98,9 +104,21 @@ def edge_item(e):
         else:
             pts.append(pb)
 
-    for j in range(8):
-        ua = u0 + (u1 - u0) * j / 8
-        ub = u0 + (u1 - u0) * (j + 1) / 8
+    knots = [u0 + (u1 - u0) * j / 8 for j in range(9)]
+    if kind == GeomAbs_Ellipse:
+        # Keep the actual stationary points in the editable polyline. For a
+        # rotated ellipse they normally lie between the tessellation knots.
+        ellipse = c.Ellipse()
+        x = ellipse.XAxis().Direction().Coord()
+        y = ellipse.YAxis().Direction().Coord()
+        for j in (0, 1):
+            t = math.atan2(ellipse.MinorRadius() * y[j], ellipse.MajorRadius() * x[j])
+            t = u0 + (t - u0) % math.pi
+            for value in (t, t + math.pi):
+                if u0 < value < u1 and all(abs(value - u) > 1e-12 for u in knots):
+                    knots.append(value)
+        knots.sort()
+    for ua, ub in pairwise(knots):
         split(ua, ub, xy(c.Value(ua)), xy(c.Value(ub)))
     return {"type": "polyline", "points": pts}
 

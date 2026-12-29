@@ -14,13 +14,20 @@ def main():
                         help="自动选视向、选尺寸和排版，省略模式时采用本包默认用途")
     parser.add_argument("--front", nargs=3, type=float)
     parser.add_argument("--right", nargs=3, type=float)
+    parser.add_argument("--gear", help="工作区内直齿圆柱齿轮设计数据 JSON 路径，与 --auto 合用")
     args = parser.parse_args()
     if not args.workspace.is_dir():
         parser.error("--workspace 必须指向已有目录。")
     server.WORKSPACE = args.workspace.resolve()
     try:
+        if args.gear and not args.auto:
+            parser.error("--gear 仅适用于 --auto。")
         if args.auto:
-            result = server.cad_auto_three_view(args.source, args.auto, args.front, args.right)
+            gear = None
+            if args.gear:
+                path = server.source_file(args.gear, {".json"})
+                gear = server.GearSpec.model_validate_json(path.read_text(encoding="utf-8-sig"))
+            result = server.cad_auto_three_view(args.source, args.auto, args.front, args.right, gear)
         else:
             result = server.cad_project_step(args.source, args.front or (0, -1, 0), args.right or (1, 0, 0))
     except ValueError as exc:

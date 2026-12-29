@@ -197,6 +197,26 @@ def choose_views(faces, records, request, path, shape):
         if abs(v.dot(front)) < 1e-8
     ]
     right = max(choices, key=lambda x: x[:3])[-1] if choices else min(axes, key=lambda a: abs(front.dot(a)))
+    # If all verified bores share a direction missed by all three views,
+    # use their actual inward cylinder normal. No extra HLR pass is needed.
+    if holes and all(abs(n.dot(holes[0][0])) > 1 - 1e-9 for n, _ in holes):
+        bore, params = holes[0]
+        if all(abs(bore.dot(a)) < 1 - 1e-9 for a in (front, right, front.cross(right))):
+            for i, face, s, _ in faces:
+                if s.GetType() != GeomAbs_Cylinder or face.Orientation() != TopAbs_REVERSED:
+                    continue
+                cyl = s.Cylinder()
+                n = Vec3(cyl.Axis().Direction().Coord())
+                if (
+                    abs(n.dot(bore)) < 1 - 1e-9
+                    or abs(cyl.Radius() * 2 - params["diameter"]) > 0.000005 + 1e-9
+                    or (Vec3(cyl.Location().Coord()) - Vec3(params["location"])).cross(n).magnitude > 1e-6
+                ):
+                    continue
+                n = -n if n.dot(bore) > 0 else n
+                x = right - n * right.dot(n)
+                if x.magnitude > 1e-6:
+                    return view_directions(n, x), {"method": "verified bore axis", "cylinder_face": i}
     right = (right - front * right.dot(front)).normalize()
     right, reversed_side = visible_side(shape, front, right, holes)
     return view_directions(front, right), {

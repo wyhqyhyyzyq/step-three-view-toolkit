@@ -34,18 +34,23 @@ def draw(doc, parent, loops, o, x, y, scale, letter, cy, caption_y, lettering):
         ).set_placement(point, align=TextEntityAlignment.MIDDLE_CENTER)
 
     caption(f"{letter}-{letter}", Vec2(321, caption_y) / scale)
-    at = parent.point(o).y
-    for side, station in [(-1, parent.lo.x), (1, parent.hi.x)]:
-        tip = Vec2(station + side * 6 / scale, at)
-        shaft = tip - Vec2(0, 7 / scale)
+    vertical = abs(y.dot(parent.geo["screen_up"])) > 1 - 1e-9
+    j = int(vertical)
+    at = parent.point(o)[1 - j]
+    along, arrow = (Vec2(0, 1), Vec2(1, 0)) if vertical else (Vec2(1, 0), Vec2(0, 1))
+    for side, station in [(-1, parent.lo[j]), (1, parent.hi[j])]:
+        tip = along * (station + side * 6 / scale) + arrow * at
+        shaft = tip - arrow * (7 / scale)
         m.add_line(
-            tip - Vec2(side * 3 / scale, 0), tip + Vec2(side * 6 / scale, 0), dxfattribs={"layer": "CUT"}
+            tip - along * (side * 3 / scale), tip + along * (side * 6 / scale), dxfattribs={"layer": "CUT"}
         )
         m.add_line(shaft, tip, dxfattribs={"layer": "CUT"})
         m.add_solid(
-            [tip, tip + Vec2(0.65, -4) / scale, tip + Vec2(-0.65, -4) / scale], dxfattribs={"layer": "CUT"}
+            [tip, tip + (along * 0.65 - arrow * 4) / scale, tip - (along * 0.65 + arrow * 4) / scale],
+            dxfattribs={"layer": "CUT"},
         )
-        caption(letter, tip + Vec2(side * (4.5 if lettering < 0 else 3), lettering) / scale)
+        delta = Vec2(4.5, side * 3) if vertical else Vec2(side * (4.5 if lettering < 0 else 3), lettering)
+        caption(letter, tip + delta / scale)
     p, q = lo + offset, hi + offset
     result = SimpleNamespace(
         name="section_" + letter,
@@ -58,6 +63,7 @@ def draw(doc, parent, loops, o, x, y, scale, letter, cy, caption_y, lettering):
     result.evidence = {
         "id": f"{letter}-{letter}",
         "parent": parent.name,
+        "cut_orientation": "vertical" if vertical else "horizontal",
         "origin_3d": list(o),
         "normal_toward_viewer": list(x.cross(y)),
         "screen_right": list(x),
@@ -108,6 +114,8 @@ def mark_pair(select, v, pair, j, side, old, cylinder):
     )
     if result:
         result["plan_hints"] = old["plan_hints"]
+        if old.get("equally_spaced"):
+            result["equally_spaced"] = True
     return result
 
 
@@ -323,8 +331,16 @@ def letter_offset(select, cut, cuts):
 def draw_sections(select, cuts, old, faces, axial, holes, start=0):
     letters = "ABCD"[start:]
     locations = [(87, 129)] if len(cuts) == 1 else [(110, 142), (60, 92)]
+    thin = (
+        len(cuts) == 2
+        and max(c.height for c in cuts) <= 18
+        and any(h["parameters"].get("cbore") for c in cuts for h in c.features)
+    )
     if start:
-        locations = [(151, 257)] if len(cuts) == 1 else [(202, 257), (96, 149)]
+        locations = [(151, 257)] if len(cuts) == 1 else [(202, 257), (99, 149)]
+    elif thin:
+        # Keep a lane on each side for a bore and a seat on opposite ends.
+        locations = [(117, 142), (67, 92)]
     elif len(cuts) == 2 and cuts[1].height > 24.01:
         locations = [(122, 154), (66, 104)]
     sections = []
@@ -345,5 +361,5 @@ def draw_sections(select, cuts, old, faces, axial, holes, start=0):
             axial_dimensions(select, sec, faces, o, x, old, holes)
             section_details(select, sec, faces, o, x)
             break
-        mark_bores(select, sec, faces, cut, old, len(cuts) > 1)
+        mark_bores(select, sec, faces, cut, old, len(cuts) > 1 and not start and not thin)
     return sections

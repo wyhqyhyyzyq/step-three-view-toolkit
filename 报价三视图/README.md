@@ -1,5 +1,7 @@
 # 报价三视图
 
+**功能修改分支 · 基于 v2.1.1，未发布。** 原来内齿圈只标两个外形跨度和厚度。现在分别标齿顶内径、外径和齿宽，净体积仍按完整带齿实体积分。设计模数与未确认的加工条件须另核。[图样对照与复测](../docs/圆柱齿轮与特征标注.md)
+
 用于询价、核料和加工难度判断。将影响材料用量、装夹或工序的几何信息放在一张主图上。交付内容包括三视图和测量记录，价格、费率和采购余量由报价人员另行确认。
 
 [下载报价版 ZIP](https://github.com/wyhqyhyyzyq/step-three-view-toolkit/raw/refs/heads/main/downloads/v2.1.1/step-three-view-quote.zip) · [更新记录](../docs/更新记录.md) · [安装和自测](../docs/使用指南.md) · [报价技能](../.agents/skills/mechanical-quote-essentials/SKILL.md)

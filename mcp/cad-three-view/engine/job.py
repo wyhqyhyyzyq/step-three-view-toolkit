@@ -100,8 +100,12 @@ def sheet_layout(bounds, auto, section, perpendicular_bores, cuts):
     if cuts:
         name = cuts[0].parent.name
         xmin, ymin, xmax, ymax = bounds[name]
+        if min(c.height for c in cuts) <= 0 or cuts[0].parent.scale <= 0 or xmax <= xmin or ymax <= ymin:
+            raise ValueError("补页断面或母视图范围无效。")
         height = max(c.height for c in cuts) / cuts[0].parent.scale
-        room = 135 if len(cuts) == 1 else 55
+        # Complementary cuts occupy distinct 100 mm rows on the supplement.
+        cross = any(abs(c.y.dot(c.parent.geo["screen_up"])) > 1 - 1e-9 for c in cuts)
+        room = 135 if len(cuts) == 1 else (80 if cross else 55)
         scale = drawing_scale(min(143 / (xmax-xmin), 164 / (ymax-ymin), room / height))
         return scale, {name: (123 - scale * (xmin+xmax)/2, 151 - scale * (ymin+ymax)/2)}
 
