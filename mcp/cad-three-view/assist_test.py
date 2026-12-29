@@ -240,6 +240,12 @@ class RecoveryChecks(unittest.TestCase):
             self.assertEqual(len(doc.modelspace().query('LINE[layer=="CENTER"]')), 4)
 
     def test_reroute_preserves_real_witnesses(self):
+        self.route_fixture(False)
+
+    def test_reroute_rejects_a_new_outline_through_a_clear_arrow(self):
+        self.route_fixture(True)
+
+    def route_fixture(self, obstructed):
         doc = ezdxf.new("R2018", units=4)
         draw_frame(doc, {"sha256": "0" * 64, "net_volume_mm3": 1}, 1, auto=True)
         doc.layers.new("OUTLINE")
@@ -250,6 +256,10 @@ class RecoveryChecks(unittest.TestCase):
         rim = model.add_circle(
             (140, 145), 25.4 / 6, dxfattribs={"layer": "OUTLINE"}
         ).dxf.handle
+        if obstructed:
+            # Neighbour across the previous cheapest ray, well away from its leader stem.
+            target = Vec2(140, 145) + Vec2.from_deg_angle(200, 25.4 / 6 + 2)
+            model.add_circle(target, 0.65, dxfattribs={"layer": "OUTLINE"})
         items = [
             {
                 "view": "front",

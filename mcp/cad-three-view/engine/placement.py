@@ -195,6 +195,9 @@ class VisibleInk:
         inner = tips.buffer(-0.001)
         return sorted(self.edges[i].dxf.handle for i in self.tree.query(inner, predicate="intersects"))
 
+    def unobstructed(self, item, lines, arrows):
+        return not self.hits(arrows)
+
 
 class Layout:
     def __init__(self, doc, scale, limits):
@@ -323,8 +326,8 @@ class Layout:
                 raise ValueError("同侧包含尺寸的内外顺序不符。")
             self.spans.setdefault(ruler[0], []).append(ruler[1])
 
-    def place(self, doc, spec, *, refine=False, previous=None):
-        item = self.plan(doc, spec, refine=refine, previous=previous)
+    def place(self, doc, spec, *, refine=False, previous=None, accept=None):
+        item = self.plan(doc, spec, refine=refine, previous=previous, accept=accept)
         if item:
             item["dimension_handle"] = create(doc, item, self.scale).dxf.handle
         return item
@@ -470,6 +473,7 @@ class Layout:
         shapes = [geometry(doc.entitydb[d["dimension_handle"]], self.scale) for d in items]
         lines = [s[1] for s in shapes]
         pairs, arrows = linear_pairs(items, lines), arrow_pairs(shapes)
+        visible = None
         for i, old in enumerate(items):
             if not pairs and not arrows:
                 break
@@ -485,7 +489,9 @@ class Layout:
             else:
                 # A replacement leader must miss the ink of every other dimension.
                 opts = trial.routes(doc, old, self.limits[old["view"]], set(), 0)
-                moved = trial.plan(doc, old, options=opts, leaders=lines[:i] + lines[i + 1:])
+                visible = visible or VisibleInk(doc, self.scale)
+                moved = trial.plan(doc, old, options=opts, leaders=lines[:i] + lines[i + 1:],
+                                   accept=visible.unobstructed if not visible.hits(shapes[i][2]) else None)
             if not moved:
                 continue
             new_lines = trial.ink[-2]
@@ -816,6 +822,7 @@ def reroute_leaders(doc, layout, items, *, transfer=None):
     linear, leaders = sorted(targets - radial), sorted(radial)
     order = linear + leaders if transfer else leaders + linear
     empty = Layout(doc, layout.scale, layout.limits)
+    visible = VisibleInk(doc, layout.scale)
     for i in order:
         spec = items[i]
         if i not in radial and spec["kind"] not in ("horizontal", "vertical"):
@@ -836,7 +843,8 @@ def reroute_leaders(doc, layout, items, *, transfer=None):
             trial.ink.extend((lines, arrows))
         trial.refresh()
         prior = shapes[i][1], None if i in radial else leaders, kinds
-        replacement = trial.place(doc, spec, previous=prior)
+        guard = visible.unobstructed if i in radial and not visible.hits(shapes[i][2]) else None
+        replacement = trial.place(doc, spec, previous=prior, accept=guard)
         if replacement:
             remove_dimension(doc, spec)
             items[i] = replacement
