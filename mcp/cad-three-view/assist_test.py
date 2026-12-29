@@ -245,7 +245,10 @@ class RecoveryChecks(unittest.TestCase):
     def test_reroute_rejects_a_new_outline_through_a_clear_arrow(self):
         self.route_fixture(True)
 
-    def route_fixture(self, obstructed):
+    def test_reroute_does_not_turn_a_printed_overlap_into_a_deeper_hit(self):
+        self.route_fixture(True, printed=True)
+
+    def route_fixture(self, obstructed, printed=False):
         doc = ezdxf.new("R2018", units=4)
         draw_frame(doc, {"sha256": "0" * 64, "net_volume_mm3": 1}, 1, auto=True)
         doc.layers.new("OUTLINE")
@@ -260,6 +263,10 @@ class RecoveryChecks(unittest.TestCase):
             # Neighbour across the previous cheapest ray, well away from its leader stem.
             target = Vec2(140, 145) + Vec2.from_deg_angle(200, 25.4 / 6 + 2)
             model.add_circle(target, 0.65, dxfattribs={"layer": "OUTLINE"})
+        if printed:
+            # The current arrow is clear of the centreline but overlaps the printed stroke.
+            model.add_circle((140 + 25.4 / 6 + 4 + 1 + 0.125, 145), 1,
+                             dxfattribs={"layer": "OUTLINE", "lineweight": 50})
         items = [
             {
                 "view": "front",
@@ -284,7 +291,11 @@ class RecoveryChecks(unittest.TestCase):
             verify(doc, spec)
         limits = {"front": (125, 85, 180, 245)}
         layout = Layout(doc, 1, limits)
-        self.assertEqual(len(layout.check_saved(doc, items)), 1)
+        hits = layout.check_saved(doc, items)
+        self.assertEqual(len(hits), 2 if printed else 1)
+        if printed:
+            [contact] = [h for h in hits if h["kind"] == "outline"]
+            self.assertAlmostEqual(contact["circle_gap_mm"], -0.125)
         reroute_leaders(doc, layout, items)
         with TemporaryDirectory() as tmp:
             path = Path(tmp) / "fixed.dxf"

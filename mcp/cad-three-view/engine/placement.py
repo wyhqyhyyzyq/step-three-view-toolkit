@@ -237,8 +237,16 @@ class VisibleInk:
                     hits[handle] = min(hits.get(handle, 0.0), gap)
         return hits
 
-    def unobstructed(self, item, lines, arrows):
-        return not self.hits(arrows, item)
+    def replacement_guard(self, prior, tips):
+        # Existing open-curve hits may be reduced while resolving a crossing.
+        # A printed-circle overlap never licenses a new obstructed route.
+        limit = sum(value is None for value in self.hits(tips, prior).values())
+
+        def accept(item, lines, arrows):
+            hits = self.hits(arrows, item)
+            return len(hits) <= limit and all(value is None for value in hits.values())
+
+        return accept
 
 
 class Layout:
@@ -533,7 +541,7 @@ class Layout:
                 opts = trial.routes(doc, old, self.limits[old["view"]], set(), 0)
                 visible = visible or VisibleInk(doc, self.scale)
                 moved = trial.plan(doc, old, options=opts, leaders=lines[:i] + lines[i + 1:],
-                                   accept=visible.unobstructed if not visible.hits(shapes[i][2], old) else None)
+                                   accept=visible.replacement_guard(old, shapes[i][2]))
             if not moved:
                 continue
             new_lines = trial.ink[-2]
@@ -887,7 +895,7 @@ def reroute_leaders(doc, layout, items, *, transfer=None):
             trial.ink.extend((lines, arrows))
         trial.refresh()
         prior = shapes[i][1], None if i in radial else leaders, kinds
-        guard = visible.unobstructed if i in radial and not visible.hits(shapes[i][2], spec) else None
+        guard = visible.replacement_guard(spec, shapes[i][2]) if i in radial else None
         replacement = trial.place(doc, spec, previous=prior, accept=guard)
         if replacement:
             remove_dimension(doc, spec)

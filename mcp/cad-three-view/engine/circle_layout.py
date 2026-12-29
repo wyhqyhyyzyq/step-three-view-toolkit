@@ -5,6 +5,7 @@ from collections import defaultdict
 
 import pymupdf
 from annotation import TOL
+from ezdxf.addons.drawing import RenderContext
 from placement import VisibleInk, geometry, ruling
 from shapely import STRtree
 
@@ -118,12 +119,7 @@ def rings(doc, group):
 
 def minimum_gap(doc, scale, group):
     """Net gap on paper in mm after both half lineweights, not a model tolerance."""
-    def width(edge):
-        pen = edge.dxf.lineweight
-        if pen < 0:
-            pen = doc.layers.get(edge.dxf.layer).dxf.lineweight
-        return pen / 100
-
+    width = RenderContext(doc).resolve_lineweight
     return min(
         scale * (outer.dxf.radius - inner.dxf.radius) - (width(inner) + width(outer)) / 2
         for inner, outer in rings(doc, group)

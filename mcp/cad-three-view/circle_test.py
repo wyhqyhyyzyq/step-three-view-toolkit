@@ -14,7 +14,7 @@ sys.path.insert(0, str(Path(__file__).resolve().parent / "engine"))
 from annotation import create, verify
 from assist import finish_placements
 from automatic import Selection, Supplement, View
-from circle_layout import blocked_groups, replace_group
+from circle_layout import blocked_groups, minimum_gap, replace_group
 from job import draw_frame, read, write
 from placement import Layout
 
@@ -58,6 +58,17 @@ def ring_page(scale=0.5, outer=True, stage=None):
 
 
 class CircleTests(unittest.TestCase):
+    def test_ring_gap_uses_the_same_printed_weights_as_arrows(self):
+        doc, layout, group = ring_page()
+        inner = doc.entitydb[group[0]["edge_a"]]
+        outer = doc.entitydb[group[1]["edge_a"]]
+        radius_gap = layout.scale * (outer.dxf.radius - inner.dxf.radius)
+        self.assertAlmostEqual(minimum_gap(doc, layout.scale, group), radius_gap - 0.50)
+        inner.dxf.lineweight = 18
+        self.assertAlmostEqual(minimum_gap(doc, layout.scale, group), radius_gap - (0.18 + 0.50) / 2)
+        outer.dxf.lineweight = -3  # DXF default, independent of the 0.50 mm layer
+        self.assertAlmostEqual(minimum_gap(doc, layout.scale, group), radius_gap - (0.18 + 0.25) / 2)
+
     def test_projected_circle_spans_are_linear_and_traceable(self):
         doc, layout, items = ring_page()
         [group] = blocked_groups(doc, layout.scale, items, {"holes/1"})
