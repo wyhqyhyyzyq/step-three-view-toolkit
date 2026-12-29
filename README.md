@@ -14,7 +14,7 @@
 
 完整仓库默认报价模式，两个 ZIP 各自采用对应模式。需要指定用途时在路径后面加 `quote` 或 `professional`。运行结束后打开打印出的 `sheet.pdf` 和 `review.json`。如果另有 `supplement.pdf`，两页要一起看。有缺项先补核，只有投影时须另做零件标注。所有结果都需要工程师审图。
 
-[36 组回归与公开样件对照](docs/回测与代码审查.md) · [机器可读结果](docs/verification.json) · [版本记录](docs/更新记录.md)
+[36 组回归与公开样件对照](docs/回测与代码审查.md) · [机器可读结果](docs/verification.json) · [版本记录](docs/更新记录.md) · [发布核对与安装板复现](docs/v2.1.1/发布核对.md)
 
 ## 实际出图
 
