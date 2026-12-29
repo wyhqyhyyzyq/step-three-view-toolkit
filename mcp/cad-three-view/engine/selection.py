@@ -2,7 +2,7 @@
 
 from collections import Counter, defaultdict
 
-from annotation import EXTREMA, TOL, on_arc, support, witness
+from annotation import EXTREMA, TOL, display_mm, on_arc, support, witness
 from compact import group_stations, stations_with_pitch
 from ezdxf.math import Vec2, Vec3
 from machining import bolt_circle, boss, cylinders, measured_slot, outer_diameter, through_step
@@ -156,6 +156,7 @@ class Selection:
         self.hole_groups = []
         self.section_targets = []
         self.slots = []
+        self.slot_groups = defaultdict(list)
         self.threads = []
         self.center_axes = {}
         self.repeats = {}
@@ -564,7 +565,16 @@ class Selection:
                 continue
             self.slots.append((row, v))
             h, k = [e.dxf.handle for e in arcs]
-            group = (j, *(round(n, 7) for n in (a[j], b[j], r, p["d_lo"], p["d_hi"])))
+            # Like hole rows, compare with the first measured station. A
+            # decimal bucket can split equal slots after a STEP transform.
+            groups = self.slot_groups[v.name, j, display_mm(p["length"]), display_mm(p["width"])]
+            actual = (a[j], b[j], p["length"], p["width"], p["d_lo"], p["d_hi"])
+            for group in groups:
+                if all(abs(m - n) <= TOL for m, n in zip(actual, group, strict=True)):
+                    break
+            else:
+                groups.append(actual)
+                group = actual
             self.linear(
                 v,
                 fid + " 槽长",

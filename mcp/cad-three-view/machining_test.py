@@ -304,15 +304,20 @@ class MachinedFeatures(unittest.TestCase):
                     self.assertTrue(any(e.dxf.layer == "HIDDEN_REF" and
                                         omitted.get(e.dxf.handle) == section["id"] + "/" + name for e in lines))
 
-    def test_fractional_slot_walls_in_both_sections(self):
+    @staticmethod
+    def two_slots(shift=0, width_delta=0):
         u = 25.4 / 3
         shape = box(92, 56, u)
-        for y in (13, 38):
-            tool = box(2 * u, u, u + 2, (27, y - u / 2, -1))
-            for x in (27, 27 + 2 * u):
-                tool = fuse(tool, cylinder(x, y, -1, u / 2, u + 2))
+        for y, start, width in ((13, 27, u), (38, 27 + shift, u + width_delta)):
+            tool = box(2 * u, width, u + 2, (start, y - width / 2, -1))
+            for x in (start, start + 2 * u):
+                tool = fuse(tool, cylinder(x, y, -1, width / 2, u + 2))
             shape = cut(shape, tool)
-        self.draw(shape, "professional", front=None)
+        return shape
+
+    def test_fractional_slot_walls_in_both_sections(self):
+        u = 25.4 / 3
+        self.draw(self.two_slots(), "professional", front=None)
         self.assertIn("2×25.40", self.labels)
         self.assertIn("2×8.47", self.labels)
         self.assertEqual(len(self.report["sections"]), 2)
@@ -322,6 +327,19 @@ class MachinedFeatures(unittest.TestCase):
             self.assertAlmostEqual(slot["width_mm"], u)
             self.assertAlmostEqual(slot["span_mm"], 3 * u)
             self.assertAlmostEqual(math.dist(*slot["ends_3d"]), u)
+
+    def test_slot_groups_compare_actual_endpoints_and_widths(self):
+        for shift, width, copies in ((1.67e-7, 0, 2), (2e-6, 0, 1), (0, 2e-6, 1)):
+            with self.subTest(shift=shift, width=width):
+                self.draw(self.two_slots(shift, width), "professional", front=None)
+                for label in ("槽长", "槽宽"):
+                    dims = [d for d in self.items + self.extra if d["feature"].endswith(label)]
+                    self.assertEqual(len(dims), 2 // copies)
+                    self.assertEqual({s for d in dims for s in d["sources"]}, {"slots/0", "slots/1"})
+                    for d in dims:
+                        self.assertEqual(d.get("count", 1), copies)
+                        self.assertEqual(len(d.get("copies", [])), copies - 1)
+                        verify(self.file if d in self.items else self.supplement, d)
 
     def test_fractional_pocket_with_and_without_bores(self):
         u = 25.4 / 3
