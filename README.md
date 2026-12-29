@@ -30,7 +30,7 @@
 
 ## 一条命令生成审图稿
 
-在解压目录打开 PowerShell 7。把 STEP/STP 放到 `input` 文件夹，替换下面的文件名。首次使用需安装 64 位 Python 3.12 和 `py` 启动器，脚本会在本目录准备依赖。以后可以离线运行，无需 AI、API 密钥或桌面 CAD。
+在解压目录打开 PowerShell。推荐使用 PowerShell 7。验收时，Windows PowerShell 5.1 也已跑通 v3.0.0 报价版启动脚本。把 STEP/STP 放到 `input` 文件夹，替换下面的文件名。首次使用需安装 64 位 Python 3.12 和 `py` 启动器，脚本会在本目录准备依赖。以后可以离线运行，无需 AI、API 密钥或桌面 CAD。
 
 ```powershell
 .\三视图.ps1 ".\input\零件.stp"

@@ -16,7 +16,7 @@ v2.1.2 为本地候选版。V3 保留其沉孔、投影和数字显示修复，�
 
 ## 运行方式
 
-在程序根目录用 PowerShell 7 执行 `.\三视图.ps1 ".\input\part.stp" quote`。首次使用会准备依赖。主图和补页一起核对，查阅 `review.json` 中的遗漏与警告。
+建议在程序根目录用 PowerShell 7 执行 `.\三视图.ps1 ".\input\part.stp" quote`。首次使用会准备依赖。主图和补页一起核对，查阅 `review.json` 中的遗漏与警告。
 
 ## 可以直接发给助手
 
