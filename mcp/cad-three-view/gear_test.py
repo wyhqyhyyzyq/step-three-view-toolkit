@@ -37,6 +37,7 @@ sys.path.insert(0, str(Path(__file__).resolve().parent / "engine"))
 from automatic import auto_job
 from gear_drawing import verify_gear
 from job import read
+from sections import draw
 
 
 def wheel(internal=False, z=24, damaged=False, key=False, notch=False, twist=False):
@@ -82,6 +83,10 @@ def wheel(internal=False, z=24, damaged=False, key=False, notch=False, twist=Fal
     return cut(body, box(4, 9, 20, (-2, 0, -1))) if key else body
 
 
+def obscured_wheel():
+    return cut(fuse(wheel(), cylinder(0, 0, 15, 34, 3)), cylinder(0, 0, -1, 7, 25))
+
+
 class GearDrawings(unittest.TestCase):
     def run_part(self, body, **extras):
         temp = TemporaryDirectory()
@@ -93,6 +98,7 @@ class GearDrawings(unittest.TestCase):
         out.mkdir()
         auto_job({"source": source, "mode": "professional", **extras}, out)
         self.review = read(out / "review.json")
+        self.stage = out
         self.file = ezdxf.readfile(out / "sheet.dxf")
         self.items = read(out / "dimensions.json")["items"]
         self.labels = [i["displayed"][0] for i in self.items]
@@ -228,7 +234,7 @@ class GearDrawings(unittest.TestCase):
                 self.run_part(wheel(), gear={"module_mm": 2})
 
     def test_flange_obscuring_teeth_falls_back_only_without_design(self):
-        body = cut(fuse(wheel(), cylinder(0, 0, 15, 34, 3)), cylinder(0, 0, -1, 7, 25))
+        body = obscured_wheel()
         self.assertIsNone(self.run_part(body))
         self.assertTrue(any("回退普通三视图" in g and "齿顶圆" in g for g in self.review["coverage_gaps"]))
         self.assertEqual(self.review["draft_state"], "partial")
@@ -238,6 +244,27 @@ class GearDrawings(unittest.TestCase):
         self.assertTrue(any(t.dxf.text == "机械零件三视图" for t in self.file.modelspace().query("TEXT")))
         with self.assertRaisesRegex(ValueError, "齿顶圆"):
             self.run_part(body, gear={"module_mm": 2})
+
+    def test_implicit_empty_or_overflowing_section_restarts_from_source(self):
+        # Shift only the cut on paper. The real section fits at both stations,
+        # but the real tips would reach 45.25 or 119.25 mm respectively.
+        for station in (None, 71.25, 93.25):
+            def at_limit(doc, cut, scale, letter, cy, caption, lettering):
+                if station is not None:
+                    return draw(doc, cut, scale, letter, station, caption, lettering)
+
+            with self.subTest(station=station), patch("gear_drawing.draw", side_effect=at_limit):
+                self.assertIsNone(self.run_part(wheel()))
+                reason = "剖切方向不符" if station is None else "齿顶超出剖面范围"
+                self.assertTrue(any(reason in g and "回退普通三视图" in g for g in self.review["coverage_gaps"]))
+                self.assertIn("quiddity", self.review["engines"])
+                self.assertFalse(any(p.is_dir() for p in self.stage.iterdir()))
+                for name in ("geometry.json", "sheet_data.json", "review.json"):
+                    self.assertNotIn("gear", read(self.stage / name))
+                for name in ("projection.dxf", "base.dxf", "sheet.dxf"):
+                    doc = ezdxf.readfile(self.stage / name)
+                    self.assertFalse(any(layer.dxf.name.startswith("GEAR_") for layer in doc.layers))
+                    self.assertFalse(any("齿轮" in t.dxf.text for t in doc.modelspace().query("TEXT")))
 
     def test_failed_gear_projection_obeys_the_same_contract(self):
         with patch("gear_drawing.projections", side_effect=ValueError("齿圈投影不完整")):
@@ -290,6 +317,18 @@ class GearTransport(unittest.IsolatedAsyncioTestCase):
                 for bad in ({"teeth": 37}, {"module_mm": -1}, {"kind": "helical"}, {"angle": 20}):
                     denied = await session.call_tool(tool.name, {**req, "gear": bad})
                     self.assertTrue(denied.isError)
+                # A valid explicit design can still fail late, after gear projection.
+                blocked = root / "flange.step"
+                save(obscured_wheel(), blocked)
+                snapshot = {p: hashlib.sha256(p.read_bytes()).digest()
+                            for p in (root / "output").rglob("*") if p.is_file()}
+                denied = await session.call_tool(tool.name, {
+                    **req, "source": blocked.name, "gear": {"module_mm": 2},
+                })
+                self.assertTrue(denied.isError)
+                self.assertIn("齿顶圆", denied.content[0].text)
+                self.assertEqual(snapshot, {p: hashlib.sha256(p.read_bytes()).digest()
+                                            for p in (root / "output").rglob("*") if p.is_file()})
                 self.assertEqual(before, set((root / "output").iterdir()))
                 self.assertEqual(hashlib.sha256(path.read_bytes()).hexdigest(), digest)
 
