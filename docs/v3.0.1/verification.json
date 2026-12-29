@@ -1,0 +1,463 @@
+{
+  "version": "3.0.1",
+  "mode": "professional",
+  "assist": false,
+  "obstruction_order": [
+    "leader",
+    "linear",
+    "arrow",
+    "outline"
+  ],
+  "public_cases": {
+    "AS1": {
+      "counts": {
+        "dimension_count": 0,
+        "supplement_dimension_count": 0,
+        "section_count": 0,
+        "supplement_section_count": 0,
+        "gap_count": 1,
+        "unplaced_count": 0,
+        "derived_count": 0,
+        "local_section_count": 0,
+        "sectioned_hole_count": 0,
+        "hidden_line_count": 850,
+        "omitted_hidden_line_count": 0
+      },
+      "focus_dimension_count": 0,
+      "obstructions": [
+        0,
+        0,
+        0,
+        0
+      ],
+      "dimension_sha256": "5e380f50e5de581cb7ebc8b7f17ea8635a3150e139de8f9132d097a0d29ebb4b",
+      "extra_sha256": null,
+      "focus_sha256": null
+    },
+    "AS1small": {
+      "counts": {
+        "dimension_count": 0,
+        "supplement_dimension_count": 0,
+        "section_count": 0,
+        "supplement_section_count": 0,
+        "gap_count": 1,
+        "unplaced_count": 0,
+        "derived_count": 0,
+        "local_section_count": 0,
+        "sectioned_hole_count": 0,
+        "hidden_line_count": 269,
+        "omitted_hidden_line_count": 0
+      },
+      "focus_dimension_count": 0,
+      "obstructions": [
+        0,
+        0,
+        0,
+        0
+      ],
+      "dimension_sha256": "d73137b2c86a33b155c9017ab13bc183d8f199079f280341c406e9027c49ab32",
+      "extra_sha256": null,
+      "focus_sha256": null
+    },
+    "CTC01": {
+      "counts": {
+        "dimension_count": 23,
+        "supplement_dimension_count": 1,
+        "section_count": 2,
+        "supplement_section_count": 1,
+        "gap_count": 79,
+        "unplaced_count": 0,
+        "derived_count": 0,
+        "local_section_count": 0,
+        "sectioned_hole_count": 6,
+        "hidden_line_count": 173,
+        "omitted_hidden_line_count": 545
+      },
+      "focus_dimension_count": 0,
+      "obstructions": [
+        2,
+        0,
+        2,
+        1
+      ],
+      "dimension_sha256": "0a31a210c94230bf26f62ef411f409905a0f1b9fc81aefdbfddc7181a296e6e3",
+      "extra_sha256": "f173e0be7d14b9d12374e87e61668defc4bc2c2802f2cf7259219589a4b64d08",
+      "focus_sha256": null
+    },
+    "CTC02": {
+      "counts": {
+        "dimension_count": 44,
+        "supplement_dimension_count": 21,
+        "section_count": 0,
+        "supplement_section_count": 1,
+        "gap_count": 231,
+        "unplaced_count": 0,
+        "derived_count": 0,
+        "local_section_count": 0,
+        "sectioned_hole_count": 0,
+        "hidden_line_count": 1490,
+        "omitted_hidden_line_count": 915
+      },
+      "focus_dimension_count": 0,
+      "obstructions": [
+        8,
+        0,
+        10,
+        13
+      ],
+      "dimension_sha256": "bea16f362fe458d0f0797e27604d5662fb9c705a6f29250c0335d5329a11e1ee",
+      "extra_sha256": "16fbbdffc748378b60519831a4639337adeb590eea8e0c497c60d3e08035b9d5",
+      "focus_sha256": null
+    },
+    "CTC03": {
+      "counts": {
+        "dimension_count": 25,
+        "supplement_dimension_count": 1,
+        "section_count": 2,
+        "supplement_section_count": 1,
+        "gap_count": 58,
+        "unplaced_count": 0,
+        "derived_count": 0,
+        "local_section_count": 0,
+        "sectioned_hole_count": 7,
+        "hidden_line_count": 226,
+        "omitted_hidden_line_count": 636
+      },
+      "focus_dimension_count": 0,
+      "obstructions": [
+        3,
+        0,
+        1,
+        1
+      ],
+      "dimension_sha256": "6bf1f62fbf67da29cb73e1fb4ba768975a338e3a8b41b8b25aa8a4c27bc0f7e0",
+      "extra_sha256": "dacbba3f68e43608a968f559f1069c080d197b5f00cee50d3e88b59983237b49",
+      "focus_sha256": null
+    },
+    "CTC04": {
+      "counts": {
+        "dimension_count": 49,
+        "supplement_dimension_count": 7,
+        "section_count": 2,
+        "supplement_section_count": 2,
+        "gap_count": 189,
+        "unplaced_count": 1,
+        "derived_count": 0,
+        "local_section_count": 0,
+        "sectioned_hole_count": 15,
+        "hidden_line_count": 798,
+        "omitted_hidden_line_count": 1224
+      },
+      "focus_dimension_count": 0,
+      "obstructions": [
+        11,
+        0,
+        4,
+        16
+      ],
+      "dimension_sha256": "e7f32831d000c32fce8093cf3e7e2c771855a9bc05f888850805eb7048ec94d6",
+      "extra_sha256": "449c7d1b2f86006709223d691f6f4f7c81de1338fce1545819ce9cd9d60f3188",
+      "focus_sha256": null
+    },
+    "CTC05": {
+      "counts": {
+        "dimension_count": 21,
+        "supplement_dimension_count": 4,
+        "section_count": 1,
+        "supplement_section_count": 2,
+        "gap_count": 93,
+        "unplaced_count": 0,
+        "derived_count": 0,
+        "local_section_count": 0,
+        "sectioned_hole_count": 9,
+        "hidden_line_count": 346,
+        "omitted_hidden_line_count": 511
+      },
+      "focus_dimension_count": 0,
+      "obstructions": [
+        0,
+        0,
+        1,
+        0
+      ],
+      "dimension_sha256": "a8eec5017c12546a91ec27f0107542193be7a2d57b860c7776174e767b8ad8a7",
+      "extra_sha256": "e08d157d46b125e4f841765103ce5499be2956b3ec311e5f77886d938c9c25f3",
+      "focus_sha256": null
+    },
+    "D904": {
+      "counts": {
+        "dimension_count": 13,
+        "supplement_dimension_count": 4,
+        "section_count": 2,
+        "supplement_section_count": 2,
+        "gap_count": 64,
+        "unplaced_count": 0,
+        "derived_count": 0,
+        "local_section_count": 0,
+        "sectioned_hole_count": 6,
+        "hidden_line_count": 136,
+        "omitted_hidden_line_count": 320
+      },
+      "focus_dimension_count": 0,
+      "obstructions": [
+        0,
+        0,
+        2,
+        0
+      ],
+      "dimension_sha256": "510f6f874c3b73bca87b560cb32f7697a10bd657a6c1d3d929eeb4451e142e38",
+      "extra_sha256": "ab7f47571b064d95e36b19911276188ad726a7251711c873fb016555e84d6790",
+      "focus_sha256": null
+    },
+    "D905": {
+      "counts": {
+        "dimension_count": 8,
+        "supplement_dimension_count": 0,
+        "section_count": 1,
+        "supplement_section_count": 0,
+        "gap_count": 4,
+        "unplaced_count": 0,
+        "derived_count": 0,
+        "local_section_count": 0,
+        "sectioned_hole_count": 1,
+        "hidden_line_count": 21,
+        "omitted_hidden_line_count": 29
+      },
+      "focus_dimension_count": 0,
+      "obstructions": [
+        0,
+        0,
+        0,
+        1
+      ],
+      "dimension_sha256": "4048308a95ed762b0cab21491218f5297497037580a63b6055f4ecfa275438f6",
+      "extra_sha256": null,
+      "focus_sha256": null
+    },
+    "D906": {
+      "counts": {
+        "dimension_count": 24,
+        "supplement_dimension_count": 2,
+        "section_count": 2,
+        "supplement_section_count": 2,
+        "gap_count": 44,
+        "unplaced_count": 0,
+        "derived_count": 0,
+        "local_section_count": 0,
+        "sectioned_hole_count": 6,
+        "hidden_line_count": 87,
+        "omitted_hidden_line_count": 250
+      },
+      "focus_dimension_count": 0,
+      "obstructions": [
+        0,
+        0,
+        2,
+        0
+      ],
+      "dimension_sha256": "2a96913b397fc1294bd8601b08f9f0a242fd24293a759dc7a4bf4bdcfb3eeb46",
+      "extra_sha256": "e07d9749a3e85147332fc939f527fae3d68a4aead59d1cde916cdf25424cb9b3",
+      "focus_sha256": null
+    },
+    "D907": {
+      "counts": {
+        "dimension_count": 8,
+        "supplement_dimension_count": 0,
+        "section_count": 1,
+        "supplement_section_count": 0,
+        "gap_count": 4,
+        "unplaced_count": 0,
+        "derived_count": 0,
+        "local_section_count": 0,
+        "sectioned_hole_count": 1,
+        "hidden_line_count": 21,
+        "omitted_hidden_line_count": 29
+      },
+      "focus_dimension_count": 0,
+      "obstructions": [
+        0,
+        0,
+        0,
+        1
+      ],
+      "dimension_sha256": "e6e4f4ce033241406a3b121e6b7c9f4cf376f1f66f9e4d6a9b53fa55c8cf01e4",
+      "extra_sha256": null,
+      "focus_sha256": null
+    },
+    "D908": {
+      "counts": {
+        "dimension_count": 24,
+        "supplement_dimension_count": 2,
+        "section_count": 2,
+        "supplement_section_count": 2,
+        "gap_count": 44,
+        "unplaced_count": 0,
+        "derived_count": 0,
+        "local_section_count": 0,
+        "sectioned_hole_count": 6,
+        "hidden_line_count": 87,
+        "omitted_hidden_line_count": 250
+      },
+      "focus_dimension_count": 0,
+      "obstructions": [
+        0,
+        0,
+        2,
+        0
+      ],
+      "dimension_sha256": "06171688c752b86d8e2d5af5accd5817888cf1d0d9e90c820417270cd01bae55",
+      "extra_sha256": "2e776139ce5dfe502b5688bcb4329fe49a499f7c6f9d8f3ed98e8ad823ad3115",
+      "focus_sha256": null
+    },
+    "FTC06": {
+      "counts": {
+        "dimension_count": 21,
+        "supplement_dimension_count": 6,
+        "section_count": 2,
+        "supplement_section_count": 1,
+        "gap_count": 68,
+        "unplaced_count": 0,
+        "derived_count": 0,
+        "local_section_count": 0,
+        "sectioned_hole_count": 4,
+        "hidden_line_count": 260,
+        "omitted_hidden_line_count": 534
+      },
+      "focus_dimension_count": 2,
+      "obstructions": [
+        0,
+        0,
+        0,
+        0
+      ],
+      "dimension_sha256": "2a73a1ad4fd6387db3f59f8701a1ce046a21b5e09f59c69654b3dc1f3267b404",
+      "extra_sha256": "63a1b6eb07bed81e0243a06bd398f4663eb79477994498299c49f7a77949cf8c",
+      "focus_sha256": "d81890231b0b1b1d0312e3830ac877a0fc95fbb7a4970811479e33c24abfa2c6"
+    },
+    "FTC07": {
+      "counts": {
+        "dimension_count": 18,
+        "supplement_dimension_count": 4,
+        "section_count": 1,
+        "supplement_section_count": 2,
+        "gap_count": 123,
+        "unplaced_count": 1,
+        "derived_count": 0,
+        "local_section_count": 0,
+        "sectioned_hole_count": 6,
+        "hidden_line_count": 427,
+        "omitted_hidden_line_count": 428
+      },
+      "focus_dimension_count": 0,
+      "obstructions": [
+        0,
+        0,
+        0,
+        0
+      ],
+      "dimension_sha256": "f24c636fe67bee782be4b9ba0d3b00e7cf00a752866731680543e5735d020d43",
+      "extra_sha256": "b73a6f8a4618071c5cf5a6277463dfe5da5cfd845e88c53d1319c4cc349d027e",
+      "focus_sha256": null
+    },
+    "FTC08": {
+      "counts": {
+        "dimension_count": 32,
+        "supplement_dimension_count": 4,
+        "section_count": 2,
+        "supplement_section_count": 2,
+        "gap_count": 94,
+        "unplaced_count": 0,
+        "derived_count": 0,
+        "local_section_count": 0,
+        "sectioned_hole_count": 9,
+        "hidden_line_count": 185,
+        "omitted_hidden_line_count": 945
+      },
+      "focus_dimension_count": 0,
+      "obstructions": [
+        4,
+        0,
+        0,
+        1
+      ],
+      "dimension_sha256": "e94f55fae5741809f904c524b3482cac21c4232c487e743ed9871813e008f46f",
+      "extra_sha256": "8283b6140c6e8da14f68dcc51998e9cade56f0b50d8053630328d75d954c8ffe",
+      "focus_sha256": null
+    },
+    "FTC09": {
+      "counts": {
+        "dimension_count": 42,
+        "supplement_dimension_count": 18,
+        "section_count": 2,
+        "supplement_section_count": 3,
+        "gap_count": 45,
+        "unplaced_count": 0,
+        "derived_count": 0,
+        "local_section_count": 0,
+        "sectioned_hole_count": 8,
+        "hidden_line_count": 268,
+        "omitted_hidden_line_count": 678
+      },
+      "focus_dimension_count": 0,
+      "obstructions": [
+        0,
+        0,
+        0,
+        0
+      ],
+      "dimension_sha256": "0d7970f14f7ff07b4b1a3656f97f1b4b03e7d20d40694119b70c4298f00aced7",
+      "extra_sha256": "7ff26330980706c2052479b8d4c8b1455b919612f4d27b4df402c033e828aac8",
+      "focus_sha256": null
+    },
+    "FTC10": {
+      "counts": {
+        "dimension_count": 22,
+        "supplement_dimension_count": 0,
+        "section_count": 2,
+        "supplement_section_count": 2,
+        "gap_count": 128,
+        "unplaced_count": 0,
+        "derived_count": 2,
+        "local_section_count": 0,
+        "sectioned_hole_count": 12,
+        "hidden_line_count": 386,
+        "omitted_hidden_line_count": 589
+      },
+      "focus_dimension_count": 0,
+      "obstructions": [
+        0,
+        0,
+        0,
+        3
+      ],
+      "dimension_sha256": "7826d692a6edd6fd00faa5a000dd4b333d44195dfa9e88914bce0f6013678b2e",
+      "extra_sha256": "0251c19b3d86755a31ab980a1ae0eaad9dbac3ffb4e15b6108da1c1fd626589d",
+      "focus_sha256": null
+    },
+    "FTC11": {
+      "counts": {
+        "dimension_count": 5,
+        "supplement_dimension_count": 0,
+        "section_count": 1,
+        "supplement_section_count": 0,
+        "gap_count": 4,
+        "unplaced_count": 0,
+        "derived_count": 0,
+        "local_section_count": 0,
+        "sectioned_hole_count": 1,
+        "hidden_line_count": 21,
+        "omitted_hidden_line_count": 22
+      },
+      "focus_dimension_count": 0,
+      "obstructions": [
+        0,
+        0,
+        0,
+        0
+      ],
+      "dimension_sha256": "0cc78ad51c242c6c74adc8f7b2640bcaf1e5114b0c1250ed64d99f088b08365f",
+      "extra_sha256": null,
+      "focus_sha256": null
+    }
+  }
+}
