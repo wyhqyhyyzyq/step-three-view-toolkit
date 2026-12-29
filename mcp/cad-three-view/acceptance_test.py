@@ -1,7 +1,8 @@
-"""Reproductions for the v2.1.2 acceptance findings. No customer models needed."""
+"""Reproductions of toolkit acceptance findings. No customer models needed."""
 
 import hashlib
 import math
+import os
 import subprocess
 import sys
 import unittest
@@ -11,6 +12,7 @@ from types import SimpleNamespace
 from unittest.mock import patch
 
 import ezdxf
+import configure
 from OCP.BRepBuilderAPI import BRepBuilderAPI_MakeEdge
 from OCP.gp import gp_Ax2, gp_Dir, gp_Elips
 from test_models import (
@@ -56,6 +58,44 @@ class FileChecks(unittest.TestCase):
                 req.write_text(content, encoding="utf-8")
                 proc = subprocess.run([sys.executable, HERE / "check_requirements.py", req])
                 self.assertEqual(proc.returncode, status)
+
+    def test_relative_requirements_and_cycles(self):
+        with TemporaryDirectory() as temp:
+            root = Path(temp)
+            nested = root / "local files"
+            nested.mkdir()
+            req, middle, leaf = root / "all.txt", nested / "cli.txt", root / "common.txt"
+            req.write_text("-r local files/cli.txt  # relative\n-r common.txt", encoding="utf-8-sig")
+            middle.write_text("--requirement ../common.txt", encoding="utf-8")
+            for text, expected in [
+                ('ezdxf>=1.4\nezDXF>9000; python_version < "2"', 0),
+                ("ezdxf>9000", 1), ("-r all.txt", 1), ("-r missing.txt", 1),
+            ]:
+                leaf.write_text(text, encoding="utf-8")
+                proc = subprocess.run([sys.executable, HERE / "check_requirements.py", req], capture_output=True)
+                self.assertEqual((proc.returncode, proc.stderr), (expected, b""))
+
+    def test_installed_requirements_and_mcp_configuration(self):
+        for name in ("requirements-cli.txt", "requirements.txt"):
+            with self.subTest(name=name):
+                subprocess.run([sys.executable, HERE / "check_requirements.py", HERE / name], check=True)
+        self.assertTrue(configure.can_import(sys.executable, []))
+
+    def test_configure_rejects_stale_or_mixed_environments(self):
+        # Override only distribution metadata. The real modules still import.
+        for package, version in (("mcp", "1.27.2"), ("pydantic-settings", "2.14.1"),
+                                 ("cadquery-ocp", "8.0.1.2.0"), ("cadquery-ocp-novtk", "7.7.0")):
+            with self.subTest(package=package), TemporaryDirectory() as temp:
+                info = Path(temp) / f"{package.replace('-', '_')}-{version}.dist-info"
+                info.mkdir()
+                (info / "METADATA").write_text(f"Name: {package}\nVersion: {version}\n", encoding="utf-8")
+                with patch.dict(os.environ, PYTHONPATH=os.pathsep.join([temp, os.getenv("PYTHONPATH", "")])):
+                    self.assertFalse(configure.can_import(sys.executable, []))
+                    if package == "cadquery-ocp":
+                        with self.assertRaisesRegex(ValueError, "避免混装两个内核"):
+                            configure.can_import(sys.executable, [], reject_legacy=True)
+                if package.startswith("cadquery-"):
+                    self.assertFalse(configure.can_import(sys.executable, [temp]))
 
     def test_angle_round_trip(self):
         doc = ezdxf.new("R2018")

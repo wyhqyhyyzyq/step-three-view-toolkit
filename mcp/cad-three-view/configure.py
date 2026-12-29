@@ -34,14 +34,20 @@ async def connect(settings):
                 "protocol":init.protocolVersion, "tools":names}
 
 
-def can_import(exe, libraries):
+def can_import(exe, libraries, *, reject_legacy=False):
+    status = subprocess.run(
+        [str(exe), "-B", str(HERE / "check_requirements.py"), str(HERE / "requirements.txt"), *map(str, libraries)],
+        capture_output=True,
+    ).returncode
+    if status == 2 and reject_legacy:
+        raise ValueError("检测到旧版 OCP 环境，请按 docs/使用指南.md 使用独立环境，避免混装两个内核。")
+    if status:
+        return False
     check = """import sys, sysconfig
 from pathlib import Path
-from importlib.metadata import version
 sys.path[:0]=sys.argv[1:]
 import OCP, ezdxf, pymupdf, shapely
 for name in ("quiddity","draftwright"):
-    version(name)
     if not (Path(sysconfig.get_path("scripts")) / (name+".exe")).is_file():
         sys.exit(1)
 """
@@ -73,7 +79,7 @@ def setup(root, libraries):
     if current and current.get("args", [])[:4] == server_args and not libraries:
         args=current["args"][4:]
         extra=[args[i+1] for i,arg in enumerate(args[:-1]) if arg=="--python-libs"]
-        if not can_import(current["command"],extra):
+        if not can_import(current["command"], extra, reject_legacy=True):
             raise ValueError("当前项目已配置旧环境，请先用该环境的 Python 按本版 requirements.txt 安装依赖。")
         info = verify(current)
         print(json.dumps(info, ensure_ascii=False))
@@ -88,14 +94,11 @@ def setup(root, libraries):
         if not executable.exists():
             print("正在解压目录中创建 Python 环境。", flush=True)
             subprocess.run([sys.executable,"-m","venv",str(env_dir)],check=True)
-        if not can_import(executable, []):
-            # Both OCP wheels install the same extension. Do not overlay a legacy installation.
-            probe = ("from importlib.metadata import distributions; "
-                     "print(any(d.name.lower().replace('_','-') == 'cadquery-ocp' for d in distributions()))")
-            if subprocess.check_output([str(executable), "-B", "-c", probe], text=True).strip() == "True":
-                raise ValueError("检测到旧版 OCP 环境，请按 docs/使用指南.md 使用独立环境，避免混装两个内核。")
+        if not can_import(executable, [], reject_legacy=True):
             print("正在安装几何内核和 MCP 依赖。初次安装需要联网。", flush=True)
             subprocess.run([str(executable),"-m","pip","install","-r",str(HERE/"requirements.txt")],check=True)
+            if not can_import(executable, [], reject_legacy=True):
+                raise ValueError("安装后依赖或命令行工具仍不符合当前版本要求。")
     for lib in libraries:
         server_args.extend(["--python-libs",str(lib)])
     settings = {"command":str(executable), "args":server_args, "startup_timeout_sec":90,
