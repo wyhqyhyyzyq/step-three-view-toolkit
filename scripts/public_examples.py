@@ -28,7 +28,7 @@ def prepare(name, folder, downloads, inputs):
             request = Request(
                 url,
                 headers={
-                    "User-Agent": "STEP-Three-View-Toolkit/2.1.1 (+https://github.com/wyhqyhyyzyq/step-three-view-toolkit)",
+                    "User-Agent": "STEP-Three-View-Toolkit/2.1.2 (+https://github.com/wyhqyhyyzyq/step-three-view-toolkit)",
                     "Accept": "application/zip,application/octet-stream,*/*",
                 },
             )

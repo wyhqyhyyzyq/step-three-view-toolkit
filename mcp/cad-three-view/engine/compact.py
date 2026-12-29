@@ -120,7 +120,10 @@ def centered_span(doc, spans, j, origin, end):
 
 
 def symmetry_plan(select, volume):
-    plate = symmetric_plate(select, volume)
+    # A measured concentric rim proves the two radial offsets directly, even
+    # when a non-axisymmetric hub prevents treating the whole part as turned.
+    rim = next((i for i in select.items if i.get("rim_circle")), None)
+    plate = (select.views["front"], []) if rim else symmetric_plate(select, volume)
     if not plate:
         return {}
     face, slots = plate
@@ -138,7 +141,7 @@ def symmetry_plan(select, volume):
             value = d["expected_mm"]
             if any(abs(round(x, 2) - x) > TOL for x in (size[j], value)):
                 continue
-            base, divisor = ["外形 " + name], 2
+            base, divisor = [rim["feature"] if rim else "外形 " + name], 2
             if abs(2 * value - size[j]) > TOL:
                 span = centered_span(select.doc, spans, j, face.lo[j] + value, face.hi[j] - value)
                 if span:
@@ -238,10 +241,11 @@ def covers(doc, link):
     axis = link["axis"]
     verify_axis(doc, axis)
     line = doc.entitydb[axis["axis_handle"]]
-    lo, hi = sorted((line.dxf.start.y, line.dxf.end.y))
+    j = axis["direction"]
+    lo, hi = sorted((line.dxf.start[1 - j], line.dxf.end[1 - j]))
     for h in link["centers"]:
         pt = witness(doc.entitydb[h], "center")
-        if abs(pt.x - line.dxf.start.x) > TOL or not lo - TOL <= pt.y <= hi + TOL:
+        if abs(pt[j] - line.dxf.start[j]) > TOL or not lo - TOL <= pt[1 - j] <= hi + TOL:
             return False
     return True
 
@@ -266,6 +270,35 @@ def aligned_plan(select):
                 top.update(top.pop("_original"))
                 top.pop("axes")
             plan[front["feature"]] = {"depends": [top["feature"]], "links": links}
+    # A projected bore axis and a hole seen head-on can land on the same
+    # station in any target view. Verify the actual datum and axis span.
+    direct = {}
+
+    def key(ref):
+        j = int(ref["kind"] == "vertical")
+        pts, _ = support(select.doc, ref)
+        return (ref["view"], j, *(round(p[j], 6) for p in pts))
+
+    offsets = [
+        item for item in select.items
+        if item["feature"].startswith("holes/") and item["feature"].endswith((" 定位X", " 定位Y"))
+    ]
+    for item in offsets:
+        face = item.get("_original", item)
+        if face["point_b"] == "center" and item["feature"] not in plan:
+            direct[key(face)] = item
+    for item in offsets:
+        if len(item.get("axes", [])) != 1 or item["feature"] in plan:
+            continue
+        face = direct.get(key(item))
+        if face is None or face["feature"] in plan:
+            continue
+        link = {"axis": item["axes"][0], "centers": [face.get("_original", face)["edge_b"]]}
+        if covers(select.doc, link):
+            if "_original" in face:
+                face.update(face.pop("_original"))
+                face.pop("axes")
+            plan[item["feature"]] = {"depends": [face["feature"]], "links": [link]}
     return plan
 
 
@@ -284,7 +317,7 @@ def verify_derived(doc, records, derived):
                 raise ValueError("共同孔位尺寸的投影或中心线不一致。")
             d.update(verified=True, formula="共用孔轴位置 " + deps[0]["displayed"][0])
             continue
-        vals = [float(r["displayed"][0].split("(=")[-1].rstrip(")")) for r in deps]
+        vals = [float(r["displayed"][0].split("(=")[-1].rstrip(")").removeprefix("Ø")) for r in deps]
         a, b = support(doc, d["reference"])[0]
         j = d["direction"]
         line = doc.entitydb[d["centerline"]]

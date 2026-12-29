@@ -10,7 +10,7 @@ from ezdxf.enums import TextEntityAlignment
 from ezdxf.fonts import fonts
 from ezdxf.math import Vec2, Vec3
 from OCP.GeomAbs import GeomAbs_Cylinder
-from section_choice import Cut, find_cuts, match, pair_in_section
+from section_choice import Cut, find_cuts, match, pair_in_section, source_walls
 from witness_choices import section_details
 
 
@@ -178,6 +178,48 @@ def axial_dimensions(select, sec, faces, o, x, old, holes):
             )
 
 
+def concentric_rim(select, records, faces):
+    """A flat or notch on a hub need not invalidate an intact cylindrical flange."""
+    if len(select.hole_groups) != 1 or len(select.hole_groups[0]) != 1:
+        return
+    hole, front, center, bore = select.hole_groups[0][0]
+    if front.name != "front" or "_bore_axis" not in hole or sum(map(len, select.located.values())) != 1:
+        return
+    d = front.hi.x - front.lo.x
+    rim = front.circle(center, d)
+    if not rim or rim.dxf.center.distance(bore.dxf.center) > TOL:
+        return
+    if abs(front.hi.y - front.lo.y - d) > TOL or center.distance(front.lo.lerp(front.hi)) > TOL:
+        return
+    if any(p.distance(center) > d / 2 + TOL for p, _, _ in front.points):
+        return
+    side = select.views["left"]
+    origin = Vec3(hole["parameters"]["location"])
+    at = side.point(origin)
+    lines = [(e.dxf.handle, Vec2(e.dxf.start) - at, Vec2(e.dxf.end) - at)
+             for e in side.edges if e.dxftype() == "LINE"]
+    pair = pair_in_section(lines, 1, 0, d)
+    if not pair:
+        return
+    # In the left view the cylinder axis is horizontal. Resolve both silhouettes
+    # back to the turned step, including their endpoints and midpoints.
+    axial = Vec3(side.geo["screen_right"])
+    radial = Vec3(side.geo["normal_toward_viewer"]).cross(axial)
+    swapped = [(h, Vec2(a.y, a.x), Vec2(b.y, b.x)) for h, a, b in pair]
+    for step in records:
+        if step["family"] != "turned_steps" or abs(step["parameters"]["diameter"] - d) > TOL:
+            continue
+        patches = [faces[i] for i in step["faces"] if 0 <= i < len(faces)]
+        walls = source_walls(patches, swapped, origin, radial, axial, 0, d, exterior=True)
+        if walls:
+            old = {"feature": "外形 直径", "expected_mm": d, "sources": [step["id"]], "plan_hints": []}
+            spec = mark_pair(select, side, pair, 1, 1, old, walls[0])
+            if spec:
+                spec.update(rim_circle=rim.dxf.handle, bore_circle=bore.dxf.handle, cylinder_faces=walls)
+                select.items[:] = [i for i in select.items if i["feature"] not in ("外形 X", "外形 Y")]
+            return
+
+
 def centerline(select, a, b):
     select.doc.modelspace().add_line(
         a, b, dxfattribs={"layer": "CENTER", "ltscale": select.doc.dimstyles.get("GBT").dxf.dimscale}
@@ -220,6 +262,7 @@ def depth_label(doc, result, depth, counter):
 def mark_bores(select, sec, faces, cut, old, stacked):
     o, x, y = cut.origin, cut.x, cut.y
     on_plane = section_axes(select, sec, cut)
+    used_walls = set()
     for d in old[:]:
         # Use opposite members of a repeated row for the bore and its seat.
         keys = [k for k in d["sources"] if k in on_plane]
@@ -230,7 +273,7 @@ def mark_bores(select, sec, faces, cut, old, stacked):
         for key in keys:
             feature = on_plane[key]
             matched = match(sec.edges, faces, feature, o, x, y, d["expected_mm"])
-            if matched:
+            if matched and frozenset(wall[0] for wall in matched[0]) not in used_walls:
                 break
         else:
             continue
@@ -241,7 +284,9 @@ def mark_bores(select, sec, faces, cut, old, stacked):
         is_counter = cb and abs(cb["diameter"] - d["expected_mm"]) < TOL
         direction = 1 if Vec3(p["axis"]).dot(y) > 0 else -1
         depth = abs(pair[0][2].y - pair[0][1].y)
-        side = 1 if stacked else (-direction if is_counter or p["bottom"] != "through" else direction)
+        side = -direction if is_counter or p["bottom"] != "through" else direction
+        if stacked and not cb:
+            side = 1
         if not stacked and p["bottom"] != "through" and not cb:
             # A boss on the other side should not force a long extension across the whole view.
             a, b = sorted(pt.y + sec.origin.y for pt in pair[0][1:])
@@ -249,6 +294,7 @@ def mark_bores(select, sec, faces, cut, old, stacked):
         result = mark_pair(select, sec, pair, 0, side, d, cylinder)
         if not result:
             continue
+        used_walls.add(frozenset(wall[0] for wall in pair))
         result["witness_id"] = feature["id"]
         old.remove(d)
         if wall_proof and not wall_proof["dimensioned_depth"]:
@@ -327,6 +373,15 @@ def draw_sections(select, cuts, old, faces, axial, holes, start=0):
         locations = [(151, 257)] if len(cuts) == 1 else [(202, 257), (96, 149)]
     elif len(cuts) == 2 and cuts[1].height > 24.01:
         locations = [(122, 154), (66, 104)]
+    elif len(cuts) == 2:
+        # A pair of wall dimensions needs space both above and below the cut.
+        # Keep at least 10 mm to the upper ruler and 4 mm to its caption.
+        for i, cut in enumerate(cuts):
+            if any(row["parameters"].get("cbore") for row in cut.features):
+                cy, caption = locations[i]
+                half = cut.height / 2
+                lower = (97.5, 48.5)[i] + 10 + half
+                locations[i] = (max(cy, min(lower, caption - 14 - half)), caption)
     sections = []
 
     for cut, letter, loc in zip(cuts, letters[: len(cuts)], locations, strict=True):

@@ -10,7 +10,7 @@ from OCP.BRepBuilderAPI import BRepBuilderAPI_MakeVertex
 from OCP.BRepExtrema import BRepExtrema_DistShapeShape
 from OCP.GeomAbs import GeomAbs_Cylinder
 from OCP.gp import gp_Pnt
-from OCP.TopAbs import TopAbs_REVERSED
+from OCP.TopAbs import TopAbs_FORWARD, TopAbs_REVERSED
 
 
 def pair_in_section(edges, j, center, d, along=None):
@@ -34,12 +34,13 @@ def pair_in_section(edges, j, center, d, along=None):
     return None
 
 
-def source_walls(faces, pair, o, x, y, center, dia):
-    # Compare both real section lines to bounded inward-facing cylinder patches,
+def source_walls(faces, pair, o, x, y, center, dia, *, exterior=False):
+    # Compare both real lines to bounded cylinder patches of the correct sense,
     # including both ends. Opposite walls may belong to two half-cylinder faces.
     candidates = []
+    orientation = TopAbs_FORWARD if exterior else TopAbs_REVERSED
     for i, f, surf, _ in faces:
-        if surf.GetType() != GeomAbs_Cylinder or f.Orientation() != TopAbs_REVERSED:
+        if surf.GetType() != GeomAbs_Cylinder or f.Orientation() != orientation:
             continue
         cyl = surf.Cylinder()
         if abs(2 * cyl.Radius() - dia) > TOL or abs(Vec3(cyl.Axis().Direction().Coord()).dot(y)) < 1 - 1e-9:

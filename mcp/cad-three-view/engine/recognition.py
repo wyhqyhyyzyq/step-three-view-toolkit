@@ -12,12 +12,96 @@ from pathlib import Path
 
 from ezdxf.math import Vec3
 from OCP.BRepAdaptor import BRepAdaptor_Curve, BRepAdaptor_Surface
+from OCP.BRepBuilderAPI import BRepBuilderAPI_MakeFace
+from OCP.BRepExtrema import BRepExtrema_DistShapeShape
 from OCP.BRepGProp import BRepGProp
 from OCP.GeomAbs import GeomAbs_Cylinder, GeomAbs_Line, GeomAbs_Plane, GeomAbs_Torus
 from OCP.GProp import GProp_GProps
+from OCP.gp import gp_Dir, gp_Pln, gp_Pnt
 from OCP.TopAbs import TopAbs_EDGE, TopAbs_FACE, TopAbs_REVERSED, TopAbs_SOLID
 from OCP.TopoDS import TopoDS
-from project_step import projected_curves, shapes, view_directions
+from project_step import shapes, view_directions
+from annotation import TOL
+
+
+def support_point(shape, normal, reach):
+    """Contact on the solid, independent of the HLR silhouette approximation."""
+    plane = gp_Pln(gp_Pnt(*(normal * reach)), gp_Dir(*normal))
+    face = BRepBuilderAPI_MakeFace(plane, -reach, reach, -reach, reach).Face()
+    distance = BRepExtrema_DistShapeShape(shape, face, 1e-10)
+    if distance.IsDone() and distance.NbSolution():
+        return Vec3(distance.PointOnShape1(1).Coord())
+    return None
+
+
+def resolve_bore_diameters(records, faces):
+    """Recover full-precision bore diameters from the indicated OCCT faces.
+
+    The JSON hint has five decimals. Do not use its rounding allowance when
+    checking the projected circle, cut walls, or saved dimension.
+    """
+    for row in records:
+        if row["family"] != "holes":
+            continue
+        p = row["parameters"]
+        axis = Vec3(p["axis"])
+        for feature, indices in ((p, p.get("bore_faces")), (p.get("cbore"), (p.get("cbore") or {}).get("faces"))):
+            if not feature or not indices:
+                continue
+            values = []
+            for i in indices:
+                if not 0 <= i < len(faces):
+                    break
+                _, face, surface, _ = faces[i]
+                if surface.GetType() != GeomAbs_Cylinder or face.Orientation() != TopAbs_REVERSED:
+                    break
+                cylinder = surface.Cylinder()
+                if (
+                    abs(axis.dot(cylinder.Axis().Direction().Coord())) < 1 - 1e-9
+                    or (Vec3(cylinder.Location().Coord()) - Vec3(p["location"])).cross(axis).magnitude > TOL
+                    or abs(2 * cylinder.Radius() - feature["diameter"]) > 0.000005 + 1e-10
+                ):
+                    break
+                values.append(2 * cylinder.Radius())
+            else:
+                if max(values) - min(values) <= TOL:
+                    feature["diameter"] = values[0]
+                    if feature is p:
+                        direction = Vec3(cylinder.Axis().Direction().Coord())
+                        row["_bore_axis"] = list(direction if axis.dot(direction) > 0 else -direction)
+
+
+def uncovered_levels(records, faces, axial):
+    """A slot wall or counterbore shoulder may also be reported as a step."""
+    by_face = set()
+    for row in records:
+        family = row["family"]
+        if family in ("slots", "chamfers", "fillets") or (axial and family == "turned_bodies"):
+            by_face.update(row.get("faces", []))
+    seats = []
+    for row in records:
+        p = row["parameters"]
+        if row["family"] == "holes" and p.get("cbore"):
+            seats.append((p["cbore"].get("faces", []), p.get("bore_faces", [])))
+
+    def shoulder(index):
+        if not 0 <= index < len(faces) or faces[index][2].GetType() != GeomAbs_Plane:
+            return False
+        rim = list(shapes(faces[index][1], TopAbs_EDGE))
+        if len(rim) != 2:
+            return False
+
+        def touches(ids):
+            return any(edge.IsSame(other) for i in ids if 0 <= i < len(faces)
+                       for other in shapes(faces[i][1], TopAbs_EDGE) for edge in rim)
+
+        return any(touches(outer) and touches(inner) for outer, inner in seats)
+
+    for row in records:
+        if row["family"] in ("risers", "step_levels"):
+            ids = row.get("faces", [])
+            if not ids or not all(i in by_face or shoulder(i) for i in ids):
+                yield row["id"] + " 台阶或凸台的轮廓、高度及定位需单独复核"
 
 
 def advise(source: Path, sha: str, stage: Path):
@@ -115,7 +199,24 @@ def coaxial_view(cylinders, planes, faces, axes):
     return None
 
 
-def visible_side(shape, front, right, holes):
+def visible_bore(curves_for, view, holes):
+    normal, right = map(Vec3, view)
+    up = normal.cross(right)
+    for axis, p in holes:
+        if abs(axis.dot(normal)) < 1 - 1e-9:
+            continue
+        location = Vec3(p["location"])
+        center = (location.dot(right), location.dot(up))
+        if any(
+            c["type"] == "circle" and abs(2 * c["radius"] - p["diameter"]) < TOL
+            and math.dist(c["center"], center) < TOL
+            for c in curves_for(*view)["visible"]
+        ):
+            return True
+    return False
+
+
+def visible_side(curves_for, front, right, holes):
     # Keep the primary plane fixed. Reversing the right direction swaps the two
     # adjacent viewing sides while retaining a consistent first-angle triad.
     lateral = [
@@ -126,11 +227,7 @@ def visible_side(shape, front, right, holes):
 
         def exposes_circle(direction):
             views = view_directions(front, direction)
-            return any(
-                c["type"] == "circle"
-                for side in ("top", "left")
-                for c in projected_curves(shape, *views[side])["visible"]
-            )
+            return any(visible_bore(curves_for, views[side], holes) for side in ("top", "left"))
 
         if not exposes_circle(right) and exposes_circle(-right):
             right = -right
@@ -154,7 +251,7 @@ def rank_planes(planes, holes):
     return candidates
 
 
-def choose_views(faces, records, request, path, shape):
+def choose_views(faces, records, request, path, curves_for):
     """Orient plates by real planar faces and edges; prefer entrances over the back of a blind bore."""
     if request.get("front") is not None:
         return view_directions(request["front"], request["right"]), {"method": "specified"}
@@ -198,7 +295,24 @@ def choose_views(faces, records, request, path, shape):
     ]
     right = max(choices, key=lambda x: x[:3])[-1] if choices else min(axes, key=lambda a: abs(front.dot(a)))
     right = (right - front * right.dot(front)).normalize()
-    right, reversed_side = visible_side(shape, front, right, holes)
+    # An oblique plate can hide the true shape of every bore in all three
+    # standard views. Only replace the face choice for a single proven axis
+    # family and an independently visible circle at the right centre.
+    bores = [h for h in records if h["family"] == "holes"]
+    if bores and all("_bore_axis" in h for h in bores):
+        normal = Vec3(bores[0]["_bore_axis"])
+        aligned = any(abs(normal.dot(n)) > 1 - 1e-9 for n in (front, right, front.cross(right)))
+        if not aligned and all(abs(normal.dot(h["_bore_axis"])) > 1 - 1e-9 for h in bores):
+            horizontal = right if abs(normal.dot(right)) < 0.95 else front
+            horizontal = (horizontal - normal * normal.dot(horizontal)).normalize()
+            if normal.dot(front) < 0:
+                normal = -normal
+            for direction in (normal, -normal):
+                views = view_directions(direction, horizontal)
+                if visible_bore(curves_for, views["front"], holes):
+                    return views, {"method": "verified bore axis", "normal": list(direction),
+                                   "bore_faces": bores[0]["parameters"]["bore_faces"]}
+    right, reversed_side = visible_side(curves_for, front, right, holes)
     return view_directions(front, right), {
         "method": "face + axis + edge",
         "reversed_for_visible_side": reversed_side,

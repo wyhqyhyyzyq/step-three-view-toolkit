@@ -82,7 +82,7 @@ def edge_item(e):
             "start_angle": start if ccw else end,
             "end_angle": end if ccw else start,
         }
-    pts = [a]
+    samples = [(u0, a)]
 
     def split(ua, ub, pa, pb, depth=0):
         um = (ua + ub) / 2
@@ -96,13 +96,32 @@ def edge_item(e):
             split(ua, um, pa, pm, depth + 1)
             split(um, ub, pm, pb, depth + 1)
         else:
-            pts.append(pb)
+            samples.append((ub, pb))
 
     for j in range(8):
         ua = u0 + (u1 - u0) * j / 8
         ub = u0 + (u1 - u0) * (j + 1) / 8
         split(ua, ub, xy(c.Value(ua)), xy(c.Value(ub)))
-    return {"type": "polyline", "points": pts}
+    # Chord-error control alone can miss an extremum between samples. Refine
+    # the four support brackets on the actual curve and keep their parameters
+    # in order. No bounding-box corner is inserted as a dimension witness.
+    extra = {}
+    for j in (0, 1):
+        for sign in (-1, 1):
+            i = max(range(len(samples)), key=lambda k: sign * samples[k][1][j])
+            left = samples[max(i - 1, 0)][0]
+            right = samples[min(i + 1, len(samples) - 1)][0]
+            for _ in range(36):
+                u, v = (2 * left + right) / 3, (left + 2 * right) / 3
+                if sign * (xy(c.Value(u))[j] - xy(c.Value(v))[j]) > 0:
+                    right = v
+                else:
+                    left = u
+            u = (left + right) / 2
+            p = xy(c.Value(u))
+            if sign * (p[j] - samples[i][1][j]) > 1e-9:
+                extra[u] = p
+    return {"type": "polyline", "points": [p for _, p in sorted(samples + list(extra.items()))]}
 
 
 def collect(comps):

@@ -3,7 +3,11 @@ import argparse
 import hashlib
 import json
 import math
+import multiprocessing
+import os
 import tempfile
+from concurrent.futures import ProcessPoolExecutor
+from concurrent.futures.process import BrokenProcessPool
 from pathlib import Path
 
 import ezdxf
@@ -19,7 +23,7 @@ from OCP.HLRAlgo import HLRAlgo_Projector
 from OCP.HLRBRep import HLRBRep_Algo, HLRBRep_HLRToShape
 from OCP.IFSelect import IFSelect_RetDone
 from OCP.STEPControl import STEPControl_Reader
-from OCP.TopAbs import TopAbs_SHELL, TopAbs_SOLID
+from OCP.TopAbs import TopAbs_FACE, TopAbs_SHELL, TopAbs_SOLID
 
 
 def unit(vector):
@@ -88,6 +92,38 @@ def projected_curves(shape, normal, right):
     }
 
 
+def project_file_view(source, digest, direction):
+    # Reread the original STEP in an isolated OCCT process. Transferring a
+    # serialised intermediate shape can perturb the HLR coordinates.
+    if hashlib.sha256(source.read_bytes()).hexdigest() != digest:
+        raise ValueError("投影期间源文件发生变化。")
+    shape, _, _ = read_step(source)
+    return projected_curves(shape, *direction)
+
+
+def project_views(source, digest, shape, directions, probed, workers):
+    pending = [d for d in directions.values() if d not in probed]
+    if workers and len(pending) > 1:
+        try:
+            with ProcessPoolExecutor(
+                max_workers=min(workers, len(pending) - 1), mp_context=multiprocessing.get_context("spawn")
+            ) as pool:
+                jobs = {d: pool.submit(project_file_view, source, digest, d) for d in pending[1:]}
+                probed[pending[0]] = projected_curves(shape, *pending[0])
+                for d, job in jobs.items():
+                    probed[d] = job.result()
+        except (BrokenProcessPool, OSError):
+            # A restricted host may not support worker processes. Keep exact
+            # projection for every missing view, with the same geometry checks.
+            pass
+    for d in pending:
+        if d not in probed:
+            probed[d] = projected_curves(shape, *d)
+    if hashlib.sha256(source.read_bytes()).hexdigest() != digest:
+        raise ValueError("投影期间源文件发生变化。")
+    return probed
+
+
 def draw_curve(layout, curve, layer):
     attributes = {"layer": layer}
     kind = curve["type"]
@@ -103,7 +139,7 @@ def draw_curve(layout, curve, layer):
     raise ValueError(f"未知曲线类型 {kind}")
 
 
-def project(source, destination, directions, *, loaded=None):
+def project(source, destination, directions, *, loaded=None, probed=None):
     digest = hashlib.sha256(source.read_bytes()).hexdigest()
     shape, source_units, volumes = loaded if loaded is not None else read_step(source)
     doc = ezdxf.new("R2018")
@@ -113,8 +149,11 @@ def project(source, destination, directions, *, loaded=None):
     doc.layers.new("HIDDEN", dxfattribs={"linetype": "GBT_HIDDEN", "lineweight": 25})
     doc.layers.new("OUTLINE", dxfattribs={"lineweight": 50})
     views, groups, bounds = {}, {}, {}
+    # Process startup costs more than HLR on most small parts.
+    workers = min(2, (os.cpu_count() or 1) - 1) if len(shapes(shape, TopAbs_FACE)) >= 80 else 0
+    projections = project_views(source, digest, shape, directions, probed or {}, workers)
     for name, (normal, right) in directions.items():
-        curves = projected_curves(shape, normal, right)
+        curves = projections[normal, right]
         groups[name] = []
         for visibility, layer in (("hidden", "HIDDEN"), ("visible", "OUTLINE")):
             for curve in curves[visibility]:

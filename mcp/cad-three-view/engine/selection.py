@@ -5,7 +5,7 @@ from collections import Counter, defaultdict
 from annotation import EXTREMA, TOL, on_arc, support, witness
 from compact import stations_with_pitch
 from ezdxf.math import Vec2, Vec3
-from recognition import projected
+from recognition import projected, support_point
 
 
 class View:
@@ -26,12 +26,15 @@ class View:
                 for key, deg in EXTREMA.items():
                     if on_arc(edge, deg):
                         self.points.append((witness(edge, key), edge.dxf.handle, key))
-        # A Bezier approximation of an arc can extend beyond its true extrema.
-        # Include all sampled polyline vertices in the bounds, but never invent an anchor.
+            if kind == "LWPOLYLINE" and len(edge) > 2:
+                # Keep the actual DXF vertex index for readback, not an assumed box corner.
+                points = list(edge.vertices())
+                for j in (0, 1):
+                    for fn in (min, max):
+                        i = fn(range(len(points)), key=lambda k: points[k][j])
+                        if 0 < i < len(points) - 1:
+                            self.points.append((Vec2(points[i]), edge.dxf.handle, f"vertex:{i}"))
         coordinates = [p for p, _, _ in self.points]
-        for edge in self.edges:
-            if edge.dxftype() == "LWPOLYLINE":
-                coordinates.extend(Vec2(p) for p in edge.vertices_in_wcs())
         self.lo, self.hi = (
             Vec2(fn(p.x for p in coordinates), fn(p.y for p in coordinates)) for fn in (min, max)
         )
@@ -78,6 +81,8 @@ SPAN_VIEWS = {
 
 def alternatives(spec, views):
     feature = spec["feature"]
+    for h in spec.get("arc_handles", [])[1:]:
+        yield {**spec, "edge_a": h}
     for other in spec.get("copies", []):
         copies = [r for r in spec["copies"] if r != other] + [{k: spec[k] for k in other}]
         alternative = {**spec, **other, "copies": copies}
@@ -137,8 +142,10 @@ class Selection:
         self.matched = set()
         self.located = defaultdict(list)
         self.hole_groups = []
+        self.section_targets = []
         self.center_axes = {}
         self.repeats = {}
+        self.bevel_edges = {}
 
     def add(self, v, why, kind, refs, *, expected=None, parameters=(), sources=(), group=None, **options):
         if refs is None:
@@ -185,6 +192,45 @@ class Selection:
         a = v.support_at(j, v.lo[j], side)
         b = v.support_at(j, v.hi[j], side)
         self.linear(v, name, j, a, b, side, parameters=("width.length", "depth.length", "height.length"))
+
+    def check_datums(self, shape):
+        # Two first-angle views must agree on each station. HLR can approximate
+        # a silhouette differently from the edge visible in the adjacent view.
+        checks = []
+        # Any 3-D point has norm <= sqrt(3) times its largest component.
+        reach = 1 + 2 * max(
+            abs(x) for v in self.views.values() for p in (v.lo, v.hi) for x in p - v.origin
+        )
+        for label, choices in SPAN_VIEWS.items():
+            pair = [(self.views[name], j) for name, j in choices]
+            basis = [Vec3(v.geo[("screen_right", "screen_up")[j]]) for v, j in pair]
+            for sign in (-1, 1):
+                normal = basis[0] * sign
+                ends = ["hi" if b.dot(normal) > 0 else "lo" for b in basis]
+                values = [
+                    (getattr(v, end) - v.origin)[j] * b.dot(normal)
+                    for (v, j), end, b in zip(pair, ends, basis, strict=True)
+                ]
+                if abs(values[0] - values[1]) <= TOL:
+                    continue
+                pt = support_point(shape, normal, reach)
+                if pt is None:
+                    self.gaps.append(label + " 两视图极值不一致，实体基准需另核")
+                    continue
+                available = []
+                for (v, j), end, b in zip(pair, ends, basis, strict=True):
+                    # Only change the requested station. The DXF and its point
+                    # references remain untouched. A view without a match loses
+                    # eligibility for this dimension.
+                    station = v.origin[j] + b.dot(pt)
+                    if v.support_at(j, station, 1):
+                        available.append(v.name)
+                    coords = list(getattr(v, end))
+                    coords[j] = station
+                    setattr(v, end, Vec2(coords))
+                checks.append({"feature": label, "direction": list(normal), "projected_mm": values,
+                               "contact_mm": list(pt), "verified_views": available})
+        return checks
 
     def envelope(self):
         # Every overall span is true in two orthographic views. Use the less crowded
@@ -276,7 +322,7 @@ class Selection:
         return result
 
     def position(self, v, j, a, b, why, params, ids, spread):
-        if spread and a:
+        if (spread and a) or (not a and b[1] == "center"):
             # Keep a bore's own position on the face when the aligned projection is full.
             on_face = sum(
                 i["kind"] == ["horizontal", "vertical"][j] and i["view"] == v.name for i in self.items
@@ -296,7 +342,7 @@ class Selection:
                     break
                 sense = last[1]["coordinate_sign"]
                 references = [last[1]]
-                if a[1] == "center":
+                if a and a[1] == "center":
                     first = self.axis_witness(v, other, j, a[0])
                     if not first:
                         continue
@@ -311,7 +357,7 @@ class Selection:
                     item = self.linear(
                         other, why, axis, p, last[0], -1, parameters=params, sources=ids, axes=references
                     )
-                    if item:
+                    if item and a:
                         item["_original"] = {
                             "view": v.name,
                             "kind": ["horizontal", "vertical"][j],
@@ -388,7 +434,8 @@ class Selection:
             if row["family"] != "holes":
                 continue
             for v in self.views.values():
-                if abs(Vec3(p["axis"]).dot(v.geo["normal_toward_viewer"])) < 1 - 1e-9:
+                facing = Vec3(p["axis"]).dot(v.geo["normal_toward_viewer"])
+                if abs(facing) < 1 - 1e-9:
                     continue
                 point = v.point(p["location"])
                 edge = v.circle(point, p["diameter"])
@@ -397,19 +444,35 @@ class Selection:
                 if p.get("csink") or p.get("spotface"):
                     self.gaps.append(key + " 沉头或锪平面另核")
                 cb = p.get("cbore") or {}
+                spot = p.get("spotface") or {}
                 signature = (
                     v.name,
-                    p["diameter"],
+                    round(edge.dxf.radius * 2, 7),
                     p["bottom"],
                     p["depth"],
                     cb.get("diameter"),
                     cb.get("depth"),
-                    key if p.get("csink") or p.get("spotface") else None,
+                    spot.get("diameter"),
+                    spot.get("depth"),
+                    # A blind end or seat belongs to a particular entry face.
+                    facing > 0 if cb or spot or p["bottom"] != "through" else None,
+                    key if p.get("csink") else None,
                 )
                 groups[signature].append((row, v, point, edge))
                 break
             else:
                 self.gaps.append(key + " 未找到沿孔轴的等径可见整圆，需辅助视图")
+        # A single projected circle can represent two different entry faces.
+        # Count all uses before choosing a representative for either group.
+        uses = Counter()
+        for items in groups.values():
+            for row, view, pt, e in items:
+                uses[e.dxf.handle] += 1
+                seat = row["parameters"].get("cbore")
+                if seat and (outer := view.circle(pt, seat["diameter"])) is not None:
+                    uses[outer.dxf.handle] += 1
+
+        located = set()
         for items in groups.values():
             row, v, point, edge = items[0]
             p = row["parameters"]
@@ -418,32 +481,31 @@ class Selection:
                 self.gaps.append("同轴重叠孔需确认数量和入口 " + str(ids))
                 continue
             self.hole_groups.append(items)
-            self.add(
-                v,
-                ids[0] + " 孔径",
-                "diameter",
-                {"edge_a": edge.dxf.handle},
-                expected=p["diameter"],
-                parameters=("bore.diameter",),
-                sources=ids,
-                count=len(items),
-            )
-            cb = p.get("cbore")
-            if cb:
-                outer = v.circle(point, cb["diameter"])
-                self.add(
-                    v,
-                    ids[0] + " 沉孔直径",
-                    "diameter",
-                    {"edge_a": outer.dxf.handle} if outer else None,
-                    expected=cb["diameter"],
-                    parameters=("counterbore.diameter",),
-                    sources=ids,
-                    count=len(items),
-                )
+            for role, params, parameter in (("孔径", p, "bore.diameter"),
+                                             ("沉孔直径", p.get("cbore"), "counterbore.diameter")):
+                if not params:
+                    continue
+                diameter = params["diameter"]
+                rings = [view.circle(pt, diameter) for _, view, pt, _ in items]
+                feature = ids[0] + " " + role
+                if any(c is None or uses[c.dxf.handle] > 1 for c in rings):
+                    # An obscured or shared rim cannot support a radial leader.
+                    self.section_targets.append({
+                        "feature": feature, "sources": ids, "count": len(items),
+                        "expected_mm": diameter, "plan_hints": [],
+                    })
+                else:
+                    self.add(
+                        v, feature, "diameter", {"edge_a": rings[0].dxf.handle},
+                        expected=diameter, parameters=(parameter,), sources=ids, count=len(items),
+                        circle_handles=[c.dxf.handle for c in rings],
+                    )
             for r, view, pt, e in items:
-                self.locate(view, pt, (e.dxf.handle, "center"), r["id"])
-                hole_center(self.doc, view, pt, r["parameters"])
+                key = view.name, round(pt.x, 6), round(pt.y, 6)
+                if key not in located:
+                    located.add(key)
+                    self.locate(view, pt, (e.dxf.handle, "center"), r["id"])
+                    hole_center(self.doc, view, pt, r["parameters"])
 
     def slot(self, row):
         p, fid = row["parameters"], row["id"]
@@ -507,54 +569,70 @@ class Selection:
             return True
         return False
 
+    def feature_views(self, params):
+        # A nominal axis in the recogniser is a hint; accept a true profile only.
+        axis = params.get("axis")
+        for v in self.views.values():
+            if axis in ("x", "y", "z"):
+                normal = v.geo["normal_toward_viewer"]
+                if abs(normal["xyz".index(axis)]) < 1 - 1e-9:
+                    continue
+            yield v
+
     def bevel(self, row):
         p, fid = row["parameters"], row["id"]
         if not p.get("at") or not p.get("corner") or p.get("turned"):
             return False
-        v = self.views["front"]
-        at = v.point(p["at"])
-        for e in v.edges:
-            if e.dxftype() != "LINE":
-                continue
-            a, b = witness(e, "start"), witness(e, "end")
-            if a.lerp(b).distance(at) > 0.001 or min(abs((b - a).x), abs((b - a).y)) < TOL:
-                continue
-            for other in v.edges:
-                if other == e or other.dxftype() != "LINE":
+        if not all(p.get(k) for k in ("leg1", "leg2", "angle")):
+            return False
+        legs = sorted((p["leg1"], p["leg2"]))
+        for v in self.feature_views(p):
+            at, corner = v.point(p["at"]), v.point(p["corner"])
+            lines = [e for e in v.edges if e.dxftype() == "LINE"]
+            for e in lines:
+                a, b = witness(e, "start"), witness(e, "end")
+                delta = [abs(d) for d in b - a]
+                if min(delta) < TOL or a.lerp(b).distance(at) > 0.001:
                     continue
-                c, d = witness(other, "start"), witness(other, "end")
-                if min(a.distance(c), a.distance(d), b.distance(c), b.distance(d)) > TOL:
+                if min(Vec2(a.x, b.y).distance(corner), Vec2(b.x, a.y).distance(corner)) > 0.001:
                     continue
-                if abs((c - d).x) > TOL:
+                # Leg hints use three decimals, angle hints two. The group key
+                # and the actual dimension always come from the projected edges.
+                if any(abs(h - d) > 0.0005 + TOL for h, d in zip(legs, sorted(delta))):
                     continue
-                spec = {"edge_a": other.dxf.handle, "edge_b": e.dxf.handle, "extension": True}
-                # The marker is rounded. Only exact geometry can authorize a C symbol.
-                dx, dy = abs((b - a).x), abs((b - a).y)
-                chamfer = (
-                    abs(dx - dy) <= TOL
-                    and abs(p["angle"] - 45) <= TOL
-                    and all(abs(dx - (p.get(leg) or 0)) <= TOL for leg in ("leg1", "leg2"))
-                    and abs(support(self.doc, {**spec, "kind": "angular"})[1] - 45) <= TOL
-                )
-                group = (chamfer, round(dx, 6), round(dy, 6), p["angle"])
-                if not chamfer:
-                    self.add(
-                        v, fid + " 角度", "angular", spec, expected=p["angle"], sources=[fid], group=group
-                    )
-                handle = e.dxf.handle
-                self.linear(
-                    v,
-                    fid + " 倒角边长",
-                    0,
-                    (e.dxf.handle, "start"),
-                    (e.dxf.handle, "end"),
-                    1 if at.y > v.lo.lerp(v.hi).y else -1,
-                    parameters=("chamfer.length",),
-                    sources=[fid],
-                    chamfer_edges=[handle] if chamfer else [],
-                    group=group,
-                )
-                return True
+                for j in (0, 1):
+                    for other in lines:
+                        c, d = witness(other, "start"), witness(other, "end")
+                        if abs(c[j] - d[j]) > TOL or min(
+                            a.distance(c), a.distance(d), b.distance(c), b.distance(d)
+                        ) > TOL:
+                            continue
+                        if abs(c[j] - corner[j]) > 0.001 or (c - corner).dot(d - corner) <= TOL:
+                            continue
+                        spec = {"edge_a": other.dxf.handle, "edge_b": e.dxf.handle, "extension": True}
+                        try:
+                            angle = support(self.doc, {**spec, "kind": "angular"})[1]
+                        except ValueError:
+                            continue  # A projected neighbour can face away from the corner.
+                        if abs(angle - p["angle"]) > 0.005 + TOL:
+                            continue
+                        handle = e.dxf.handle
+                        if handle in self.bevel_edges:
+                            previous = self.bevel_edges[handle]
+                            self.gaps.append(f"{fid} 与 {previous} 倒角投影重合，数量和位置需另核")
+                            return True
+                        self.bevel_edges[handle] = fid
+                        chamfer = abs(delta[0] - delta[1]) <= TOL and abs(angle - 45) <= TOL
+                        group = (j, round(delta[0], 6), round(delta[1], 6), round(angle, 6))
+                        if not chamfer:
+                            self.add(v, fid + " 角度", "angular", spec, sources=[fid], group=group)
+                        self.linear(
+                            v, fid + " 倒角边长", j, (handle, "start"), (handle, "end"),
+                            1 if at[1 - j] > v.lo.lerp(v.hi)[1 - j] else -1,
+                            parameters=("chamfer.length",), sources=[fid],
+                            chamfer_edges=[handle] if chamfer else [], group=group,
+                        )
+                        return True
         return False
 
     def tube_path(self, front, path):
@@ -595,7 +673,6 @@ class Selection:
             )
 
     def fillets(self, rows):
-        v = self.views["front"]
         seen = set()
         groups = defaultdict(list)
         for row in rows:
@@ -603,7 +680,9 @@ class Selection:
                 continue
             p = row["parameters"]
             found = []
-            if p.get("at") and p.get("radius"):
+            for v in self.feature_views(p):
+                if not p.get("at") or not p.get("radius"):
+                    break
                 at = v.point(p["at"])
                 for arc in v.arcs:
                     dist = at - Vec2(arc.dxf.center)
@@ -611,19 +690,20 @@ class Selection:
                     # are checked from the ARC, never measured from this hint.
                     if (
                         abs(dist.magnitude - arc.dxf.radius) < 0.002
-                        and abs(arc.dxf.radius - p["radius"]) < TOL
+                        and abs(arc.dxf.radius - p["radius"]) <= 0.000005 + 1e-10
                         and on_arc(arc, dist.angle_deg)
                     ):
-                        found.append(arc)
-            if len(found) != 1 or found[0].dxf.handle in seen:
+                        found.append((v, arc))
+            if len(found) != 1 or found[0][1].dxf.handle in seen:
                 self.gaps.append(row["id"] + " 圆角需核投影")
                 continue
-            arc = found[0]
+            v, arc = found[0]
             seen.add(arc.dxf.handle)
-            groups[
-                p["radius"], p.get("side"), round((arc.dxf.end_angle - arc.dxf.start_angle) % 360, 6)
-            ].append((arc.dxf.handle, row["id"]))
-        for (r, _, _), edges in groups.items():
+            # Clipping and adjacent features change visible arc sweep, not
+            # radius. Keep concave/convex, turned and different views separate.
+            key = (v, round(arc.dxf.radius, 7), p.get("side"), p.get("turned"))
+            groups[key].append((arc.dxf.handle, row["id"]))
+        for (v, r, _, _), edges in groups.items():
             self.add(
                 v,
                 edges[0][1] + " 圆角",
@@ -713,7 +793,7 @@ class Selection:
                         "thin_wall_bodies",
                         "turned_bodies",
                         "turned_steps",
-                        "risers",
+                        "risers", "step_levels",  # checked by uncovered_levels
                         "plates",
                     }:
                         self.gaps.append(row["id"] + " 轴向轮廓需专项复核")
@@ -730,7 +810,7 @@ class Selection:
                     self.gaps.append(row["id"] + " 倒角真形与角度需另核")
             elif family not in {
                 "holes",
-                "risers",
+                "risers",  # checked by uncovered_levels
                 "hole_patterns",
                 "step_levels",
                 "fillets",

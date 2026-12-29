@@ -102,6 +102,8 @@ def sheet_layout(bounds, auto, section, perpendicular_bores, cuts):
         xmin, ymin, xmax, ymax = bounds[name]
         height = max(c.height for c in cuts) / cuts[0].parent.scale
         room = 135 if len(cuts) == 1 else 55
+        if any(not math.isfinite(size) or size <= 1e-10 for size in (xmax-xmin, ymax-ymin, height)):
+            raise ValueError("补页投影或断面范围退化，无法确定图纸比例。")
         scale = drawing_scale(min(143 / (xmax-xmin), 164 / (ymax-ymin), room / height))
         return scale, {name: (123 - scale * (xmin+xmax)/2, 151 - scale * (ymin+ymax)/2)}
 

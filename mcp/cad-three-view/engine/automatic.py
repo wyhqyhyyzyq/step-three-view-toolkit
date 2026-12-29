@@ -1,6 +1,7 @@
 """End-to-end automatic draft, kept separate from the existing manual jobs."""
 
 from collections import Counter
+from itertools import combinations
 from pathlib import Path
 from tempfile import TemporaryDirectory
 
@@ -21,9 +22,12 @@ from job import (
     write,
 )
 from placement import Layout
+import project_step
 from project_step import project, read_step
-from recognition import advise, choose_views, face_info, round_path, volume_check
-from sections import draw_sections, plan_sections
+from recognition import (
+    advise, choose_views, face_info, resolve_bore_diameters, round_path, uncovered_levels, volume_check,
+)
+from sections import concentric_rim, draw_sections, plan_sections
 from selection import Selection, View, alternatives, hole_center
 from witness_choices import axial_planes
 
@@ -52,14 +56,23 @@ def place_dimensions(select, layout, plan):
     derived = []
     doc, views = select.doc, select.views
     items = []
+    demand = Counter(
+        (s["view"], s["kind"]) for s in select.items
+        if s["feature"] not in plan and not s["feature"].startswith("外形 ")
+    )
+
+    def place(spec):
+        if spec["feature"].startswith("外形 ") or spec["feature"] == "端面总长":
+            # A fallback can change both the view and the dimension direction.
+            count = demand[spec["view"], spec["kind"]]
+            spec = {**spec, "outer_lane": (count + 1) // 2 + (count >= 5)}
+        return layout.place(doc, spec)
 
     def order(spec):
         if spec["feature"] in plan:
             return 4, 0
         kind = spec["kind"]
         if spec["feature"].startswith("外形 ") or spec["feature"] == "端面总长":
-            if len(select.items) - len(plan) > 10:
-                spec["outer_lane"] = True
             return -3, -spec["expected_mm"]
         if spec.get("true_diameter"):
             return -2, -spec.get("count", 1)
@@ -81,14 +94,14 @@ def place_dimensions(select, layout, plan):
             reference.pop("axes", None)
             derived.append({**rule, "reference": reference})
             continue
-        item = layout.place(doc, spec)
+        item = place(spec)
         if item is None and original:
             direct = {**spec, **original}
             direct.pop("axes")
-            item = layout.place(doc, direct)
+            item = place(direct)
         if item is None:
             for choice_spec in alternatives(spec, views):
-                item = layout.place(doc, choice_spec)
+                item = place(choice_spec)
                 if item is not None:
                     break
         if item is None:
@@ -100,7 +113,7 @@ def place_dimensions(select, layout, plan):
 
 def save_draft(select, meta, sections, stage, volume=None):
     doc, scale = select.doc, meta["scale"]
-    if sections and any(i["kind"] == "diameter" for i in select.items):
+    if sections and any(i["kind"] == "diameter" and not i.get("unsectioned") for i in select.items):
         raise ValueError("有断面时禁止在圆视图重复标直径。")
     limits = {k: v.bounds for k, v in select.views.items()}
     connect_centers(select)
@@ -174,16 +187,22 @@ def extra_sheet(select, stage, cuts, pending, faces, start):
 
 
 def annotate_sections(select, stage, shape, faces, axial, holes):
-    pending = [r for r in select.items if r["kind"] == "diameter"]
+    pending = [r for r in select.items if r["kind"] == "diameter"] + select.section_targets
     main, more = plan_sections(select, shape, faces, axial, pending)
     sections = draw_sections(select, main, pending, faces, axial, holes) if main else []
     if not sections:
+        for d in select.section_targets:
+            select.gaps.append(d["feature"] + " 孔口被遮挡或投影重合，需补充过轴断面")
         select.gaps.append("本次未取得可用的轴向断面，孔深和内部结构需补核")
         return [], None
     select.items[:] = [r for r in select.items if r["kind"] != "diameter"]
     extra = extra_sheet(select, stage, more, pending, faces, len(sections)) if more else None
     if not axial:
         for d in pending:
+            # Group identity matters: a cut through another row cannot supersede
+            # this circle, even if the two diameters happen to be equal.
+            if d.get("kind") == "diameter":
+                select.items.append({**d, "unsectioned": True})
             select.gaps.append(d["feature"] + " 未在可用断面中核实，需补充轴向视图")
     return sections, extra
 
@@ -194,6 +213,10 @@ def draft_state(items, gaps):
     if gaps:
         return "partial", "有待核项。按 review.json 的 coverage_gaps 逐项核对、补图。"
     return "ready_for_review", "已生成标注稿。核对图面、设计要求与尺寸关联后由工程师审图。"
+
+
+def perpendicular_bores(axes):
+    return any(abs(a.dot(b)) < 1e-8 for a, b in combinations(map(Vec3, axes), 2))
 
 
 def auto_job(req, stage):
@@ -212,8 +235,18 @@ def auto_job(req, stage):
     proposal = tools.get("draftwright", {}).get("data", {})
     rows = features.get("records", [])
     records = [r for r in rows if r.get("evidence_status") == "verified"]
-    dirs, choice = choose_views(faces, records, req, path, shape)
-    project(source, stage, dirs, loaded=loaded)
+    resolve_bore_diameters(records, faces)
+    # No results are shared between jobs or input models.
+    probed = {}
+
+    def curves_for(*direction):
+        if direction not in probed:
+            probed[direction] = project_step.projected_curves(shape, *direction)
+        return probed[direction]
+
+    dirs, choice = choose_views(faces, records, req, path, curves_for)
+    project(source, stage, dirs, loaded=loaded, probed=probed)
+    probed.clear()
     geo = read(stage / "geometry.json")
     geo.update(path=path, choice=choice)
     write(stage / "geometry.json", geo)
@@ -221,8 +254,7 @@ def auto_job(req, stage):
     axial = choice["method"] == "coaxial"
     section_needed = any(p["bottom"] != "through" or p.get("cbore") for p in (r["parameters"] for r in holes))
     section_planned = not path and (section_needed or (req["mode"] == "professional" and bool(holes)))
-    axes = [Vec3(h["parameters"]["axis"]) for h in holes] if section_planned else []
-    perpendicular = any(abs(axes[0].dot(a)) < 1e-8 for a in axes[1:])
+    perpendicular = section_planned and perpendicular_bores(h["parameters"]["axis"] for h in holes)
     meta = make_sheet(stage, geo, auto=True, section=section_planned, perpendicular_bores=perpendicular)
     (stage / "sheet.dxf").rename(stage / "base.dxf")
     doc = ezdxf.readfile(stage / "base.dxf")
@@ -233,11 +265,18 @@ def auto_job(req, stage):
     notices = [info["warning"] for info in tools.values() if "warning" in info]
     gaps.extend(notices)
     assembly = input_checks(features, volumes, shape, gaps)
+    datum_checks = select.check_datums(shape) if single and not (axial or path) else []
     if single:
         select.select(records, axial, path, section_planned)
+        if not axial and not path:
+            concentric_rim(select, records, faces)
+        gaps.extend(uncovered_levels(records, faces, axial))
     sections, extra = [], None
     if single and section_planned:
         sections, extra = annotate_sections(select, stage, shape, faces, axial, holes)
+    elif select.section_targets:
+        for d in select.section_targets:
+            gaps.append(d["feature"] + " 孔口被遮挡或投影重合，需补充过轴断面")
     items, derived_count = save_draft(select, meta, sections, stage, geo["net_volume_mm3"])
     if digest(source) != sha or geo["sha256"] != sha:
         raise ValueError("运行期间源文件发生变化，结果作废。")
@@ -280,6 +319,7 @@ def auto_job(req, stage):
         "sections": sections,
         "supplement": extra,
         "view_choice": choice,
+        "datum_checks": datum_checks,
         "features": dict(Counter(r["family"] for r in records)),
         "planning_problems": [x["code"] for x in proposal.get("problems", [])],
         "unmatched_plan": [d["id"] for d in proposal.get("dimensions", []) if d["id"] not in select.matched],
