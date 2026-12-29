@@ -27,12 +27,12 @@ def text_bounds(e, scale):
     return rotate(shape, e.dxf.rotation, origin="center")
 
 
-def stroke(e, scale):
+def stroke(e, scale, sagitta=0.03):
     kind = e.dxftype()
     if kind == "LINE":
         pts = [e.dxf.start, e.dxf.end]
     elif kind in ("CIRCLE", "ARC"):
-        pts = list(e.flattening(0.03 / scale))
+        pts = list(e.flattening(sagitta / scale))
     elif kind == "LWPOLYLINE":
         pts = list(e.vertices_in_wcs())
         if e.closed:
@@ -175,6 +175,27 @@ def candidates(spec, doc, scale, bounds, demand=0, *, refine=False):
         yield from radial_candidates(pts, scale, bounds, doc.entitydb[spec["edge_a"]], refine)
 
 
+class VisibleInk:
+    """Paper-space geometry of the visible model, excluding hidden references and axes."""
+
+    def __init__(self, doc, scale):
+        self.edges = []
+        shapes = []
+        for e in doc.modelspace():
+            if e.dxf.layer in ("OUTLINE", "SECTION", "BREAK", "THREAD", "THREAD_END"):
+                shape = stroke(e, scale, 0.0005)
+                if shape is not None:
+                    self.edges.append(e)
+                    shapes.append(shape)
+        self.tree = STRtree(shapes)
+
+    def hits(self, tips):
+        # The arrow point should touch its witness. Require penetration beyond
+        # the chord error of approximated arcs, even for a shallow grazing hit.
+        inner = tips.buffer(-0.001)
+        return sorted(self.edges[i].dxf.handle for i in self.tree.query(inner, predicate="intersects"))
+
+
 class Layout:
     def __init__(self, doc, scale, limits):
         self.scale = scale
@@ -186,6 +207,7 @@ class Layout:
         self.spans = {}
         self.cuts = []
         obstacles = []
+        self.handles = []
         for e in doc.modelspace():
             if e.dxftype() in ("TEXT", "MTEXT"):
                 self.labels.append(text_bounds(e, scale))
@@ -202,6 +224,7 @@ class Layout:
                 line = stroke(e, scale)
                 if line is not None:
                     obstacles.append(line)
+                    self.handles.append(e.dxf.handle)
                 if e.dxf.layer == "CUT":
                     self.cuts.append(line if line is not None else rect(e, scale))
                     self.ink.append(self.cuts[-1])
@@ -306,7 +329,7 @@ class Layout:
             item["dimension_handle"] = create(doc, item, self.scale).dxf.handle
         return item
 
-    def plan(self, doc, spec, *, refine=False, previous=None, options=None, leaders=None):
+    def plan(self, doc, spec, *, refine=False, previous=None, options=None, leaders=None, accept=None):
         """Reserve the best trial on this layout. Only place() or a complete chain commits it."""
         best = None
         scale = self.scale
@@ -358,6 +381,8 @@ class Layout:
                           or any(ruling(item["kind"], metric[2]).crosses(s) for s in protected)
                           or len(self.lines.query(metric[2], predicate="crosses")) > max_ink):
                         continue
+                if metric is not None and accept and not accept(item, *metric[2:]):
+                    continue
                 if metric is not None and (best is None or metric[0] + cost < best[0]):
                     best = metric[0] + cost, item, metric
             finally:
@@ -631,6 +656,36 @@ class Layout:
         for i in sorted(possible, key=lambda i: (len(hits.get(i, ())), choices[i][1]))[:160]:
             yield choices[i]
 
+    def clear_radial_tips(self, doc, items):
+        """Rotate on the same true circle/arc or a verified equal before other fallbacks."""
+        def crossed(item, lines):
+            # Flattened chords can falsely report the intended endpoint on a circle.
+            return sum(self.handles[k] != item["edge_a"] for k in self.lines.query(lines, predicate="crosses"))
+
+        visible = None
+        for i, old in enumerate(items):
+            if old["kind"] not in ("radius", "diameter") or doc.entitydb[old["edge_a"]].dxf.layer != "OUTLINE":
+                continue
+            visible = visible or VisibleInk(doc, self.scale)
+            _, lines, tips = geometry(doc.entitydb[old["dimension_handle"]], self.scale)
+            if not visible.hits(tips):
+                continue
+            trial, _ = self.rebuild(doc, items[:i] + items[i + 1:])
+            before = crossed(old, lines)
+
+            def clear(item, ink, arrows, model=visible, budget=before):
+                return not model.hits(arrows) and crossed(item, ink) <= budget
+
+            opts = trial.routes(doc, old, self.limits[old["view"]], set(), 0)
+            moved = trial.plan(doc, old, options=opts, refine=True, accept=clear)
+            if moved:
+                moved["dimension_handle"] = create(doc, moved, self.scale).dxf.handle
+                verify(doc, moved)
+                remove_dimension(doc, old)
+                items[i] = moved
+                self.ink, self.labels, self.spans = trial.ink, trial.labels, trial.spans
+                self.refresh()
+
     def check_saved(self, doc, items):
         """Read actual dimension blocks. A soft layout penalty is not a clearance check."""
         shapes = []
@@ -643,12 +698,16 @@ class Layout:
             self.reserve(metric)
             shapes.append(metric[1:])
         lines = [s[1] for s in shapes]
+        visible = VisibleInk(doc, self.scale) if items else None
         return leader_crossings(items, lines) + [
             crossing(items, pair, sorted(points), "linear")
             for pair, points in sorted(linear_pairs(items, lines).items())
         ] + [
             crossing(items, pair, sorted(points), "arrow")
             for pair, points in sorted(arrow_pairs(shapes).items())
+        ] + [
+            {**crossing(items, (i,), [], "outline"), "outlines": hits}
+            for i, (_, _, tips) in enumerate(shapes) if (hits := visible.hits(tips))
         ]
 
 

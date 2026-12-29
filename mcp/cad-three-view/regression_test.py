@@ -215,7 +215,12 @@ def check(path, stage, mode, **options):
     assert summary["leader_crossing_count"] == len(report["leader_crossings"]) == int(name == "tube")
     assert summary["linear_crossing_count"] == len(report["linear_crossings"]) == 0
     assert summary["arrow_obstruction_count"] == len(report["arrow_obstructions"]) == 0
-    clearance = "review_required" if name == "tube" else "passed" if items else "not_applicable"
+    assert summary["outline_obstruction_count"] == len(report["outline_obstructions"]) == int(name == "bar")
+    if name == "bar":
+        [hit] = report["outline_obstructions"]
+        assert hit["features"] == ["中心线弯曲半径"] and hit["displayed"] == [["R32.00"]]
+        assert len(hit["outlines"]) == 1 and any("轮廓穿入箭头" in gap for gap in report["coverage_gaps"])
+    clearance = "review_required" if name in ("tube", "bar") else "passed" if items else "not_applicable"
     assert summary["dxf_dimension_clearance_check"] == report["dxf_dimension_clearance_check"] == clearance
     if name == "tube":
         [hit] = report["leader_crossings"]
@@ -514,6 +519,19 @@ def compare_baseline(before, after):
                        if d["feature"] in ("外径", "中心线弯曲半径")]
         finding = f"sheet.dxf 引线交叉待核 外径 Ø12.00 [{outer}] / 中心线弯曲半径 R32.00 [{bend}]"
         tube["coverage_gaps"].append(finding)
+    old_tips = "outline_obstructions" not in read(before / "professional-bar/review.json")
+    if old_tips:
+        from placement import VisibleInk, geometry
+
+        [bar] = [c for c in baseline if c["case"] == "bar"]
+        folder = before / "professional-bar"
+        [bend] = [d["dimension_handle"] for d in read(folder / "dimensions.json")["items"]
+                  if d["feature"] == "中心线弯曲半径"]
+        doc = ezdxf.readfile(folder / "sheet.dxf")
+        scale = read(folder / "sheet_data.json")["scale"]
+        [edge] = VisibleInk(doc, scale).hits(geometry(doc.entitydb[bend], scale)[-1])
+        contact = f"sheet.dxf 轮廓穿入箭头 [{edge}]待核 中心线弯曲半径 R32.00 [{bend}]"
+        bar["coverage_gaps"].append(contact)
     assert cases and baseline == cases
     # A missing baseline case must not silently disappear from the comparison.
     folders = {p.parent.name for p in after.glob("*/review.json")} - {"timeout"}
@@ -547,6 +565,14 @@ def compare_baseline(before, after):
                     b.pop("leader_crossing_count")
                     assert b.pop("linear_crossings") == [] and b.pop("linear_crossing_count") == 0
                     assert b.pop("arrow_obstructions") == [] and b.pop("arrow_obstruction_count") == 0
+                if old_tips and p.name == "review.json":
+                    if name == "professional-bar":
+                        a["gap_count"] += 1
+                        a["coverage_gaps"].append(contact)
+                        a["dxf_dimension_clearance_check"] = "review_required"
+                    assert len(b.pop("outline_obstructions")) == b.pop("outline_obstruction_count") == int(
+                        name == "professional-bar"
+                    )
                 assert a == b, p
             elif p.suffix == ".png":
                 with Image.open(p) as a, Image.open(q) as b:

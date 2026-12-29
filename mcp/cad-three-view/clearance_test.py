@@ -11,7 +11,7 @@ from shapely.geometry import LineString, MultiLineString
 
 sys.path.insert(0, str(Path(__file__).resolve().parent / "engine"))
 
-from annotation import create
+from annotation import create, verify
 from automatic import clearance_report, draft_state, save_draft
 from job import digest, draw_frame, read
 from placement import Layout, leader_crossings, ruling
@@ -88,6 +88,35 @@ class ClearanceTests(unittest.TestCase):
         self.assertEqual(hit["handles"], [d["dimension_handle"] for d in dims])
         self.assertEqual(hit["points_paper_mm"], [[190, 145]])
 
+    def test_outline_through_arrow_is_distinct_and_uses_real_group_routes(self):
+        for ring in (False, True):
+            doc = ezdxf.new("R2018", units=4)
+            draw_frame(doc, {"sha256": "0" * 64, "net_volume_mm3": 1}, 1, auto=True)
+            m = doc.modelspace()
+            hole = m.add_circle((132, 173), 1, dxfattribs={"layer": "OUTLINE"})
+            near = m.add_circle((132, 173) if ring else (135, 173), 2 if ring else 1,
+                                dxfattribs={"layer": "OUTLINE"})
+            m.add_circle((132, 173), 3, dxfattribs={"layer": "HIDDEN"})
+            item = {"view": "front", "kind": "diameter", "feature": "holes/0 孔径",
+                    "edge_a": hole.dxf.handle, "paper_at_mm": [174, 173]}
+            item["dimension_handle"] = create(doc, item, 1).dxf.handle
+            verify(doc, item)
+            items, limits = [item], {"front": (124, 155, 146, 196)}
+            [hit] = Layout(doc, 1, limits).check_saved(doc, items)
+            self.assertEqual((hit["kind"], hit["outlines"]), ("outline", [near.dxf.handle]))
+            result, _ = clearance_report([hit], True)
+            self.assertEqual(result["outline_obstruction_count"], 1)
+            self.assertEqual(result["arrow_obstruction_count"], 0)
+            self.assertEqual(result["dxf_dimension_clearance_check"], "review_required")
+            Layout(doc, 1, limits).clear_radial_tips(doc, items)
+            with TemporaryDirectory() as tmp:
+                target = Path(tmp, "tips.dxf")
+                doc.saveas(target)
+                saved = ezdxf.readfile(target)
+                self.assertEqual(len(saved.modelspace().query("DIMENSION")), 1)
+                self.assertEqual(items[0]["edge_a"], hole.dxf.handle)
+                self.assertEqual(len(Layout(saved, 1, limits).check_saved(saved, items)), int(ring))
+
     def test_clear_leader(self):
         dims, hits, gaps = self.draw(-1)
         self.assertEqual((hits, gaps), ([], []))
@@ -161,7 +190,7 @@ class ClearanceTests(unittest.TestCase):
                 summary["dxf_dimension_clearance_check"], "review_required"
             )
             self.assertEqual(
-                findings, {"leader_crossings": [], "linear_crossings": hits, "arrow_obstructions": []}
+                findings, {"leader_crossings": [], "linear_crossings": hits, "arrow_obstructions": [], "outline_obstructions": []}
             )
             self.assertEqual(hit["points_paper_mm"], [[110, 71]])
             self.assertEqual(hit["displayed"], [["Ø16.93"], ["8.47"]])

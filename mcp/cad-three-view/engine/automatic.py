@@ -314,6 +314,7 @@ def place_dimensions(select, layout, plan, supplement=None, recovered=None):
         if blocked:
             supplement.restore_centres(select, items, originals, required, blocked)
         supplement.layout.separate_rulers(supplement.select.doc, supplement.items)
+    layout.clear_radial_tips(doc, items)
     return items, derived
 
 
@@ -359,7 +360,11 @@ def save_draft(select, meta, evidence, stage, layout, items, derived, *, crossin
     hits = Layout(reopened, scale, layout.limits).check_saved(reopened, items)
     for hit in hits:
         crossings.append({"sheet": sheet, **hit})
-        label = {"linear": "线性尺寸线交叉", "leader": "引线交叉", "arrow": "箭头遮挡"}[hit["kind"]]
+        label = {
+            "linear": "线性尺寸线交叉", "leader": "引线交叉", "arrow": "箭头遮挡", "outline": "轮廓穿入箭头"
+        }[hit["kind"]]
+        if hit["kind"] == "outline":
+            label += " [" + ",".join(hit["outlines"]) + "]"
         select.gaps.append(f"{sheet}.dxf {label}待核 " + " / ".join(
             f"{name} {' '.join(text)} [{handle}]"
             for name, text, handle in zip(hit["features"], hit["displayed"], hit["handles"], strict=True)
@@ -506,14 +511,15 @@ def annotate_sections(select, stage, folder, shape, faces, axial, holes, path, p
 
 def clearance_report(crossings, has_dimensions):
     """Keep ruler/ruler pairs separate from leaders on every saved sheet."""
-    details = {"leader_crossings": [], "linear_crossings": [], "arrow_obstructions": []}
+    details = {"leader_crossings": [], "linear_crossings": [], "arrow_obstructions": [], "outline_obstructions": []}
     for hit in crossings:
         name = hit["kind"]
-        details["arrow_obstructions" if name == "arrow" else name + "_crossings"].append(hit)
+        details[name + ("_obstructions" if name in ("arrow", "outline") else "_crossings")].append(hit)
     return {
         "leader_crossing_count": len(details["leader_crossings"]),
         "linear_crossing_count": len(details["linear_crossings"]),
         "arrow_obstruction_count": len(details["arrow_obstructions"]),
+        "outline_obstruction_count": len(details["outline_obstructions"]),
         "dxf_dimension_clearance_check": (
             "review_required" if crossings else "passed" if has_dimensions else "not_applicable"
         ),

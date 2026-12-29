@@ -21,7 +21,7 @@ CHECKS = {
 def category(message):
     if any(t in message for t in ("实体", "识别器", "未证实", "超时", "未通过核查", "体积积分")):
         return "input"
-    if any(t in message for t in ("排布", "排版", "线交叉", "箭头遮挡")):
+    if any(t in message for t in ("排布", "排版", "线交叉", "箭头遮挡", "轮廓穿入箭头")):
         return "layout"
     if "舍入" in message:
         return "rounding"
@@ -66,6 +66,7 @@ def brief(result):
             "leader_crossing_count",
             "linear_crossing_count",
             "arrow_obstruction_count",
+            "outline_obstruction_count",
             "dxf_dimension_clearance_check",
             "detail_unplaced_count",
         )
@@ -184,7 +185,10 @@ def inspect_job(workspace, job, feature=None, offset=0, limit=10, check=None):
     gaps = [(i, g) for i, g in enumerate(report["coverage_gaps"]) if not check or category(g) == check]
     if not feature or feature == "gaps":
         return page([{"index": i, "reason": g} for i, g in gaps])
-    checks = {"crossings": "leader_crossings", "linear_crossings": "linear_crossings", "arrows": "arrow_obstructions"}
+    checks = {
+        "crossings": "leader_crossings", "linear_crossings": "linear_crossings",
+        "arrows": "arrow_obstructions", "outlines": "outline_obstructions",
+    }
     if feature in checks:
         field = checks[feature]
         if check or field not in report:
