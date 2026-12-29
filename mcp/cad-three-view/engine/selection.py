@@ -5,7 +5,7 @@ from collections import Counter, defaultdict
 from annotation import EXTREMA, TOL, on_arc, support, witness
 from compact import group_stations, stations_with_pitch
 from ezdxf.math import Vec2, Vec3
-from machining import bolt_circle, boss, cylinders, outer_diameter, through_step
+from machining import bolt_circle, boss, cylinders, measured_slot, outer_diameter, through_step
 from recognition import projected, support_point
 
 
@@ -532,10 +532,11 @@ class Selection:
                     self.locate(view, pt, (e.dxf.handle, "center"), r["id"])
                     hole_center(self.doc, view, pt, r["parameters"])
 
-    def slot(self, row):
-        p, fid = row["parameters"], row["id"]
-        if not p.get("end_radius") or not p.get("end_lo") or not p.get("end_hi"):
+    def slot(self, row, faces):
+        row = measured_slot(row, faces)
+        if not row:
             return False
+        p, fid = row["parameters"], row["id"]
         for v in self.views.values():
             a, b = v.point(p["end_lo"]), v.point(p["end_hi"])
             j = int(abs((b - a).y) > abs((b - a).x))
@@ -563,7 +564,7 @@ class Selection:
                 continue
             self.slots.append((row, v))
             h, k = [e.dxf.handle for e in arcs]
-            group = (j, round(a[j], 6), round(b[j], 6), r, p.get("d_lo"), p.get("d_hi"))
+            group = (j, *(round(n, 7) for n in (a[j], b[j], r, p["d_lo"], p["d_hi"])))
             self.linear(
                 v,
                 fid + " 槽长",
@@ -839,10 +840,10 @@ class Selection:
             family = row["family"]
             if family == "bosses" and boss(self, row, bands):
                 continue
-            if family == "through_steps" and through_step(self, row):
+            if family == "through_steps" and through_step(self, row, faces):
                 continue
             if family == "slots":
-                if not self.slot(row):
+                if not self.slot(row, faces):
                     self.gaps.append(row["id"] + " 槽的两端圆弧或真形未确定")
             elif family == "chamfers":
                 if not self.bevel(row):

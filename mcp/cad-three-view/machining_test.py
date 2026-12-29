@@ -14,6 +14,7 @@ sys.path.insert(0, str(Path(__file__).resolve().parent / "engine"))
 from annotation import create, verify, witness
 from automatic import auto_job
 from job import draw_frame, read
+from recognition import advise
 from section_visibility import verify_walls
 
 
@@ -69,7 +70,8 @@ class MachinedFeatures(unittest.TestCase):
         save(body, source)
         out = p / "test"
         out.mkdir()
-        self.review = auto_job({"source": source, "mode": mode, "front": front, "right": (1, 0, 0)}, out)
+        orientation = {"front": front, "right": (1, 0, 0)} if front is not None else {}
+        self.review = auto_job({"source": source, "mode": mode, **orientation}, out)
         self.report = read(out / "review.json")
         self.items = read(out / "dimensions.json")["items"]
         self.extra = []
@@ -177,6 +179,56 @@ class MachinedFeatures(unittest.TestCase):
         bore = next(i for i in self.items if i["displayed"] == ["Ø8.47"])
         self.assertAlmostEqual(bore["measured_mm"], 25.4 / 3, places=7)
 
+    def test_fractional_boss_step_and_slot(self):
+        u = 25.4 / 3
+        shape = cut(box(120, 80, 30), box(4 * u + 2, 82, u + 2, (120 - 4 * u, -1, 30 - u)))
+        shape = fuse(shape, cylinder(35, 40, 30, u, u))
+        shape = cut(shape, cylinder(35, 40, -1, u / 2, 45))
+        shape = cut(shape, box(4 * u, 2 * u, u + 1, (20, 25, -1)))
+        slot = box(u, 2 * u, 30, (102 - u / 2, 30, -1))
+        for y in (30, 30 + 2 * u):
+            slot = fuse(slot, cylinder(102, y, -1, u / 2, 30))
+        shape = cut(shape, slot)
+        self.draw(shape, "professional", front=None)
+        dims = {d["feature"]: d for d in self.items + self.extra}
+        self.assertEqual(self.report["view_choice"]["method"], "verified boss end")
+        self.assertFalse(self.report["unplaced_count"])
+        for feature, value, label in (
+            ("bosses/0 凸台直径", 2 * u, "Ø16.93"), ("bosses/0 凸台高度", u, "8.47"),
+            ("through_steps/0 台阶Y", 4 * u, "33.87"), ("through_steps/0 台阶X", u, "8.47"),
+            ("slots/0 槽长", 3 * u, "25.40"), ("slots/0 槽宽", u, "8.47"),
+        ):
+            with self.subTest(feature=feature):
+                self.assertIn(feature, dims, self.features)
+                dim = dims[feature]
+                self.assertAlmostEqual(dim["measured_mm"], value)
+                self.assertEqual(dim["displayed"], [label])
+                verify(self.file if dim in self.items else self.supplement, dim)
+        # This bore really opens into the underside recess at the cutting plane.
+        proof = dims["holes/0 孔径"]["through_wall_check"]
+        self.assertAlmostEqual(proof["axial_span_mm"], 30)
+        self.assertEqual(proof["depth_hint_mm"], 38.47)
+        self.assertFalse(proof["dimensioned_depth"])
+
+        def inconsistent(*args):
+            tools = advise(*args)
+            for row in tools["quiddity"]["data"]["records"]:
+                p = row["parameters"]
+                if row["family"] == "bosses":
+                    p["height"] += 0.02
+                elif row["family"] == "through_steps":
+                    p["section"][1][0] += 0.002
+                elif row["family"] == "slots":
+                    row["faces"] = row["faces"][:1]
+            return tools
+
+        with patch("automatic.advise", side_effect=inconsistent):
+            self.draw(shape, "professional")
+        self.assertEqual(self.report["view_choice"]["method"], "specified")
+        for family in ("bosses", "through_steps", "slots"):
+            self.assertFalse(any(d["feature"].startswith(family) for d in self.items + self.extra))
+            self.assertTrue(any(g.startswith(family) for g in self.report["coverage_gaps"]))
+
     def test_fractional_local_bore_and_counterbore_depth(self):
         unit = 25.4 / 3
         down = (0, 0, -1)
@@ -202,6 +254,25 @@ class MachinedFeatures(unittest.TestCase):
         for part, depth in zip(bore["parts"], (unit, 30 - unit), strict=True):
             self.assertAlmostEqual(math.dist(*part["ends_3d"]), depth)
             self.assertEqual(part["depth_hint_mm"], round(depth, 2))
+
+    def test_fractional_slot_walls_in_both_sections(self):
+        u = 25.4 / 3
+        shape = box(92, 56, u)
+        for y in (13, 38):
+            tool = box(2 * u, u, u + 2, (27, y - u / 2, -1))
+            for x in (27, 27 + 2 * u):
+                tool = fuse(tool, cylinder(x, y, -1, u / 2, u + 2))
+            shape = cut(shape, tool)
+        self.draw(shape, "professional", front=None)
+        self.assertIn("2×25.40", self.labels)
+        self.assertIn("2×8.47", self.labels)
+        self.assertEqual(len(self.report["sections"]), 2)
+        for sec in self.report["sections"]:
+            verify_walls(self.file, sec)
+            slot, = sec["slots"]
+            self.assertAlmostEqual(slot["width_mm"], u)
+            self.assertAlmostEqual(slot["span_mm"], 3 * u)
+            self.assertAlmostEqual(math.dist(*slot["ends_3d"]), u)
 
     def test_opposite_counterbores(self):
         plate = box(100, 60, 16)

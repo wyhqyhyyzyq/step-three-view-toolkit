@@ -8,6 +8,7 @@ from annotation import TOL, on_arc
 from ezdxf.math import Vec2, Vec3
 from OCP.GeomAbs import GeomAbs_Cylinder
 from OCP.TopAbs import TopAbs_REVERSED
+from recognition import HINT_MM, canonical, cylinder_ends, planar_faces
 from section_choice import pair_in_section
 
 
@@ -75,10 +76,8 @@ def cylinders(faces, *, inward=False):
         if surf.GetType() != GeomAbs_Cylinder or (face.Orientation() == TopAbs_REVERSED) != inward:
             continue
         cyl = surf.Cylinder()
-        axis = Vec3(cyl.Axis().Direction().Coord())
-        center = Vec3(cyl.Location().Coord())
         a, b = sorted(
-            [center + axis * t for t in (surf.FirstVParameter(), surf.LastVParameter())],
+            cylinder_ends(surf),
             key=lambda p: tuple(round(v, 6) for v in p),
         )
         d = 2 * cyl.Radius()
@@ -145,56 +144,108 @@ def outer_diameter(select, bands):
     return ""
 
 
-def boss(select, row, bands):
-    params, name = row["parameters"], row["id"]
-    tip, axis = Vec3(params["location"]), Vec3(params["axis"])
-    base = tip - axis * params["height"]
+def measured_boss(row, bands):
+    """A named cylindrical face can belong to just one complete band."""
+    params = row["parameters"]
+    axis = Vec3(params["axis"])
     for band in bands:
+        base, tip = sorted((band.start, band.end), key=axis.dot)
+        height = base.distance(tip)
         if (
-            abs(band.diameter - params["diameter"]) > TOL
-            or min(
-                tip.distance(a) + base.distance(b)
-                for a, b in ((band.start, band.end), (band.end, band.start))
-            )
-            > TOL
+            not row["faces"] or not set(row["faces"]).issubset(band.faces)
+            or abs(band.diameter - params["diameter"]) > 0.00005 + TOL
+            or abs(height - params["height"]) > HINT_MM
+            or tip.distance(params["location"]) > HINT_MM
+            or (tip - base).normalize().cross(axis).magnitude > TOL
         ):
             continue
-        end = band.end_view(select.views)
-        if not end:
-            continue
-        for view, j, pair in band.side_views(select.views):
-            if full_outline(end, band):
-                continue
-            if not diameter(
-                select,
-                view,
-                pair,
-                band.diameter,
-                name + " 凸台直径",
-                1,
-                [name],
-                j,
-                cylinder_face=band.faces[0],
-            ):
-                return False
-            h = pair[0][0]
-            select.linear(
-                view,
-                name + " 凸台高度",
-                1 - j,
-                (h, "start"),
-                (h, "end"),
-                -1,
-                expected=params["height"],
-                sources=[name],
-                cylinder_face=band.faces[0],
-            )
-            center = end.point(tip)
-            if not any(pt.distance(center) < TOL for pt, _, _ in select.located[end.name]):
-                edge = end.circle(center, band.diameter)
-                select.locate(end, center, (edge.dxf.handle, "center"), name)
-            return True
+        return band, tip, height
+    return None
+
+
+def boss(select, row, bands):
+    measured = measured_boss(row, bands)
+    if not measured:
+        return False
+    name = row["id"]
+    band, tip, height = measured
+    end = band.end_view(select.views)
+    if not end or full_outline(end, band):
+        return False
+    for view, j, pair in band.side_views(select.views):
+        if not diameter(
+            select,
+            view,
+            pair,
+            band.diameter,
+            name + " 凸台直径",
+            1,
+            [name],
+            j,
+            cylinder_face=band.faces[0],
+        ):
+            return False
+        h = pair[0][0]
+        select.linear(
+            view,
+            name + " 凸台高度",
+            1 - j,
+            (h, "start"),
+            (h, "end"),
+            -1,
+            expected=height,
+            sources=[name],
+            cylinder_face=band.faces[0],
+        )
+        center = end.point(tip)
+        if not any(pt.distance(center) < TOL for pt, _, _ in select.located[end.name]):
+            edge = end.circle(center, band.diameter)
+            select.locate(end, center, (edge.dxf.handle, "center"), name)
+        return True
     return False
+
+
+def measured_slot(row, faces):
+    """Recover both end centres, radius and axial limits before looking at DXF arcs."""
+    p = row["parameters"]
+    if not p.get("end_radius") or not p.get("end_lo") or not p.get("end_hi"):
+        return None
+    ends = []
+    for index in row["faces"]:
+        if not 0 <= index < len(faces):
+            return None
+        _, face, surface, _ = faces[index]
+        if surface.GetType() != GeomAbs_Cylinder:
+            continue
+        angle = surface.LastUParameter() - surface.FirstUParameter()
+        if face.Orientation() != TopAbs_REVERSED or abs(angle - math.pi) > TOL:
+            return None
+        a, b = cylinder_ends(surface)
+        if a.distance(b) <= TOL:
+            return None
+        ends.append((a.lerp(b), surface.Cylinder().Radius(), a, b))
+    if len(ends) != 2:
+        return None
+    (a, r, u, v), (b, other, s, t) = sorted(ends, key=lambda e: e[0].distance(p["end_lo"]))
+    span = b - a
+    if span.magnitude <= TOL or abs(r - other) > TOL:
+        return None
+    if min(max((u + span).distance(i), (v + span).distance(j)) for i, j in ((s, t), (t, s))) > TOL:
+        return None
+    axis = canonical(v - u)
+    if abs(span.dot(axis)) > TOL:
+        return None
+    lo, hi = a - span.normalize(r), b + span.normalize(r)
+    origin = Vec3(p.get("origin", (0, 0, 0)))
+    if p.get("depth_axis") and axis.dot(p["depth_axis"]) < 0:
+        axis = -axis
+    d_lo, d_hi = sorted((pt - origin).dot(axis) for pt in (u, v))
+    exact = dict(length=lo.distance(hi), width=2 * r, end_radius=r, d_lo=d_lo, d_hi=d_hi)
+    if any(p.get(key) is None or abs(p[key] - value) > HINT_MM for key, value in exact.items()):
+        return None
+    if lo.distance(p["end_lo"]) > HINT_MM or hi.distance(p["end_hi"]) > HINT_MM:
+        return None
+    return {**row, "parameters": {**p, **exact, "end_lo": list(lo), "end_hi": list(hi)}}
 
 
 def visible_span(edges, a, b):
@@ -222,18 +273,35 @@ def visible_span(edges, a, b):
     return None
 
 
-def through_step(select, row):
+def through_step(select, row, faces):
     p, name = row["parameters"], row["id"]
     section = p["section"]
     if len(section) != 3 or p["axis"] not in ("x", "y", "z"):
         return False
     k = "xyz".index(p["axis"])
-    points = []
+    planes = planar_faces(row, faces)
+    if not planes or any(abs(normal[k]) > TOL for normal, _ in planes):
+        return False
+    vertices = [(i, v) for i, (_, corners) in enumerate(planes) for v in corners]
+    lo, hi = min(v[k] for _, v in vertices), max(v[k] for _, v in vertices)
+    limit = 0.0005 + TOL  # three decimals in the recognizer's section
+    if abs(hi - lo - p["length"]) > limit:
+        return False
+    ij = [j for j in range(3) if j != k]
+    points, supports = [], []
     for pair in section:
-        coords = list(pair)
-        coords.insert(k, p["at"][k])
+        hits = [(i, v) for i, v in vertices if all(abs(v[j] - a) <= limit for j, a in zip(ij, pair, strict=True))]
+        if not hits or any(abs(v[j] - hits[0][1][j]) > TOL for _, v in hits for j in ij):
+            return False
+        supports.append({i for i, _ in hits})
+        coords = list(hits[0][1])
+        coords[k] = (lo + hi) / 2
         points.append(Vec3(coords))
-    if points[0].lerp(points[2]).distance(p["at"]) > TOL:
+    # Each leg must be supported by one of the actual named faces at both ends.
+    if not (supports[0] & supports[1] and supports[1] & supports[2]):
+        return False
+    center = points[0].lerp(points[2])
+    if any(abs(center[j] - p["at"][j]) > limit for j in range(3)):
         return False
     for view in select.views.values():
         if abs(view.geo["normal_toward_viewer"][k]) < 1 - 1e-9:
@@ -254,6 +322,7 @@ def through_step(select, row):
                 side,
                 sources=[name],
                 expected=outer.distance(b),
+                step_faces=row["faces"],
             )
         return True
     return False

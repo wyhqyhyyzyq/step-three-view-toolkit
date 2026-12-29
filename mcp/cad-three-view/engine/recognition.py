@@ -11,6 +11,7 @@ from importlib.metadata import version
 from pathlib import Path
 
 from ezdxf.math import Vec3
+from OCP.BRep import BRep_Tool
 from OCP.BRepAdaptor import BRepAdaptor_Curve, BRepAdaptor_Surface
 from OCP.BRepBuilderAPI import BRepBuilderAPI_MakeFace
 from OCP.BRepExtrema import BRepExtrema_DistShapeShape
@@ -18,7 +19,7 @@ from OCP.BRepGProp import BRepGProp
 from OCP.GeomAbs import GeomAbs_Cylinder, GeomAbs_Line, GeomAbs_Plane, GeomAbs_Torus
 from OCP.GProp import GProp_GProps
 from OCP.gp import gp_Dir, gp_Pln, gp_Pnt
-from OCP.TopAbs import TopAbs_EDGE, TopAbs_FACE, TopAbs_REVERSED, TopAbs_SOLID
+from OCP.TopAbs import TopAbs_EDGE, TopAbs_FACE, TopAbs_REVERSED, TopAbs_SOLID, TopAbs_VERTEX
 from OCP.TopoDS import TopoDS
 from project_step import shapes, view_directions
 from annotation import TOL
@@ -33,6 +34,23 @@ def cylinder_ends(surface):
     start = Vec3(cylinder.Location().Coord())
     axis = Vec3(cylinder.Axis().Direction().Coord())
     return (start + axis * surface.FirstVParameter(), start + axis * surface.LastVParameter())
+
+
+def planar_faces(row, faces):
+    """Outward normals and bounded vertices of the named planes, in the STEP frame."""
+    planes = []
+    for i in row["faces"]:
+        if not 0 <= i < len(faces):
+            return []
+        _, face, surface, _ = faces[i]
+        if surface.GetType() != GeomAbs_Plane:
+            return []
+        normal = Vec3(surface.Plane().Axis().Direction().Coord())
+        vertices = [Vec3(BRep_Tool.Pnt_s(TopoDS.Vertex(v)).Coord()) for v in shapes(face, TopAbs_VERTEX)]
+        if not vertices:
+            return []
+        planes.append((-normal if face.Orientation() == TopAbs_REVERSED else normal, vertices))
+    return planes
 
 
 def support_point(shape, normal, reach):
@@ -223,21 +241,60 @@ def coaxial_view(cylinders, planes, faces, axes):
     return None
 
 
-def visible_bore(curves_for, view, holes):
+def visible_circle(curves_for, view, location, diameter):
     normal, right = map(Vec3, view)
     up = normal.cross(right)
-    for axis, p in holes:
-        if abs(axis.dot(normal)) < 1 - 1e-9:
-            continue
-        location = Vec3(p["location"])
-        center = (location.dot(right), location.dot(up))
-        if any(
-            c["type"] == "circle" and abs(2 * c["radius"] - p["diameter"]) < TOL
-            and math.dist(c["center"], center) < TOL
-            for c in curves_for(*view)["visible"]
-        ):
-            return True
-    return False
+    center = (location.dot(right), location.dot(up))
+    return any(
+        c["type"] == "circle" and abs(2 * c["radius"] - diameter) < TOL
+        and math.dist(c["center"], center) < TOL
+        for c in curves_for(*view)["visible"]
+    )
+
+
+def visible_bore(curves_for, view, holes):
+    return any(
+        abs(axis.dot(view[0])) >= 1 - 1e-9
+        and visible_circle(curves_for, view, Vec3(p["location"]), p["diameter"])
+        for axis, p in holes
+    )
+
+
+def exposed_boss_view(faces, records, front, right, holes, curves_for):
+    """The largest plane may be the back of a plate. Keep every bore visible."""
+    bosses = [r for r in records if r["family"] == "bosses"]
+    if not bosses or any(Vec3(r["parameters"]["axis"]).distance(-front) > TOL for r in bosses):
+        return None
+    if any(
+        axis.cross(front).magnitude > TOL or p["bottom"] != "through"
+        or p.get("cbore") or p.get("spotface") or p.get("csink")
+        for axis, p in holes
+    ):
+        return None
+    from machining import cylinders, measured_boss, measured_slot
+
+    bands = list(cylinders(faces))
+    rims = []
+    for row in bosses:
+        measured = measured_boss(row, bands)
+        if not measured:
+            return None
+        band, tip, _ = measured
+        rims.append((tip, band.diameter))
+    # A common slot axis can run horizontally without rotating the plate off its edges.
+    slots = [measured_slot(r, faces) for r in records if r["family"] == "slots"]
+    up = canonical(front.cross(right))
+    if slots and all(
+        r and (Vec3(r["parameters"]["end_hi"]) - Vec3(r["parameters"]["end_lo"])).cross(up).magnitude < TOL
+        for r in slots
+    ):
+        right = up
+    views = view_directions(-front, right)
+    if all(visible_circle(curves_for, views["front"], *rim) for rim in rims) and all(
+        visible_circle(curves_for, views["front"], Vec3(p["location"]), p["diameter"]) for _, p in holes
+    ):
+        return views, {"method": "verified boss end", "boss_faces": [r["faces"] for r in bosses]}
+    return None
 
 
 def visible_side(curves_for, front, right, holes):
@@ -353,6 +410,9 @@ def choose_views(faces, records, request, path, curves_for):
                 if visible_bore(curves_for, views["front"], holes):
                     return views, {"method": "verified bore axis", "normal": list(direction),
                                    "bore_faces": bores[0]["parameters"]["bore_faces"]}
+    exposed = exposed_boss_view(faces, records, front, right, holes, curves_for)
+    if exposed:
+        return exposed
     right, reversed_side = visible_side(curves_for, front, right, holes)
     return view_directions(front, right), {
         "method": "face + axis + edge",
