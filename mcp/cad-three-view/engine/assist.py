@@ -7,12 +7,15 @@ from tempfile import TemporaryDirectory
 import ezdxf
 from automatic import (
     Supplement,
+    attach_extra,
     clearance_report,
     extra_sheet,
     prepare_draft,
     refine_dimension,
+    save_draft,
     save_extra,
 )
+from ezdxf.math import Vec2
 from job import digest, make_sheet, read, write
 from project_step import read_step
 from recognition import face_info, resolve_bore_diameters
@@ -203,69 +206,167 @@ def section_job(req, stage):
     return result
 
 
-def add_focus(stage, select, crossings):
+def focus_page(stage, folder, select, name):
+    parent = select.views[name]
+    meta = make_sheet(
+        folder,
+        read(stage / "geometry.json"),
+        auto=True,
+        source_dir=stage,
+        focus=name,
+    )
+    (folder / "sheet.dxf").rename(folder / "base.dxf")
+    doc = ezdxf.readfile(folder / "base.dxf")
+    view = View(doc, parent.geo, name, meta)
+    extra = Selection(doc, {name: view}, {})
+    for group in select.hole_groups:
+        for row, v, _, _ in group:
+            if v is parent:
+                p = row["parameters"]
+                hole_center(doc, view, view.point(p["location"]), p)
+    # Reuse slots already verified in the parent. A focus page needs only
+    # their centre marks, never a second recognition or new callouts.
+    for row, v in select.slots:
+        if v is parent:
+            p = row["parameters"]
+            a, b = view.point(p["end_lo"]), view.point(p["end_hi"])
+            rx, ry = p["length"] / 2, p["width"] / 2
+            if abs((b - a).y) > abs((b - a).x):
+                rx, ry = ry, rx
+            centers(doc.modelspace(), view, a.lerp(b), rx, ry)
+    layout, items, _ = prepare_draft(extra, meta, [])
+    return Supplement(extra, meta, [], layout, items)
+
+
+def ratio(scale):
+    return f"{scale:g}:1" if scale >= 1 else f"1:{1 / scale:g}"
+
+
+VIEW_LABEL = {"front": "主视图", "top": "俯视图", "left": "左视图"}
+
+
+def caption(page, title, number, total, note):
+    label = next(e for e in page.select.doc.modelspace().query("TEXT")
+                 if "与主图合用" in e.dxf.text or e.dxf.text.startswith("机械零件三视图"))
+    label.dxf.text = f"{title}    {number} / {total}    {note}"
+
+
+def focus_caption(page, parent, number, title):
+    name = next(iter(page.select.views))
+    caption(page, title, number, number, f"见第 1 页{VIEW_LABEL[name]} {ratio(parent.layout.scale)}")
+
+
+def add_focus(stage, main, crossings, number):
     """Place the busiest single parent view on one new A3 page. Keep projection handles."""
+    select = main.select
     specs = select.focus_targets
     if not specs:
         return None
     name = Counter(spec["view"] for spec in specs).most_common(1)[0][0]
-    parent = select.views[name]
     with TemporaryDirectory(dir=stage) as tmp:
         folder = Path(tmp)
-        meta = make_sheet(
-            folder,
-            read(stage / "geometry.json"),
-            auto=True,
-            source_dir=stage,
-            focus=name,
-        )
-        (folder / "sheet.dxf").rename(folder / "base.dxf")
-        doc = ezdxf.readfile(folder / "base.dxf")
-        view = View(doc, parent.geo, name, meta)
-        extra = Selection(doc, {name: view}, {})
-        for group in select.hole_groups:
-            for row, v, _, _ in group:
-                if v is parent:
-                    p = row["parameters"]
-                    hole_center(doc, view, view.point(p["location"]), p)
-        # Reuse slots already verified in the parent. A focus page needs only
-        # their centre marks, never a second recognition or new callouts.
-        for row, v in select.slots:
-            if v is parent:
-                p = row["parameters"]
-                a, b = view.point(p["end_lo"]), view.point(p["end_hi"])
-                rx, ry = p["length"] / 2, p["width"] / 2
-                if abs((b - a).y) > abs((b - a).x):
-                    rx, ry = ry, rx
-                centers(doc.modelspace(), view, a.lerp(b), rx, ry)
-        layout, items, _ = prepare_draft(extra, meta, [])
+        page = focus_page(stage, folder, select, name)
         for spec in specs:
-            item = refine_dimension(extra, layout, spec)
+            item = refine_dimension(page.select, page.layout, spec)
             if item:
-                items.append(item)
-        if not items:
+                page.items.append(item)
+        if not page.items:
             return None
-        page = Supplement(extra, meta, [], layout, items)
-        info = save_extra(
-            select, stage, folder, page, stem="focus", crossings=crossings
-        )
+        focus_caption(page, main, number, "定形尺寸核查附图")
+        info = save_extra(select, stage, folder, page, stem="focus", crossings=crossings)
         info["parent"] = name
         return info
 
 
+def move_ring_pair(stage, main, group, number):
+    """Trial both callouts on a larger copy of the same view. Keep the originals until readback."""
+    from circle_layout import minimum_gap, plan_group, print_separated
+    from placement import remove_dimension
+
+    name = group[0]["view"]
+    with TemporaryDirectory(dir=stage) as tmp:
+        folder = Path(tmp)
+        try:
+            page = focus_page(stage, folder, main.select, name)
+            doc, scale = page.select.doc, page.layout.scale
+            if scale <= main.layout.scale or minimum_gap(doc, scale, group) <= 0:
+                return None
+            # Retain every original member, including circles without a direct leader.
+            parent = main.select.views[name]
+            child = page.select.views[name]
+            for spec in group:
+                for h in spec["circle_handles"]:
+                    a = main.select.doc.entitydb[h]
+                    b = doc.entitydb[h]
+                    if (b not in child.circles or abs(b.dxf.radius - a.dxf.radius) > 1e-8
+                            or (Vec2(a.dxf.center) - parent.origin).distance(Vec2(b.dxf.center) - child.origin) > 1e-8):
+                        return None
+            trial = plan_group(doc, page.layout, [], group)
+            if not trial:
+                return None
+            _, layout, added = trial
+            if len(added) != len(group):
+                return None
+            layout.replace(doc, page.items, [], added)
+            focus_caption(page, main, number, VIEW_LABEL[name] + "孔径放大")
+            hits = []
+            save_draft(page.select, page.meta, [], folder, layout, page.items, [], crossings=hits, sheet="focus")
+            saved = ezdxf.readfile(folder / "sheet.dxf")
+            if hits or not print_separated(folder / "sheet.pdf", saved, scale, group):
+                return None
+        except (ValueError, ezdxf.DXFError):
+            return None
+        info = attach_extra(main.select, stage, folder, page, "focus")
+        info.update(parent=name, moved_from_sheet=info["features"], parent_scale=main.layout.scale,
+                    net_ring_gap_mm=minimum_gap(saved, scale, group))
+        for old in group:
+            remove_dimension(main.select.doc, old)
+            main.items.remove(old)
+        return info
+
+
+def number_sheets(main, supplement, detail, focus):
+    if not (detail or focus):
+        return
+    total = 1 + sum(bool(page) for page in (supplement, detail, focus))
+    links = []
+    if supplement:
+        title = "补充剖视图" if all(s["kind"] == "section_view" for s in supplement.sections) else "补充剖视与断面"
+        caption(supplement, title, 2, total, "与主图合用")
+        links.append(title)
+    if detail:
+        caption(detail, "过轴剖视核查附图", 2 + int(bool(supplement)), total, "与主图合用")
+        links.append("过轴剖视")
+    if focus:
+        label = "孔径放大" if focus.get("moved_from_sheet") else "定形附图"
+        links.append(f"第 {total} 页{VIEW_LABEL[focus['parent']]}{label} {ratio(focus['print_scale'])}")
+    caption(main, "机械零件三视图", 1, total, "另见" + "、".join(links))
+
+
 def finish_placements(stage, main, supplement, pending, missing, recovered, crossings):
     """Use measured sections first. Consider remaining unsectioned hole groups only."""
-    from circle_layout import blocked_groups, replace_group
+    from circle_layout import blocked_groups, minimum_gap, replace_group
 
     select, layout, items = main.select, main.layout, main.items
-    other = (supplement.items if supplement else []) + (pending[0].items if pending else [])
+    detail = pending[0] if pending else None
+    other = (supplement.items if supplement else []) + (detail.items if detail else [])
     unresolved = set(missing) - select.ambiguous_holes
     groups = blocked_groups(select.doc, layout.scale, items, unresolved, other)
-    for group in groups:
-        replace_group(select.doc, layout, items, group)
-    focus = add_focus(stage, select, crossings) if recovered is not None else None
+    number = 2 + int(bool(supplement)) + int(bool(detail))
+    focus = add_focus(stage, main, crossings, number) if recovered is not None else None
     if focus:
         for feature in focus["features"]:
             select.gaps.remove(feature + " 未能无冲突排布")
             recovered.append(feature)
+    for group in groups:
+        if len(group) == 2 and minimum_gap(select.doc, layout.scale, group) <= 0:
+            if not focus:
+                focus = move_ring_pair(stage, main, group, number)
+                if focus:
+                    continue
+            select.gaps.append("、".join(d["feature"] for d in group)
+                               + " 主图同心圈印线粘连，未取得成组可辨放大图，保留原标注待核")
+        else:
+            replace_group(select.doc, layout, items, group)
+    number_sheets(main, supplement, detail, focus)
     return focus

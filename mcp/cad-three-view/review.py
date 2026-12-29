@@ -52,6 +52,9 @@ def brief(result):
             "solid_count",
             "next_action",
             "dimension_count",
+            "total_dimension_count",
+            "sheet_count",
+            "moved_to_focus",
             "derived_count",
             "unplaced_count",
             "section_count",
@@ -249,6 +252,8 @@ def inspect_job(workspace, job, feature=None, offset=0, limit=10, check=None):
             if group and len(group) == len(sources) and item["edge_a"] in group:
                 dim.setdefault("witness_id", sources[group.index(item["edge_a"])])
             if feature in sources or feature == "dimensions":
+                if item.get("circle_span"):
+                    dim.update({k: item[k] for k in ("kind", "point_a", "point_b", "circle_span", "unsectioned")})
                 dim["sources"] = sources
                 dim["edges"] = [item[k] for k in ("edge_a", "edge_b") if k in item]
             dimensions.append(dim)

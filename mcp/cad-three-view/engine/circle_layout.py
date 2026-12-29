@@ -1,7 +1,9 @@
 """Restricted placement fallback for otherwise obstructed concentric bore callouts."""
 
+import math
 from collections import defaultdict
 
+import pymupdf
 from annotation import TOL
 from placement import VisibleInk, geometry, ruling
 from shapely import STRtree
@@ -104,4 +106,51 @@ def replace_group(doc, layout, items, group):
     trial.replace(doc, items, group, added)
     layout.ink, layout.labels, layout.spans = trial.ink, trial.labels, trial.spans
     layout.refresh()
+    return True
+
+
+def rings(doc, group):
+    return [
+        tuple(sorted((doc.entitydb[a], doc.entitydb[b]), key=lambda e: e.dxf.radius))
+        for a, b in zip(*(d["circle_handles"] for d in group), strict=True)
+    ]
+
+
+def minimum_gap(doc, scale, group):
+    """Net gap on paper in mm after both half lineweights, not a model tolerance."""
+    def width(edge):
+        pen = edge.dxf.lineweight
+        if pen < 0:
+            pen = doc.layers.get(edge.dxf.layer).dxf.lineweight
+        return pen / 100
+
+    return min(
+        scale * (outer.dxf.radius - inner.dxf.radius) - (width(inner) + width(outer)) / 2
+        for inner, outer in rings(doc, group)
+    )
+
+
+def print_separated(pdf, doc, scale, group):
+    """Inspect actual ink on four sectors of each ring pair. All lengths come from DXF."""
+    if minimum_gap(doc, scale, group) <= 0:
+        return False
+    with pymupdf.open(pdf) as pages:
+        pix = pages[0].get_pixmap(dpi=320, colorspace=pymupdf.csGRAY, alpha=False)
+        height = pages[0].rect.height * 25.4 / 72
+        for inner, outer in rings(doc, group):
+            center = inner.dxf.center
+            a, b = inner.dxf.radius, outer.dxf.radius
+
+            def separated(angle, origin=center, lo=a, hi=b):
+                radians = math.radians(angle)
+                intensities = []
+                for r in (lo, (lo + hi) / 2, hi):
+                    x = scale * (origin.x + r * math.cos(radians))
+                    y = height - scale * (origin.y + r * math.sin(radians))
+                    intensities.append(pix.pixel(int(x * 320 / 25.4), int(y * 320 / 25.4))[0])
+                return intensities[0] < 64 and intensities[1] > 200 and intensities[2] < 64
+
+            for quadrant in range(0, 360, 90):
+                if not any(separated(angle) for angle in range(quadrant + 10, quadrant + 85, 5)):
+                    return False
     return True

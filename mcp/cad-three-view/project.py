@@ -62,6 +62,9 @@ def run_job(workspace: Path, operation: str, request: dict, libs=()) -> dict:
                     pages.append("detail")
                 if info.get("focus_dimension_count"):
                     pages.append("focus")
+                count = info["dimension_count"] + sum(info[f"{p}_dimension_count"] for p in pages[1:])
+                if len(pages) != info["sheet_count"] or count != info["total_dimension_count"]:
+                    raise ValueError("图页或跨页实绘尺寸计数不一致。")
             required = {"review.json"}
             for page in pages:
                 required.update(f"{page}.{ext}" for ext in ("dxf", "pdf", "png"))

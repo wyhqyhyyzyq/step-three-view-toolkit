@@ -210,6 +210,8 @@ def check(path, stage, mode, **options):
     assert len(dims["derived"]) == summary["derived_count"] and summary["unplaced_count"] == 0
     assert len(items) + len(dims["derived"]) == summary["requested_dimensions"]
     assert len(items) == summary["dimension_count"]
+    assert summary["sheet_count"] == 1 + int(bool(report["supplement"]))
+    assert summary["total_dimension_count"] == len(items) + report["supplement_dimension_count"]
     assert report["by_view"] == dict(Counter(d["view"] for d in items))
     assert summary["gap_count"] == len(report["coverage_gaps"])
     assert summary["leader_crossing_count"] == len(report["leader_crossings"]) == int(name == "tube")
@@ -553,6 +555,9 @@ def compare_baseline(before, after):
                 a, b = read(p), read(q)
                 for data in (a, b):
                     data.pop("files_sha256", None)  # Checked against each run's files in check().
+                if p.name == "review.json" and "sheet_count" not in a:
+                    assert b.pop("sheet_count") == 1 + int(bool(a["supplement"]))
+                    assert b.pop("total_dimension_count") == a["dimension_count"] + a["supplement_dimension_count"]
                 if legacy and p.name == "review.json":
                     if name == "professional-tube":
                         a["gap_count"] += 1

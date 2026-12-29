@@ -77,6 +77,7 @@ if ($Assist) {
 $result.next_action
 Join-Path $PSScriptRoot $result.files.'sheet.pdf'
 Join-Path $PSScriptRoot $result.files.'sheet.dxf'
+"合计 $($result.sheet_count) 页，实绘尺寸 $($result.total_dimension_count) 项"
 if ($result.supplement_section_count) {
     "补页尺寸 $($result.supplement_dimension_count) 项  剖视或断面 $($result.supplement_section_count) 个"
     Join-Path $PSScriptRoot $result.files.'supplement.pdf'

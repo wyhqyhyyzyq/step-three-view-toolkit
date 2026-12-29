@@ -436,6 +436,11 @@ def extra_sheet(select, stage, folder, cuts, pending, faces, start, holes, pocke
 def save_extra(select, stage, folder, page, *, crossings, stem="supplement"):
     meta, sections, items = page.meta, page.sections, page.items
     save_draft(page.select, meta, sections, folder, page.layout, items, [], crossings=crossings, sheet=stem)
+    return attach_extra(select, stage, folder, page, stem)
+
+
+def attach_extra(select, stage, folder, page, stem):
+    meta, sections, items = page.meta, page.sections, page.items
     for path in folder.iterdir():
         name = path.name.removeprefix("sheet") if path.name.startswith("sheet") else "_" + path.name
         path.rename(stage / (stem + name))
@@ -683,12 +688,15 @@ def auto_job(req, stage):
 
                 detail = save_detail(select, stage, Path(tmp_detail), pending_detail, crossings)
     if single and not path and not gear:
-        all_items = items + (read(stage / "supplement_dimensions.json")["items"] if extra else [])
+        all_items = items.copy()
+        for label, info in (("supplement", extra), ("focus", focus), ("detail", detail)):
+            if info:
+                all_items.extend(read(stage / f"{label}_dimensions.json")["items"])
         # Keep a gap unless the supporting wall or the placed feature accounts for this level.
         open_levels = {g.split()[0] for g in uncovered_levels(records, faces, axial)}
         gaps.extend(g for g in unresolved_levels(records, all_items, axial) if g.split()[0] in open_levels)
     if extra:
-        drawn = {i["feature"] for i in items}.union(extra["features"])
+        drawn = {i["feature"] for i in items}.union(extra["features"], focus["features"] if focus else [])
         for row in records:
             name = row["id"]
             if row["family"] == "pockets" and all(name + " 腔" + label in drawn for label in "长宽深"):
@@ -706,7 +714,9 @@ def auto_job(req, stage):
     if digest(source) != sha or geo["sha256"] != sha:
         raise ValueError("运行期间源文件发生变化，结果作废。")
     state, action = draft_state(items, gaps)
-    has_dimensions = items or any(page and page["dimension_count"] for page in (extra, detail, focus))
+    attached = [p for p in (extra, detail, focus) if p]
+    total = len(items) + sum(p["dimension_count"] for p in attached)
+    has_dimensions = total > 0
     clearance, findings = clearance_report(crossings, has_dimensions)
     summary = {
         "draft_state": state,
@@ -723,6 +733,8 @@ def auto_job(req, stage):
         "print_scale": scale,
         "paper_mm": PAPER,
         "dimension_count": len(items),
+        "sheet_count": 1 + len(attached),
+        "total_dimension_count": total,
         "by_view": dict(Counter(i["view"] for i in items)),
         "section_count": len(sections),
         "local_section_count": len(local),
@@ -741,14 +753,17 @@ def auto_job(req, stage):
         "manual_review_required": True,
         "warnings": [NATIVE_REVIEW, *notices],
     }
+    if focus or recovered is not None:
+        summary["focus_dimension_count"] = focus["dimension_count"] if focus else 0
+    if focus:
+        # Transferred and recovered callouts belong to the focus sheet alone.
+        summary["requested_dimensions"] -= focus["dimension_count"]
+        summary["unplaced_count"] -= focus["dimension_count"]
+        if focus.get("moved_from_sheet"):
+            summary["moved_to_focus"] = focus["moved_from_sheet"]
+        summary["next_action"] += " 请一并核对定形尺寸附图 focus.pdf。"
     if recovered is not None:
         summary["recovered_dimensions"] = recovered
-        summary["focus_dimension_count"] = focus["dimension_count"] if focus else 0
-        if focus:
-            # As on the supplement, transferred items are no longer main-sheet requests.
-            summary["requested_dimensions"] -= focus["dimension_count"]
-            summary["unplaced_count"] -= focus["dimension_count"]
-            summary["next_action"] += " 请一并核对定形尺寸附图 focus.pdf。"
         summary["detail_section_count"] = detail["section_count"] if detail else 0
         summary["detail_dimension_count"] = detail["dimension_count"] if detail else 0
         if detail:

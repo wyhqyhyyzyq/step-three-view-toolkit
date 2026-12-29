@@ -2,29 +2,46 @@
 
 import sys
 import unittest
+from contextlib import nullcontext
 from pathlib import Path
 from tempfile import TemporaryDirectory
+from unittest.mock import patch
 
 import ezdxf
 
 sys.path.insert(0, str(Path(__file__).resolve().parent / "engine"))
 
 from annotation import create, verify
+from assist import finish_placements
+from automatic import Selection, Supplement, View
 from circle_layout import blocked_groups, replace_group
-from job import draw_frame
+from job import draw_frame, read, write
 from placement import Layout
 
 
-def ring_page(scale=0.5, outer=True):
+def ring_page(scale=0.5, outer=True, stage=None):
     doc = ezdxf.new("R2018", units=4)
-    draw_frame(doc, {"sha256": "0" * 64, "net_volume_mm3": 1}, scale, auto=True)
     doc.layers.new("OUTLINE", dxfattribs={"lineweight": 50})
+    doc.layers.new("HIDDEN", dxfattribs={"lineweight": 25})
     model = doc.modelspace()
     center = (141 / scale, 177 / scale)
     circles = [
         model.add_circle(center, radius, dxfattribs={"layer": "OUTLINE"}).dxf.handle
         for radius in ([3.5687, 5.08, 9] if outer else [3.5687])
     ]
+    geo = {"sha256": "0" * 64, "net_volume_mm3": 1}
+    if stage:
+        view = {"hidden": [], "visible": [{"dxf_handle": h, "type": "circle"} for h in circles],
+                "dxf_offset_mm": list(center)}
+        # A wide parent limits the permissible zoom to 1:2.
+        for side in (-1, 1):
+            x = center[0] + side * 146
+            e = model.add_line((x, center[1] - 42), (x, center[1] + 42), dxfattribs={"layer": "OUTLINE"})
+            view["visible"].append({"dxf_handle": e.dxf.handle, "type": "line"})
+        geo["views"] = {"front": view}
+        doc.saveas(stage / "projection.dxf")
+        write(stage / "geometry.json", geo)
+    draw_frame(doc, geo, scale, auto=True)
     specs = []
     for i, role in enumerate(("孔径", "沉孔直径") if outer else ("孔径",)):
         spec = {
@@ -74,6 +91,48 @@ class CircleTests(unittest.TestCase):
             with self.assertRaises(ValueError):
                 h = wrong.dxf.handle
                 verify(saved, {**a, "edge_a": h, "edge_b": h, "circle_handles": [h]})
+
+    def test_move_only_after_both_readbacks_and_print_separation(self):
+        for mode in ("move", "clear", "one_failed", "print_failed"):
+            with self.subTest(mode=mode), TemporaryDirectory() as tmp:
+                stage = Path(tmp)
+                scale = 0.5 if mode == "clear" else 0.2
+                doc, layout, items = ring_page(scale, stage=stage)
+                geo = read(stage / "geometry.json")["views"]["front"]
+                view = View(doc, geo, "front", {"scale": scale, "view_origins_paper_mm": {"front": [141, 177]}})
+                select = Selection(doc, {"front": view}, {})
+                select.items = items.copy()
+                main = Supplement(select, {"scale": scale}, [], layout, items)
+                previous = [(d["feature"], d["edge_a"], d["displayed"]) for d in items]
+                base_plan = Layout.plan
+
+                def attempt(self, draft, spec, origin=scale, case=mode, plan=base_plan, **kwargs):
+                    if self.scale > origin and case == "one_failed" and spec["feature"].endswith("沉孔直径"):
+                        return None
+                    return plan(self, draft, spec, **kwargs)
+
+                with patch.object(Layout, "plan", attempt), patch(
+                    "circle_layout.print_separated", return_value=False
+                ) if mode == "print_failed" else nullcontext():
+                    result = finish_placements(stage, main, None, None, ["holes/1"], None, [])
+                if mode == "move":
+                    self.assertEqual(result["dimension_count"], 2)
+                    self.assertEqual(result["print_scale"], 0.5)
+                    self.assertEqual(result["parent"], "front")
+                    self.assertFalse(items)
+                    self.assertFalse(doc.modelspace().query("DIMENSION"))
+                    doc = ezdxf.readfile(stage / "focus.dxf")
+                    items = read(stage / "focus_dimensions.json")["items"]
+                    for d in items:
+                        verify(doc, d)
+                    self.assertTrue(any("2 / 2" in t.dxf.text for t in doc.modelspace().query("TEXT")))
+                    self.assertTrue(any("1 / 2" in t.dxf.text for t in select.doc.modelspace().query("TEXT")))
+                else:
+                    self.assertIsNone(result)
+                    self.assertFalse(list(stage.glob("focus*")))
+                    self.assertEqual(len(doc.modelspace().query("DIMENSION")), 2)
+                    self.assertEqual(any("印线" in g for g in select.gaps), mode != "clear")
+                self.assertEqual([(d["feature"], d["edge_a"], d["displayed"]) for d in items], previous)
 
     def test_proved_holes_or_radially_accessible_rings_are_ineligible(self):
         doc, layout, items = ring_page()
