@@ -5,20 +5,35 @@ import sys
 import unittest
 from pathlib import Path
 from tempfile import TemporaryDirectory
+from types import SimpleNamespace
 from unittest.mock import patch
 
 import ezdxf
-from test_models import box, chamfered_plate, cut, cylinder, four_rows, fuse, save
+from test_models import box, chamfered_plate, cut, cylinder, four_rows, fuse, rotate, save
 
 sys.path.insert(0, str(Path(__file__).resolve().parent / "engine"))
 from annotation import create, verify, witness
 from automatic import auto_job
-from job import draw_frame, read
+from job import detail_scale, draw_frame, read
 from recognition import advise
 from section_visibility import verify_walls
 
 
 class DrawingWitnesses(unittest.TestCase):
+    def test_detail_allowance_is_in_paper_mm(self):
+        def scale(width, height, depth):
+            cut = SimpleNamespace(parent=SimpleNamespace(scale=0.5), height=depth / 2, vertical=True,
+                                  bounds=lambda: SimpleNamespace(size=SimpleNamespace(x=30)))
+            return detail_scale(width, height, [cut, cut])
+
+        for delta, expected in ((0, 1), (1e-10, 1), (1e-6, 1), (1.1e-6, 0.5)):
+            with self.subTest(delta=delta):
+                self.assertEqual(scale(100, 80, 80 + delta), expected)
+                self.assertEqual(scale(143 + delta, 80, 30), expected)
+                self.assertEqual(scale(100, 164 + delta, 30), expected)
+        self.assertEqual(scale(71.5 + 0.4e-6, 50, 30), 2)
+        self.assertEqual(scale(71.5 + 0.6e-6, 50, 30), 1)
+
     def test_half_angle_and_polyline_extreme_after_save(self):
         doc = ezdxf.new("R2018")
         draw_frame(doc, {"sha256": "0" * 64, "net_volume_mm3": 0}, 1, True)
@@ -281,11 +296,12 @@ class MachinedFeatures(unittest.TestCase):
         drilled = cut(block, cylinder(75, 40, 30, 5, 2 * u, down))
         drilled = cut(drilled, cylinder(30, 62, -1, 4, 32))
         drilled = cut(drilled, cylinder(30, 62, 30, u, u, down))
-        for case, shape in (("drilled", drilled), ("plain", block)):
+        for case, shape in (("drilled", drilled), ("plain", block), ("rotated", rotate(block))):
             with self.subTest(case=case):
                 self.draw(shape, "professional", front=None)
                 dims = {d["feature"]: d for d in self.items + self.extra}
                 self.assertEqual(self.review["supplement_section_count"], 2)
+                self.assertEqual(self.report["supplement"]["print_scale"], 1)
                 for name, value, label in (
                     ("长", 4 * u, "33.87"), ("宽", 2 * u, "16.93"), ("深", u, "8.47"),
                 ):

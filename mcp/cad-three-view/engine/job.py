@@ -95,6 +95,8 @@ def draw_frame(doc, geometry, scale, auto, parent=None):
 
 
 def detail_scale(width, height, cuts):
+    from annotation import TOL
+
     sizes = [width, height, cuts[0].parent.scale, *(c.height for c in cuts)]
     if any(not math.isfinite(size) or size <= 1e-10 for size in sizes):
         raise ValueError("补页投影或断面范围退化，无法确定图纸比例。")
@@ -102,7 +104,9 @@ def detail_scale(width, height, cuts):
     width = max(width, *(c.bounds().size.x for c in cuts))
     cross = any(c.vertical for c in cuts)
     room = {1: 135, 2: 80 if cross else 55, 3: 36}[len(cuts)]
-    return drawing_scale(min(143 / width, 164 / height, room / depth))
+    # Rotating a STEP can add roundoff at an exact fit. Bound the allowance
+    # in paper millimetres, independent of the eventual drawing scale.
+    return drawing_scale(min((143 + TOL) / width, (164 + TOL) / height, (room + TOL) / depth))
 
 
 def sheet_layout(bounds, auto, section, perpendicular_bores, cuts):
