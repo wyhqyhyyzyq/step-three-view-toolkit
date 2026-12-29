@@ -36,6 +36,11 @@ def cylinder_ends(surface):
     return (start + axis * surface.FirstVParameter(), start + axis * surface.LastVParameter())
 
 
+def full_cylinder_area(area, diameter, length):
+    """A trimmed intersection may share the same V limits as a complete wall."""
+    return length > TOL and math.isclose(area, math.pi * diameter * length, rel_tol=1e-7)
+
+
 def planar_faces(row, faces):
     """Outward normals and bounded vertices of the named planes, in the STEP frame."""
     planes = []
@@ -103,11 +108,13 @@ def resolve_bore_diameters(records, faces):
                     if feature is p:
                         direction = Vec3(cylinder.Axis().Direction().Coord())
                         row["_bore_axis"] = list(direction if axis.dot(direction) > 0 else -direction)
+                    # A crossing can end on a curved surface. Its longest
+                    # generator alone must not justify hiding both tangents.
                     depth = spans[0][1]
                     if (
-                        depth > TOL
+                        TOL < abs(depth - feature["depth"]) <= HINT_MM
                         and all(abs(a) <= TOL and abs(b - depth) <= TOL for a, b in spans)
-                        and TOL < abs(depth - feature["depth"]) <= HINT_MM
+                        and full_cylinder_area(sum(faces[i][3] for i in set(indices)), values[0], depth)
                     ):
                         feature["depth_hint_mm"] = feature["depth"]
                         feature["depth"] = depth

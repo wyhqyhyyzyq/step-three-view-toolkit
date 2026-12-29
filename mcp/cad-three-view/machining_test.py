@@ -272,6 +272,38 @@ class MachinedFeatures(unittest.TestCase):
             self.assertAlmostEqual(math.dist(*part["ends_3d"]), depth)
             self.assertEqual(part["depth_hint_mm"], round(depth, 2))
 
+    def test_equal_rounded_depth_at_a_crossing_keeps_both_tangents(self):
+        # Both side holes have the very same maximum span and the hint 12.80.
+        # Only the uninterrupted wall has two complete circular ends.
+        depth = 18 - math.sqrt(27)
+        cross = cut(box(60, 36, 20), cylinder(30, 18, -1, 6, 22))
+        tool = cylinder(30, -1, 10, 3, 19, (0, 1, 0))
+        for cut_through, block in ((True, cross), (False, box(60, depth, 20))):
+            with self.subTest(intersecting=cut_through):
+                self.draw(cut(block, tool), "professional", front=None)
+                hole, = [i for i in self.items if i["displayed"] == ["Ø6.00"]]
+                name = hole["witness_id"]
+                section, = [s for s in self.report["sections"] if s["id"][0] == hole["view"][-1]]
+                verify_walls(self.file, section)
+                bore, = [b for b in section["bores"] if b["hole"] == name]
+                self.assertEqual(bore["simple"], not cut_through)
+                self.assertAlmostEqual(math.dist(*bore["parts"][0]["ends_3d"]), depth)
+                self.assertEqual(any("实际轴向跨度" in g for g in self.report["coverage_gaps"]), cut_through)
+                lines = [e for e in self.file.modelspace().query("LINE")
+                         if e.dxf.layer in ("HIDDEN", "HIDDEN_REF")
+                         and abs(e.dxf.start.distance(e.dxf.end) - depth) < 1e-6]
+                omitted = self.report["hidden_lines"]["omitted"]
+                if cut_through:
+                    self.assertEqual(hole["through_wall_check"]["depth_hint_mm"], 12.80)
+                    self.assertEqual(len(lines), 2)
+                    self.assertTrue(all(e.dxf.layer == "HIDDEN" and e.dxf.handle not in omitted for e in lines))
+                    self.assertAlmostEqual(lines[0].dxf.start.distance(lines[1].dxf.start), 6)
+                else:
+                    self.assertNotIn("through_wall_check", hole)
+                    self.assertEqual(bore["parts"][0]["depth_hint_mm"], 12.80)
+                    self.assertTrue(any(e.dxf.layer == "HIDDEN_REF" and
+                                        omitted.get(e.dxf.handle) == section["id"] + "/" + name for e in lines))
+
     def test_fractional_slot_walls_in_both_sections(self):
         u = 25.4 / 3
         shape = box(92, 56, u)

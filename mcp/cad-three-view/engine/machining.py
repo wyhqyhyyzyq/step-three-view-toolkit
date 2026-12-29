@@ -8,7 +8,7 @@ from annotation import TOL, on_arc
 from ezdxf.math import Vec2, Vec3
 from OCP.GeomAbs import GeomAbs_Cylinder
 from OCP.TopAbs import TopAbs_REVERSED
-from recognition import HINT_MM, canonical, cylinder_ends, planar_faces
+from recognition import HINT_MM, canonical, cylinder_ends, full_cylinder_area, planar_faces
 from section_choice import pair_in_section
 
 
@@ -85,7 +85,7 @@ def cylinders(faces, *, inward=False):
     for members in groups.values():
         _, _, a, b, d = members[0]
         area = sum(m[1] for m in members)
-        if a.distance(b) > TOL and math.isclose(area, math.pi * d * a.distance(b), rel_tol=1e-7):
+        if full_cylinder_area(area, d, a.distance(b)):
             yield Band(a, b, d, [m[0] for m in members])
 
 
