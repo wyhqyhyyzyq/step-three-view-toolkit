@@ -29,7 +29,7 @@
     "cad_render_sheet",
     "cad_auto_three_view"
   ],
-  "source_sha256": "a0196e348f165cf89575205ae28ec189689b09e9f17aa9f3661815e88921e4ff",
+  "source_sha256": "1061b90a1aa2520d2d162e6195993fdb0c87ac61d1de036cdd55fad62c0de1ed",
   "geometry": {
     "model_mm": [
       30,
@@ -61,11 +61,11 @@
     8.000006951226128
   ],
   "dimension_values_mm": [
-    30.0,
-    10.0,
-    20.0,
+    30,
+    10,
+    20,
     3.9999999999999996,
-    7.0,
+    7,
     4.000000000000007
   ],
   "dimension_display": [
@@ -89,9 +89,9 @@
     ]
   ],
   "frame_edge_lengths_mm": [
-    385.0,
+    385,
     277.00002,
-    385.0,
+    385,
     277.00002
   ],
   "fresh_render_pixel_match": true,
@@ -110,19 +110,19 @@
       }
     },
     "by_view": {
+      "top": 2,
       "left": 2,
       "section_A": 1,
-      "front": 1,
-      "top": 2
+      "front": 1
     },
-    "cut_area_mm2": 260.0,
+    "cut_area_mm2": 260,
     "dimensions": [
-      "4.00",
-      "Ø4.00",
-      "7.00",
-      "10.00",
+      "30.00",
       "20.00",
-      "30.00"
+      "10.00",
+      "Ø4.00",
+      "4.00",
+      "7.00"
     ]
   },
   "status": "review_required",
@@ -134,41 +134,154 @@
     "投影底图需补标零件尺寸、完成图纸排版并复核。DXF 与源 STEP 的动态关联未验证。"
   ],
   "regression": {
-    "models": 17,
-    "cases_passed": 24,
+    "models": 22,
+    "cases_passed": 30,
     "cases": [
       {
         "case": "plain",
         "mode": "professional",
         "views": {
-          "top": 1,
+          "front": 1,
           "left": 1,
-          "front": 1
+          "top": 1
         },
         "labels": [
-          "12.00",
+          "60.00",
           "36.00",
-          "60.00"
+          "12.00"
         ],
         "cut_area_mm2": [],
         "coverage_gaps": []
       },
       {
+        "case": "fractional",
+        "mode": "professional",
+        "views": {
+          "top": 2,
+          "left": 2,
+          "section_A": 1,
+          "front": 1
+        },
+        "labels": [
+          "61.24",
+          "32.37",
+          "6.35",
+          "Ø4.50",
+          "7.63",
+          "14.12"
+        ],
+        "cut_area_mm2": [
+          360.299
+        ],
+        "coverage_gaps": []
+      },
+      {
+        "case": "half",
+        "mode": "professional",
+        "views": {
+          "front": 1,
+          "left": 1,
+          "top": 1
+        },
+        "labels": [
+          "60.00",
+          "33.88",
+          "4.12"
+        ],
+        "cut_area_mm2": [],
+        "coverage_gaps": [
+          "外形 X 原值处于两位小数舍入边界，复核显示值",
+          "外形 Y 原值处于两位小数舍入边界，复核显示值",
+          "外形 Z 原值处于两位小数舍入边界，复核显示值"
+        ]
+      },
+      {
+        "case": "cross",
+        "mode": "professional",
+        "views": {
+          "front": 2,
+          "left": 3,
+          "top": 2,
+          "section_A": 1,
+          "section_B": 1
+        },
+        "labels": [
+          "60.00",
+          "36.00",
+          "20.00",
+          "Ø12.00",
+          "Ø6.00",
+          "10.00",
+          "18.00",
+          "30.00",
+          "30.00"
+        ],
+        "cut_area_mm2": [
+          960,
+          1973.3406776604259
+        ],
+        "coverage_gaps": [
+          "holes/0 两侧孔壁已核，实际轴向跨度与深度提示不同，仅标直径"
+        ]
+      },
+      {
+        "supplement_labels": [
+          "Ø12.00",
+          "Ø8.00"
+        ],
+        "case": "four-rows",
+        "mode": "professional",
+        "views": {
+          "top": 3,
+          "left": 5,
+          "section_A": 1,
+          "section_B": 1
+        },
+        "labels": [
+          "128.00",
+          "96.00",
+          "8.00",
+          "Ø10.00",
+          "Ø6.00",
+          "12.00",
+          "36.00",
+          "36.00",
+          "60.00",
+          "84.00"
+        ],
+        "cut_area_mm2": [
+          944,
+          976
+        ],
+        "coverage_gaps": []
+      },
+      {
+        "case": "overlap",
+        "mode": "professional",
+        "views": {},
+        "labels": [],
+        "cut_area_mm2": [],
+        "coverage_gaps": [
+          "多实体需先拆件及核查重叠，仅输出整组投影。",
+          "存在干涉或未确证的实体对，详见 review.json 的 assembly。"
+        ]
+      },
+      {
         "case": "off",
         "mode": "professional",
         "views": {
-          "section_A": 1,
+          "top": 2,
           "left": 2,
-          "front": 1,
-          "top": 2
+          "section_A": 1,
+          "front": 1
         },
         "labels": [
+          "60.00",
+          "36.00",
+          "12.00",
           "Ø6.00",
           "8.00",
-          "14.00",
-          "12.00",
-          "36.00",
-          "60.00"
+          "14.00"
         ],
         "cut_area_mm2": [
           648
@@ -179,18 +292,18 @@
         "case": "rotate",
         "mode": "professional",
         "views": {
-          "section_A": 1,
+          "top": 2,
           "left": 2,
-          "front": 1,
-          "top": 2
+          "section_A": 1,
+          "front": 1
         },
         "labels": [
+          "60.00",
+          "36.00",
+          "12.00",
           "Ø6.00",
           "8.00",
-          "14.00",
-          "12.00",
-          "36.00",
-          "60.00"
+          "14.00"
         ],
         "cut_area_mm2": [
           648
@@ -201,12 +314,15 @@
         "case": "array-slot",
         "mode": "professional",
         "views": {
-          "section_A": 1,
+          "top": 4,
           "left": 3,
-          "front": 4,
-          "top": 4
+          "section_A": 1,
+          "front": 4
         },
         "labels": [
+          "94.00",
+          "46.00",
+          "7.00",
           "4×Ø7.00",
           "9.00",
           "10.00",
@@ -215,10 +331,7 @@
           "28.00",
           "28.00",
           "47.00",
-          "70.00",
-          "7.00",
-          "46.00",
-          "94.00"
+          "70.00"
         ],
         "cut_area_mm2": [
           560
@@ -229,12 +342,15 @@
         "case": "rotate-slot",
         "mode": "professional",
         "views": {
-          "section_A": 1,
+          "top": 4,
           "left": 3,
-          "front": 4,
-          "top": 4
+          "section_A": 1,
+          "front": 4
         },
         "labels": [
+          "94.00",
+          "46.00",
+          "7.00",
           "4×Ø7.00",
           "9.00",
           "10.00",
@@ -243,10 +359,7 @@
           "28.00",
           "28.00",
           "47.00",
-          "70.00",
-          "7.00",
-          "46.00",
-          "94.00"
+          "70.00"
         ],
         "cut_area_mm2": [
           560
@@ -257,22 +370,22 @@
         "case": "pair",
         "mode": "professional",
         "views": {
-          "section_B": 1,
+          "front": 1,
           "left": 3,
-          "section_A": 1,
           "top": 3,
-          "front": 1
+          "section_A": 1,
+          "section_B": 1
         },
         "labels": [
+          "60.00",
+          "36.00",
+          "12.00",
+          "Ø10.00",
           "Ø6.00",
           "9.00",
-          "Ø10.00",
           "15.00",
           "27.00",
-          "42.00",
-          "12.00",
-          "36.00",
-          "60.00"
+          "42.00"
         ],
         "cut_area_mm2": [
           600,
@@ -284,19 +397,19 @@
         "case": "blind",
         "mode": "professional",
         "views": {
-          "section_A": 2,
+          "top": 2,
           "left": 2,
-          "front": 1,
-          "top": 2
+          "section_A": 2,
+          "front": 1
         },
         "labels": [
-          "7.00",
-          "Ø9.00",
-          "14.00",
-          "21.00",
-          "12.00",
+          "60.00",
           "36.00",
-          "60.00"
+          "12.00",
+          "Ø9.00",
+          "7.00",
+          "14.00",
+          "21.00"
         ],
         "cut_area_mm2": [
           657
@@ -307,20 +420,20 @@
         "case": "step",
         "mode": "professional",
         "views": {
-          "section_A": 3,
+          "top": 2,
           "left": 2,
-          "front": 1,
-          "top": 2
+          "section_A": 3,
+          "front": 1
         },
         "labels": [
-          "4.00",
+          "60.00",
+          "36.00",
+          "12.00",
           "Ø6.00",
           "Ø12.00",
+          "4.00",
           "15.00",
-          "20.00",
-          "12.00",
-          "36.00",
-          "60.00"
+          "20.00"
         ],
         "cut_area_mm2": [
           624
@@ -331,14 +444,14 @@
         "case": "bush",
         "mode": "professional",
         "views": {
-          "section_A": 1,
+          "top": 1,
           "front": 1,
-          "top": 1
+          "section_A": 1
         },
         "labels": [
-          "Ø12.00",
+          "35.00",
           "Ø22.00",
-          "35.00"
+          "Ø12.00"
         ],
         "cut_area_mm2": [
           350
@@ -349,15 +462,15 @@
         "case": "blind-bush",
         "mode": "professional",
         "views": {
-          "section_A": 2,
+          "top": 1,
           "front": 1,
-          "top": 1
+          "section_A": 2
         },
         "labels": [
-          "Ø12.00",
-          "20.00",
+          "55.00",
           "Ø24.00",
-          "55.00"
+          "Ø12.00",
+          "20.00"
         ],
         "cut_area_mm2": [
           1080
@@ -368,13 +481,12 @@
         "case": "shaft",
         "mode": "professional",
         "views": {
-          "top": 1,
-          "front": 1,
+          "front": 2,
           "left": 2
         },
         "labels": [
-          "12.00",
           "66.00",
+          "12.00",
           "Ø28.00",
           "Ø16.00"
         ],
@@ -385,16 +497,16 @@
         "case": "bevel",
         "mode": "professional",
         "views": {
-          "front": 2,
           "top": 2,
-          "left": 1
+          "left": 1,
+          "front": 2
         },
         "labels": [
-          "45.00°",
-          "8.00",
-          "8.00",
+          "60.00",
           "33.00",
-          "60.00"
+          "8.00",
+          "45.00°",
+          "8.00"
         ],
         "cut_area_mm2": [],
         "coverage_gaps": []
@@ -408,9 +520,9 @@
           "front": 1
         },
         "labels": [
-          "7.00",
-          "36.00",
           "72.00",
+          "36.00",
+          "7.00",
           "4×R5.00"
         ],
         "cut_area_mm2": [],
@@ -420,22 +532,22 @@
         "case": "dense",
         "mode": "professional",
         "views": {
-          "section_A": 1,
+          "front": 2,
           "top": 4,
-          "left": 3,
-          "front": 2
+          "section_A": 1,
+          "left": 3
         },
         "labels": [
+          "60.00",
+          "36.00",
+          "12.00",
           "3×Ø4.00",
           "10.00",
           "10.00",
           "16.00",
           "17.00",
           "21.00",
-          "23.00",
-          "12.00",
-          "36.00",
-          "60.00"
+          "23.00"
         ],
         "cut_area_mm2": [
           672
@@ -493,14 +605,36 @@
         ]
       },
       {
+        "case": "fractional",
+        "mode": "quote",
+        "views": {
+          "top": 2,
+          "left": 2,
+          "front": 2
+        },
+        "labels": [
+          "61.24",
+          "32.37",
+          "6.35",
+          "7.63",
+          "14.12",
+          "Ø4.50"
+        ],
+        "cut_area_mm2": [],
+        "coverage_gaps": []
+      },
+      {
         "case": "array-slot",
         "mode": "quote",
         "views": {
+          "top": 4,
           "left": 3,
-          "front": 5,
-          "top": 4
+          "front": 5
         },
         "labels": [
+          "94.00",
+          "46.00",
+          "7.00",
           "9.00",
           "10.00",
           "12.00",
@@ -509,9 +643,6 @@
           "28.00",
           "47.00",
           "70.00",
-          "7.00",
-          "46.00",
-          "94.00",
           "4×Ø7.00"
         ],
         "cut_area_mm2": [],
@@ -521,11 +652,14 @@
         "case": "rotate-slot",
         "mode": "quote",
         "views": {
+          "top": 4,
           "left": 3,
-          "front": 5,
-          "top": 4
+          "front": 5
         },
         "labels": [
+          "94.00",
+          "46.00",
+          "7.00",
           "9.00",
           "10.00",
           "12.00",
@@ -534,9 +668,6 @@
           "28.00",
           "47.00",
           "70.00",
-          "7.00",
-          "46.00",
-          "94.00",
           "4×Ø7.00"
         ],
         "cut_area_mm2": [],
@@ -546,16 +677,16 @@
         "case": "off",
         "mode": "quote",
         "views": {
+          "top": 2,
           "left": 2,
-          "front": 2,
-          "top": 2
+          "front": 2
         },
         "labels": [
+          "60.00",
+          "36.00",
+          "12.00",
           "8.00",
           "14.00",
-          "12.00",
-          "36.00",
-          "60.00",
           "Ø6.00"
         ],
         "cut_area_mm2": [],
@@ -565,19 +696,19 @@
         "case": "blind",
         "mode": "quote",
         "views": {
-          "section_A": 2,
+          "top": 2,
           "left": 2,
-          "front": 1,
-          "top": 2
+          "section_A": 2,
+          "front": 1
         },
         "labels": [
-          "7.00",
-          "Ø9.00",
-          "14.00",
-          "21.00",
-          "12.00",
+          "60.00",
           "36.00",
-          "60.00"
+          "12.00",
+          "Ø9.00",
+          "7.00",
+          "14.00",
+          "21.00"
         ],
         "cut_area_mm2": [
           657
@@ -588,15 +719,15 @@
         "case": "blind-bush",
         "mode": "quote",
         "views": {
-          "section_A": 2,
+          "top": 1,
           "front": 1,
-          "top": 1
+          "section_A": 2
         },
         "labels": [
-          "Ø12.00",
-          "20.00",
+          "55.00",
           "Ø24.00",
-          "55.00"
+          "Ø12.00",
+          "20.00"
         ],
         "cut_area_mm2": [
           1080
@@ -607,20 +738,20 @@
         "case": "step",
         "mode": "quote",
         "views": {
-          "section_A": 3,
+          "top": 2,
           "left": 2,
-          "front": 1,
-          "top": 2
+          "section_A": 3,
+          "front": 1
         },
         "labels": [
-          "4.00",
+          "60.00",
+          "36.00",
+          "12.00",
           "Ø6.00",
           "Ø12.00",
+          "4.00",
           "15.00",
-          "20.00",
-          "12.00",
-          "36.00",
-          "60.00"
+          "20.00"
         ],
         "cut_area_mm2": [
           624
@@ -631,18 +762,18 @@
         "case": "specified-top",
         "mode": "professional",
         "views": {
-          "section_A": 1,
-          "left": 2,
+          "front": 1,
           "top": 2,
-          "front": 1
+          "left": 2,
+          "section_A": 1
         },
         "labels": [
+          "60.00",
+          "36.00",
+          "12.00",
           "Ø6.00",
           "8.00",
-          "14.00",
-          "12.00",
-          "36.00",
-          "60.00"
+          "14.00"
         ],
         "cut_area_mm2": [
           648
@@ -650,5 +781,378 @@
         "coverage_gaps": []
       }
     ]
+  },
+  "public_cases": {
+    "CTC01": {
+      "source": "https://www.nist.gov/document/nist-ctc-test-case-definitions",
+      "archive_sha256": "79ebc74d99eb05c0d23de1c1d8730651fa2a24def56f647bac21dd439ec40690",
+      "files": {
+        "pdf": [
+          "NIST_MBE_PMI_CTC_Definitions/nist_ctc_01_asme1_rd.pdf",
+          "ba763b97ef7f8f0cf812702d4de94861fbd55a4aad44ebfaae394e41b8e9e03a"
+        ],
+        "stp": [
+          "NIST_MBE_PMI_CTC_Definitions/nist_ctc_01_asme1_rd.stp",
+          "bd5a73c58880ba9093f8dc653c87f4224d6a795459e7fb64f6fdc22ba76a02d3"
+        ]
+      },
+      "dimensions": 18,
+      "sections": 2,
+      "solids": 1,
+      "gap_count": 68,
+      "dimension_sha256": "64ad76bf8de68a80ce05737c8c883dee74716a5f516610f7ce7a29e195cc83fa",
+      "state": "partial",
+      "extra_dimensions": 1,
+      "extra_sections": 1,
+      "extra_sha256": "1aabcfa9872be19952716c0b072ec64d83ae3daad43db39df79bc8d5cd3fc6ea"
+    },
+    "CTC02": {
+      "source": "https://www.nist.gov/document/nist-ctc-test-case-definitions",
+      "archive_sha256": "79ebc74d99eb05c0d23de1c1d8730651fa2a24def56f647bac21dd439ec40690",
+      "files": {
+        "pdf": [
+          "NIST_MBE_PMI_CTC_Definitions/nist_ctc_02_asme1_rc.pdf",
+          "f1cb7ed923c54ec788b16480177f5d8412f8d49047cb576de8509f229491a51f"
+        ],
+        "stp": [
+          "NIST_MBE_PMI_CTC_Definitions/nist_ctc_02_asme1_rc.stp",
+          "cd669778fbf9f11fa386a7fe8afe5a70513e3e17a5000e645d237dd4525d2775"
+        ]
+      },
+      "dimensions": 18,
+      "sections": 0,
+      "solids": 1,
+      "gap_count": 208,
+      "dimension_sha256": "be61998f03f253d0c0f7f1835d03d3504c45d61f0136a26708eceb2eaca9c154",
+      "state": "partial"
+    },
+    "CTC03": {
+      "source": "https://www.nist.gov/document/nist-ctc-test-case-definitions",
+      "archive_sha256": "79ebc74d99eb05c0d23de1c1d8730651fa2a24def56f647bac21dd439ec40690",
+      "files": {
+        "pdf": [
+          "NIST_MBE_PMI_CTC_Definitions/nist_ctc_03_asme1_rc.pdf",
+          "c581705f985efa4751db4021d2920089d1e9697eda198eb0386ad4322b8b83c4"
+        ],
+        "stp": [
+          "NIST_MBE_PMI_CTC_Definitions/nist_ctc_03_asme1_rc.stp",
+          "d4158ed46a3fb1d83c85cfec2e640bbaff8c28b2b39e1e66cb87fba9b7985af3"
+        ]
+      },
+      "dimensions": 22,
+      "sections": 2,
+      "solids": 1,
+      "gap_count": 62,
+      "dimension_sha256": "72b1070ece96d2bf39735df5fca179dab889d80b9859ce205a7e7a714aa7f9fd",
+      "state": "partial",
+      "extra_dimensions": 1,
+      "extra_sections": 1,
+      "extra_sha256": "da69d25728bb50124c821dea148e775a5fccc688cbd8980d04e991de14c6815d"
+    },
+    "CTC04": {
+      "source": "https://www.nist.gov/document/nist-ctc-test-case-definitions",
+      "archive_sha256": "79ebc74d99eb05c0d23de1c1d8730651fa2a24def56f647bac21dd439ec40690",
+      "files": {
+        "pdf": [
+          "NIST_MBE_PMI_CTC_Definitions/nist_ctc_04_asme1_rd.pdf",
+          "cd834573ef731300b4bbfd526b6d48657479507768d635dbfbd7e3bb88f0cb23"
+        ],
+        "stp": [
+          "NIST_MBE_PMI_CTC_Definitions/nist_ctc_04_asme1_rd.stp",
+          "f4f467dcf97e54ab2582ecd447d3bd55cd6a5590117a77889eacc1c4778917fe"
+        ]
+      },
+      "dimensions": 38,
+      "sections": 2,
+      "solids": 1,
+      "gap_count": 159,
+      "dimension_sha256": "fb2a9ae48438885eb3cd83814e1729549b81adcaccf652d8ddcadea03e14637e",
+      "state": "partial",
+      "extra_dimensions": 1,
+      "extra_sections": 1,
+      "extra_sha256": "ee6f6a09e5ecd913147a98b2737630177ff7d9e235321486d9122f6b80dd12b1"
+    },
+    "CTC05": {
+      "source": "https://www.nist.gov/document/nist-ctc-test-case-definitions",
+      "archive_sha256": "79ebc74d99eb05c0d23de1c1d8730651fa2a24def56f647bac21dd439ec40690",
+      "files": {
+        "pdf": [
+          "NIST_MBE_PMI_CTC_Definitions/nist_ctc_05_asme1_rd.pdf",
+          "1357a2aec060ab6ce963cc0ad974f0d693287bd2cb745ca409a6254604359313"
+        ],
+        "stp": [
+          "NIST_MBE_PMI_CTC_Definitions/nist_ctc_05_asme1_rd.stp",
+          "edc5bb91c00a0fe6d1c76439130f6deabfef851e910538e8f23daf5dfe70f9e7"
+        ]
+      },
+      "dimensions": 19,
+      "sections": 1,
+      "solids": 1,
+      "gap_count": 81,
+      "dimension_sha256": "00a5a179364b7bbd1aa52616704a4b13c53359be100260bc5cb8a57848edf72d",
+      "state": "partial",
+      "extra_dimensions": 1,
+      "extra_sections": 1,
+      "extra_sha256": "6a33168f09b90cbba532190d34317a4861664067c0f52e95c7edc5b5b25b7364"
+    },
+    "FTC06": {
+      "source": "https://www.nist.gov/document/nist-ftc-test-case-definitions",
+      "archive_sha256": "3762211e6c5e6c75055f56366abe59c43d5824468fb313d7818ba8ee6b777c15",
+      "files": {
+        "pdf": [
+          "NIST_MBE_PMI_FTC_Definitions/nist_ftc_06_asme1_rd.pdf",
+          "f54e61f5432598cdecf925abf75b153381f55bf4c47e80fd60fb080c7c1b3149"
+        ],
+        "stp": [
+          "NIST_MBE_PMI_FTC_Definitions/nist_ftc_06_asme1_rd.stp",
+          "bf751dc227ead634776c4ef93fe6189109b62339bef57f83ad9dbfe2cd3f764b"
+        ]
+      },
+      "dimensions": 16,
+      "sections": 1,
+      "solids": 1,
+      "gap_count": 72,
+      "dimension_sha256": "3afdbb349505f8e354626284a7395ea51563d16c2c5ff1cf1fadb3f58e5b2fe8",
+      "state": "partial"
+    },
+    "FTC07": {
+      "source": "https://www.nist.gov/document/nist-ftc-test-case-definitions",
+      "archive_sha256": "3762211e6c5e6c75055f56366abe59c43d5824468fb313d7818ba8ee6b777c15",
+      "files": {
+        "pdf": [
+          "NIST_MBE_PMI_FTC_Definitions/nist_ftc_07_asme1_rd.pdf",
+          "fcb214aa1aee70040b11eed88b65ebe42104f2ce1d0e94cb06668a75f8ec2456"
+        ],
+        "stp": [
+          "NIST_MBE_PMI_FTC_Definitions/nist_ftc_07_asme1_rd.stp",
+          "b0eecb1ee17386ec0785a90dcdde52d6a152991db33aec0c69c7e1bbd30d42fa"
+        ]
+      },
+      "dimensions": 16,
+      "sections": 1,
+      "solids": 1,
+      "gap_count": 122,
+      "dimension_sha256": "1f5c6a2a47ae94109b205062eca42e4eb098642938733d2f4081a3d8410c578a",
+      "state": "partial",
+      "extra_dimensions": 1,
+      "extra_sections": 1,
+      "extra_sha256": "208ad53bd278d0ef074f19cd1ef773d438ac48b3a7bda3c2faa30ca036f5f5bd"
+    },
+    "FTC08": {
+      "source": "https://www.nist.gov/document/nist-ftc-test-case-definitions",
+      "archive_sha256": "3762211e6c5e6c75055f56366abe59c43d5824468fb313d7818ba8ee6b777c15",
+      "files": {
+        "pdf": [
+          "NIST_MBE_PMI_FTC_Definitions/nist_ftc_08_asme1_rc.pdf",
+          "4c4281a15857a585874b8193df5ab8fd22ecee507a3fe7de2143833403102260"
+        ],
+        "stp": [
+          "NIST_MBE_PMI_FTC_Definitions/nist_ftc_08_asme1_rc.stp",
+          "c0c59faae620c5cf1d1f5eba025b4e8666625bd0a7658ecd5625d3a8badc9a7b"
+        ]
+      },
+      "dimensions": 29,
+      "sections": 2,
+      "solids": 1,
+      "gap_count": 100,
+      "dimension_sha256": "d5f1115e211c1b81175bfe782562c2042e6f66433bd91e6523a7c47b891b314e",
+      "state": "partial",
+      "extra_dimensions": 2,
+      "extra_sections": 2,
+      "extra_sha256": "042c0fabd6c46e64c7a4125d3347fb7579621325a0d02d0f0aac9fcb95abef24"
+    },
+    "FTC09": {
+      "source": "https://www.nist.gov/document/nist-ftc-test-case-definitions",
+      "archive_sha256": "3762211e6c5e6c75055f56366abe59c43d5824468fb313d7818ba8ee6b777c15",
+      "files": {
+        "pdf": [
+          "NIST_MBE_PMI_FTC_Definitions/nist_ftc_09_asme1_rd.pdf",
+          "43156f3696e34c4d9222ffaade5910c8879d501e8939370512f3865796d98d90"
+        ],
+        "stp": [
+          "NIST_MBE_PMI_FTC_Definitions/nist_ftc_09_asme1_rd.stp",
+          "d12866d3ab0fc260efd0f1a5c54af47950be513486f61f65513877045582afa8"
+        ]
+      },
+      "dimensions": 37,
+      "sections": 2,
+      "solids": 1,
+      "gap_count": 58,
+      "dimension_sha256": "f55a52bd32fe02b96eb59121044a4d78dcd4c1e69a11eee8853c9dbe828f165e",
+      "state": "partial",
+      "extra_dimensions": 2,
+      "extra_sections": 2,
+      "extra_sha256": "7f9c8cc732718f46cb1263a49e347fcba6b7f837a2af88a80e45f16a601d73e7"
+    },
+    "FTC10": {
+      "source": "https://www.nist.gov/document/nist-ftc-test-case-definitions",
+      "archive_sha256": "3762211e6c5e6c75055f56366abe59c43d5824468fb313d7818ba8ee6b777c15",
+      "files": {
+        "pdf": [
+          "NIST_MBE_PMI_FTC_Definitions/nist_ftc_10_asme1_rb.pdf",
+          "26c71d56a9aa73fc47df8a9b6b4e916d237f3666d7146e410037fe49698849bc"
+        ],
+        "stp": [
+          "NIST_MBE_PMI_FTC_Definitions/nist_ftc_10_asme1_rb.stp",
+          "7ab61ea7d6412b2df3b9b75123544d15810fe6792bf5adf7c820e6fe9e136424"
+        ]
+      },
+      "dimensions": 18,
+      "sections": 2,
+      "solids": 1,
+      "gap_count": 122,
+      "dimension_sha256": "6fc4d123d475a86a29361ab802a5329740c1527e985971e145e3fa77c7720207",
+      "state": "partial"
+    },
+    "FTC11": {
+      "source": "https://www.nist.gov/document/nist-ftc-test-case-definitions",
+      "archive_sha256": "3762211e6c5e6c75055f56366abe59c43d5824468fb313d7818ba8ee6b777c15",
+      "files": {
+        "pdf": [
+          "NIST_MBE_PMI_FTC_Definitions/nist_ftc_11_asme1_rb.pdf",
+          "c402787d12ae4b90b27f7da027c60483d55a2e2616b0b7fa8b73a9a8aaf708ce"
+        ],
+        "stp": [
+          "NIST_MBE_PMI_FTC_Definitions/nist_ftc_11_asme1_rb.stp",
+          "d94ee0bed48f06e94621a03b6b088e16fac1bf70607f0d31dfbe87a17bb2ec7e"
+        ]
+      },
+      "dimensions": 5,
+      "sections": 1,
+      "solids": 1,
+      "gap_count": 4,
+      "dimension_sha256": "8a79891fd4c67ff161232f2a2fc6e8e82888ecb60a1f88e002c3f43f45b08f56",
+      "state": "partial"
+    },
+    "D904": {
+      "source": "https://www.nist.gov/document/nist-d2mi-modelszip",
+      "archive_sha256": "f20e36fb68633129dfedadf209ba4836bb0e42e18f12e7a2c28140ecdfb26cf3",
+      "files": {
+        "stp": [
+          "NIST-D2MI-Models/827-9999-904 rev c.stp",
+          "2b64cfca8286d694bb1ab8150f7856012c0e40eef6280abed425efcc2f2e5696"
+        ],
+        "pdf": [
+          "NIST-D2MI-Models/827-9999-904 rev c.pdf",
+          "d99a4371f4266ef3ffd64a1248aa020040730e340c4cf60ff2700d0cf9b3af7c"
+        ]
+      },
+      "dimensions": 10,
+      "sections": 1,
+      "solids": 1,
+      "gap_count": 59,
+      "dimension_sha256": "687dfc94847f2db7663229381d54a08a2db14cf115b1eac7c3dfc6caa493eff8",
+      "state": "partial"
+    },
+    "D905": {
+      "source": "https://www.nist.gov/document/nist-d2mi-modelszip",
+      "archive_sha256": "f20e36fb68633129dfedadf209ba4836bb0e42e18f12e7a2c28140ecdfb26cf3",
+      "files": {
+        "stp": [
+          "NIST-D2MI-Models/827-9999-905.stp",
+          "a0619330351df8a333376a3b69838c0fe02ee41307e924d36b77c26ec1f71254"
+        ],
+        "pdf": [
+          "NIST-D2MI-Models/827-9999-905.pdf",
+          "2d057a43340d0d30dba6f06bc931d54a57d2bd11885006dd265f1c3997aed6f2"
+        ]
+      },
+      "dimensions": 7,
+      "sections": 1,
+      "solids": 1,
+      "gap_count": 4,
+      "dimension_sha256": "ca43d123431481131ea3e2ef2d7c0c5a57b90a7d1b15a434766754eed58d17ac",
+      "state": "partial"
+    },
+    "D906": {
+      "source": "https://www.nist.gov/document/nist-d2mi-modelszip",
+      "archive_sha256": "f20e36fb68633129dfedadf209ba4836bb0e42e18f12e7a2c28140ecdfb26cf3",
+      "files": {
+        "stp": [
+          "NIST-D2MI-Models/827-9999-906.stp",
+          "1327cf9c4668b1d5bf15553ba4bba803abe93d1aa55d716eafedfa3daf6ac443"
+        ],
+        "pdf": [
+          "NIST-D2MI-Models/827-9999-906.pdf",
+          "a955c0fc0823aae7ea8545891c78732dd709c70b3c11a71938e854b27c867766"
+        ]
+      },
+      "dimensions": 19,
+      "sections": 2,
+      "solids": 1,
+      "gap_count": 38,
+      "dimension_sha256": "4cbd31da18c4426be1f8cb5b7d9982066454fd47748e5e608cc121577b2c85b5",
+      "state": "partial"
+    },
+    "D907": {
+      "source": "https://www.nist.gov/document/nist-d2mi-modelszip",
+      "archive_sha256": "f20e36fb68633129dfedadf209ba4836bb0e42e18f12e7a2c28140ecdfb26cf3",
+      "files": {
+        "stp": [
+          "NIST-D2MI-Models/827-9999-907.stp",
+          "695901fb8872583f7674e57870bbed1fd77f6be1d9db5b7599808c9316814f36"
+        ],
+        "pdf": [
+          "NIST-D2MI-Models/827-9999-907.pdf",
+          "cdc288b7f5a52aa1ad34375e9d5075d5ecdd68edcb79fd0c6aaaacc4cf44ed84"
+        ]
+      },
+      "dimensions": 7,
+      "sections": 1,
+      "solids": 1,
+      "gap_count": 4,
+      "dimension_sha256": "6586ade3e8f5aff21dfd378da511ec394ab3946e420638256868e6d882349336",
+      "state": "partial"
+    },
+    "D908": {
+      "source": "https://www.nist.gov/document/nist-d2mi-modelszip",
+      "archive_sha256": "f20e36fb68633129dfedadf209ba4836bb0e42e18f12e7a2c28140ecdfb26cf3",
+      "files": {
+        "stp": [
+          "NIST-D2MI-Models/827-9999-908.stp",
+          "121f75c0aae5d690475ee712eec121b975558266205a6b8612667689cacd9330"
+        ],
+        "pdf": [
+          "NIST-D2MI-Models/827-9999-908.pdf",
+          "d4340410798141c3becac2ce57c6ea6d59912e4f13a919bf2a6e87ffedf9a360"
+        ]
+      },
+      "dimensions": 19,
+      "sections": 2,
+      "solids": 1,
+      "gap_count": 38,
+      "dimension_sha256": "6aa5128e0307c3d49ea6a3b95581bedba72f323f70e21e343cc9b18a3079f0bc",
+      "state": "partial"
+    },
+    "AS1": {
+      "source": "https://raw.githubusercontent.com/FreeCAD/FreeCAD/24a8b598b0ec3fc348c7e2e300f39983e85a00d7/data/tests/Step/as1-ac-214.stp",
+      "files": {
+        "stp": [
+          "data/tests/Step/as1-ac-214.stp",
+          "1bb1a0e55dc4a0169e329529eb520596690f8745077c1bdd2f9fa41fa5a2aa95"
+        ]
+      },
+      "dimensions": 0,
+      "sections": 0,
+      "solids": 18,
+      "gap_count": 1,
+      "dimension_sha256": "a44dcb64cadc116484157ca9b8029f6348631c866b77f67009e0b0f0e6cb9182",
+      "state": "projection_only"
+    },
+    "AS1small": {
+      "source": "https://raw.githubusercontent.com/FreeCAD/FreeCAD/24a8b598b0ec3fc348c7e2e300f39983e85a00d7/data/tests/Step/as1-ac-214_small.stp",
+      "files": {
+        "stp": [
+          "data/tests/Step/as1-ac-214_small.stp",
+          "80c8ace7c72ed12d02ab45f8471528c192990781dbb6e4afe975058c6197ca45"
+        ]
+      },
+      "dimensions": 0,
+      "sections": 0,
+      "solids": 5,
+      "gap_count": 1,
+      "dimension_sha256": "775d05f5b4901fd839a35a9562287133c3e7c06e059d8be17c9e5de97c9160b9",
+      "state": "projection_only"
+    }
   }
 }

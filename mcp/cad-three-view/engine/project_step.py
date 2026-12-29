@@ -8,7 +8,7 @@ from pathlib import Path
 
 import ezdxf
 from ezdxf import bbox
-from hlr_curves import collect, shapes
+from hlr_curves import collect, join_visible, shapes
 from OCP.BRep import BRep_Tool
 from OCP.BRepCheck import BRepCheck_Analyzer
 from OCP.BRepGProp import BRepGProp
@@ -35,7 +35,7 @@ def cross(a, b):
 
 def view_directions(front_normal, screen_right):
     front, right = unit(front_normal), unit(screen_right)
-    if abs(sum(a*b for a, b in zip(front, right))) > 1e-8:
+    if abs(sum(a*b for a, b in zip(front, right, strict=True))) > 1e-8:
         raise ValueError("主视方向与图面向右方向必须垂直。")
     up = unit(cross(front, right))
     return {"front": (front, right), "top": (up, right), "left": (tuple(-a for a in right), front)}
@@ -84,7 +84,7 @@ def projected_curves(shape, normal, right):
     edges = HLRBRep_HLRToShape(hlr)
     return {
         "hidden": collect([edges.HCompound(), edges.OutLineHCompound()]),
-        "visible": collect([edges.VCompound(), edges.OutLineVCompound()]),
+        "visible": join_visible(collect([edges.VCompound(), edges.OutLineVCompound()])),
     }
 
 

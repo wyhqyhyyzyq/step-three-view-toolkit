@@ -2,9 +2,11 @@
 
 用于工程审图、技术沟通和加工前的图样核对。先核实模型、版本和设计依据，再用三视图、必要的剖视与详图交代结构。专业版同时检查尺寸来源、关联状态和打印后的可读性。
 
-[下载专业版 ZIP](https://github.com/wyhqyhyyzyq/step-three-view-toolkit/raw/refs/heads/main/downloads/v2.0.0/step-three-view-professional.zip) · [更新记录](../docs/更新记录.md) · [安装和自测](../docs/使用指南.md) · [专业制图技能](../.agents/skills/gbt-precision-drawing/SKILL.md)
+[下载专业版 ZIP](https://github.com/wyhqyhyyzyq/step-three-view-toolkit/raw/refs/heads/main/downloads/v2.1.0/step-three-view-professional.zip) · [更新记录](../docs/更新记录.md) · [安装和自测](../docs/使用指南.md) · [专业制图技能](../.agents/skills/gbt-precision-drawing/SKILL.md)
 
-解压安装后运行 `& $py .\mcp\cad-three-view\project.py .\input\part.step --auto professional`。对可识别的通孔也尝试补过轴断面。孔径从两侧真实孔壁标一次，圆形视图保留中心和必要定位。外形、孔距和槽尺寸分视图放置。[查看孔槽板样例](../docs/孔槽板分视图标注.jpg)
+在工具包根目录用 PowerShell 7 运行 `.\三视图.ps1 ".\input\part.stp" professional`。首次自动安装本地依赖，运行环境见[使用指南](../docs/使用指南.md)。对可识别的通孔也尝试补过轴断面。孔径从两侧真实孔壁标一次，圆形视图保留中心和必要定位。外形、孔距和槽尺寸分视图放置。[查看孔槽板样例](../docs/孔槽板分视图标注.jpg)
+
+输入模型路径即可自动生成审图稿。见[回测与代码审查](../docs/回测与代码审查.md)了解已验证范围和待核项目。
 
 ## 可以直接发给助手
 

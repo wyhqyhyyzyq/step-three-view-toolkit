@@ -3,8 +3,14 @@
 ## 选择工作流
 
 <!-- edition -->
-先按用户说明选择工作流。需要核料、估价或询价时读 [报价三视图](报价三视图/README.md) 和 [报价技能](.agents/skills/mechanical-quote-essentials/SKILL.md)。需要专业工程图或审图时读 [专业三视图](专业三视图/README.md) 和 [专业制图技能](.agents/skills/gbt-precision-drawing/SKILL.md)。如果任务范围不清，先确认用途及要交付的格式。
+先按用户说明选择工作流。需要核料、估价或询价时读 [报价三视图](报价三视图/README.md) 和 [报价技能](.agents/skills/mechanical-quote-essentials/SKILL.md)。需要专业工程图或审图时读 [专业三视图](专业三视图/README.md) 和 [专业制图技能](.agents/skills/gbt-precision-drawing/SKILL.md)。未指定用途时可按默认用途先生成审图稿，正式交付前核实范围。
 <!-- /edition -->
+
+## 自动执行
+
+已有 STEP/STP 时，优先运行 `.\三视图.ps1 ".\input\零件.stp"` 或调用 `cad_auto_three_view`，只需提供当前工作区内的源文件路径。明确用途可追加 `quote` 或 `professional`。不要凭图片估算尺寸或自行编造视向、切面和边句柄。
+
+先看 `draft_state`、`gap_count`、`next_action` 及本次返回的文件路径。`projection_only` 是未标注底图，`partial` 还有待核项，`ready_for_review` 仍需审图。若 `supplement_dimension_count` 大于零，主图与 `supplement.pdf`、`supplement.dxf`、`supplement.png` 同时核查，分别说明主图与补页的尺寸项数。命令失败时保留错误，禁止引用上一次生成的文件当作本次结果。
 
 ## 工作顺序
 

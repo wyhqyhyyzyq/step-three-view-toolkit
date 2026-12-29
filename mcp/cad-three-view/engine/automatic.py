@@ -2,9 +2,13 @@
 
 from collections import Counter
 from pathlib import Path
+from tempfile import TemporaryDirectory
 
 import ezdxf
 from annotation import verify
+from cut_regions import verify_hatches
+from ezdxf.math import Vec3
+from interference import inspect_assembly
 from job import (
     FRAME,
     NATIVE_REVIEW,
@@ -18,8 +22,153 @@ from job import (
 from placement import Layout
 from project_step import project, read_step
 from recognition import advise, choose_views, face_info, round_path, volume_check
-from sections import supplement
-from selection import Selection, View
+from sections import draw_sections, plan_sections
+from selection import Selection, View, alternatives, hole_center
+from witness_choices import axial_planes
+
+
+def input_checks(features, volumes, shape, gaps):
+    if len(volumes) > 1:
+        assembly = inspect_assembly(shape)
+        gaps.append("多实体需先拆件及核查重叠，仅输出整组投影。")
+        if not assembly["checked"]:
+            gaps.append(assembly["reason"])
+        elif any(k in assembly["counts"] for k in ("overlap", "check")):
+            gaps.append("存在干涉或未确证的实体对，详见 review.json 的 assembly。")
+        return assembly
+    unverified = [r["id"] for r in features.get("records", []) if r.get("evidence_status") != "verified"]
+    if unverified:
+        gaps.append("未证实的特征 " + ", ".join(unverified))
+    count = sum(f["group"] == "unexplained" for f in features.get("face_accounting", []))
+    if count:
+        gaps.append(f"识别器有 {count} 个未解释曲面")
+    if any(v["relative_delta"] > 1e-7 for v in volumes):
+        gaps.append("两档体积积分差异需复查")
+    return None
+
+
+def place_dimensions(select, layout):
+    doc, views = select.doc, select.views
+    items = []
+
+    def order(spec):
+        kind = spec["kind"]
+        if spec["feature"].startswith("外形 ") or spec["feature"] == "端面总长":
+            if len(select.items) > 10:
+                spec["outer_lane"] = True
+            return -3, -spec["expected_mm"]
+        if spec.get("true_diameter"):
+            return -2, -spec.get("count", 1)
+        if kind in ("diameter", "radius"):
+            return 3, 0
+        if kind == "angular":
+            return -1, 0
+        return 0, spec["expected_mm"]
+
+    for spec in sorted(select.items, key=order):
+        item = layout.place(doc, spec)
+        if item is None:
+            for choice_spec in alternatives(spec, views):
+                item = layout.place(doc, choice_spec)
+                if item is not None:
+                    break
+        if item is None:
+            select.gaps.append(spec["feature"] + " 未能无冲突排布")
+        else:
+            items.append(item)
+    return items
+
+
+def save_draft(select, meta, sections, stage):
+    doc, scale = select.doc, meta["scale"]
+    if sections and any(i["kind"] == "diameter" for i in select.items):
+        raise ValueError("有断面时禁止在圆视图重复标直径。")
+    limits = {k: v.bounds for k, v in select.views.items()}
+    layout = Layout(doc, scale, limits)
+    items = place_dimensions(select, layout)
+    doc.saveas(stage / "sheet.dxf")
+    reopened = ezdxf.readfile(stage / "sheet.dxf")
+    if reopened.units != 4 or reopened.audit().has_errors:
+        raise ValueError("DXF 回读单位或图元异常。")
+    verify_hatches(reopened, sections, doc)
+    for item in items:
+        verify(reopened, item)
+        if item.get("rounding_tie"):
+            select.gaps.append(f"{item['feature']} 原值处于两位小数舍入边界，复核显示值")
+    Layout(reopened, scale, limits).check_saved(reopened, items)
+    meta["base_sha256"] = meta["sheet_sha256"]
+    meta["sheet_sha256"] = digest(stage / "sheet.dxf")
+    if meta["base_sha256"] != digest(stage / "base.dxf"):
+        raise ValueError("投影底图在标注过程中发生变化。")
+    write(stage / "sheet_data.json", meta)
+    write(stage / "dimensions.json", {"source_sha256": meta["source_sha256"], "items": items})
+    rendered = print_check(stage / "sheet.dxf", stage, PAPER, scale, FRAME)
+    if len(rendered["dxf_dimensions"]) != len(items):
+        raise ValueError("渲染与可编辑标注数量不符。")
+    return items
+
+
+def extra_sheet(select, stage, cuts, pending, faces, start):
+    """One extra sheet for the remaining bores, independently scaled from the same projection."""
+    parent = cuts[0].parent
+    remaining = pending.copy()
+    with TemporaryDirectory(dir=stage) as tmp:
+        folder = Path(tmp)
+        meta = make_sheet(folder, read(stage / "geometry.json"), auto=True, cuts=cuts, source_dir=stage)
+        (folder / "sheet.dxf").rename(folder / "base.dxf")
+        doc = ezdxf.readfile(folder / "base.dxf")
+        view = View(doc, parent.geo, parent.name, meta)
+        extra = Selection(doc, {view.name: view}, {"dimensions": select.proposals})
+        for group in select.hole_groups:
+            for row, v, _, _ in group:
+                if v is parent:
+                    p = row["parameters"]
+                    hole_center(doc, view, view.point(p["location"]), p)
+        for cut in cuts:
+            cut.parent = view
+        sections = draw_sections(extra, cuts, remaining, faces, False, [], start)
+        items = save_draft(extra, meta, sections, folder)
+        if not items or {i["view"] for i in items} != {"section_" + s["id"][0] for s in sections}:
+            return None
+        for path in folder.iterdir():
+            name = path.name.removeprefix("sheet") if path.name.startswith("sheet") else "_" + path.name
+            path.rename(stage / ("supplement" + name))
+    pending[:] = remaining
+    select.gaps.extend(extra.gaps)
+    select.matched.update(extra.matched)
+    heading = next(e for e in select.doc.modelspace().query("TEXT") if e.dxf.text == "机械零件三视图")
+    heading.dxf.text = "机械零件三视图    1 / 2    另见补充断面图"
+    return {
+        "print_scale": meta["scale"],
+        "section_count": len(sections),
+        "dimension_count": len(items),
+        "sections": sections,
+        "by_view": dict(Counter(i["view"] for i in items)),
+        "verified_handles": [i["dimension_handle"] for i in items],
+    }
+
+
+def annotate_sections(select, stage, shape, faces, axial, holes):
+    pending = [r for r in select.items if r["kind"] == "diameter"]
+    main, more = plan_sections(select, shape, faces, axial, pending)
+    sections = draw_sections(select, main, pending, faces, axial, holes) if main else []
+    if not sections:
+        select.gaps.append("本次未取得可用的轴向断面，孔深和内部结构需补核")
+        return [], None
+    select.items[:] = [r for r in select.items if r["kind"] != "diameter"]
+    extra = extra_sheet(select, stage, more, pending, faces, len(sections)) if more else None
+    if not axial:
+        for d in pending:
+            select.gaps.append(d["feature"] + " 未在可用断面中核实，需补充轴向视图")
+    return sections, extra
+
+
+def draft_state(items, gaps):
+    if not items:
+        return "projection_only", "仅有投影。先核实实体和视向，再补标尺寸。"
+    if gaps:
+        return "partial", "有待核项。按 review.json 的 coverage_gaps 逐项核对、补图。"
+    return "ready_for_review", "已生成标注稿。核对图面、设计要求与尺寸关联后由工程师审图。"
 
 
 def auto_job(req, stage):
@@ -38,7 +187,7 @@ def auto_job(req, stage):
     proposal = tools.get("draftwright", {}).get("data", {})
     rows = features.get("records", [])
     records = [r for r in rows if r.get("evidence_status") == "verified"]
-    dirs, choice = choose_views(faces, records, req, path)
+    dirs, choice = choose_views(faces, records, req, path, shape)
     project(source, stage, dirs, loaded=loaded)
     geo = read(stage / "geometry.json")
     geo.update(path=path, choice=choice)
@@ -47,74 +196,31 @@ def auto_job(req, stage):
     axial = choice["method"] == "coaxial"
     section_needed = any(p["bottom"] != "through" or p.get("cbore") for p in (r["parameters"] for r in holes))
     section_planned = not path and (section_needed or (req["mode"] == "professional" and bool(holes)))
-    meta = make_sheet(stage, geo, auto=True, section=section_planned)
+    axes = [Vec3(h["parameters"]["axis"]) for h in holes] if section_planned else []
+    perpendicular = any(abs(axes[0].dot(a)) < 1e-8 for a in axes[1:])
+    meta = make_sheet(stage, geo, auto=True, section=section_planned, perpendicular_bores=perpendicular)
     (stage / "sheet.dxf").rename(stage / "base.dxf")
     doc = ezdxf.readfile(stage / "base.dxf")
     scale = meta["scale"]
     views = {k: View(doc, v, k, meta) for k, v in geo["views"].items()}
-    select = Selection(doc, views, proposal)
+    select = Selection(doc, views, proposal, axial_planes(views["front"], faces) if axial else ())
     gaps = select.gaps
-    if not single:
-        gaps.append("多实体需先拆件及核查重叠，仅输出整组投影。")
-    else:
-        for name, info in tools.items():
-            if "error" in info:
-                gaps.append(name + " 未能核实输出，见对应记录")
-        if len(rows) != len(records):
-            gaps.append("未证实的特征 " + ", ".join(r["id"] for r in rows if r not in records))
-        unclassified = [
-            i for i, f in enumerate(features.get("face_accounting", [])) if f["group"] == "unexplained"
-        ]
-        if unclassified:
-            gaps.append(f"识别器有 {len(unclassified)} 个未解释曲面")
-        if any(v["relative_delta"] > 1e-7 for v in volumes):
-            gaps.append("两档体积积分差异需复查")
+    notices = [info["warning"] for info in tools.values() if "warning" in info]
+    gaps.extend(notices)
+    assembly = input_checks(features, volumes, shape, gaps)
+    if single:
         select.select(records, axial, path, section_planned)
-    sections = []
+    sections, extra = [], None
     if single and section_planned:
-        sections = supplement(select, shape, faces, axial, holes)
-        if not sections:
-            gaps.append("本次未取得可用的轴向断面，孔深和内部结构需补核")
-    if sections and any(i["kind"] == "diameter" for i in select.items):
-        raise ValueError("有断面时禁止在圆视图重复标直径。")
-    limits = {k: v.bounds for k, v in views.items()}
-    layout = Layout(doc, scale, limits)
-    items = []
-
-    def order(spec):
-        kind = spec["kind"]
-        if kind in ("diameter", "radius"):
-            return 3, 0
-        if kind == "angular":
-            return -1, 0
-        return (2 if "外形" in spec["feature"] else 0), spec["expected_mm"]
-
-    for spec in sorted(select.items, key=order):
-        item = layout.place(doc, spec)
-        if item is None:
-            gaps.append(spec["feature"] + " 未能无冲突排布")
-        else:
-            items.append(item)
-    doc.saveas(stage / "sheet.dxf")
-    reopened = ezdxf.readfile(stage / "sheet.dxf")
-    if reopened.units != 4 or reopened.audit().has_errors:
-        raise ValueError("DXF 回读单位或图元异常。")
-    for item in items:
-        verify(reopened, item)
-    Layout(reopened, scale, limits).check_saved(reopened, items)
-    meta["base_sha256"] = meta["sheet_sha256"]
-    meta["sheet_sha256"] = digest(stage / "sheet.dxf")
-    if meta["base_sha256"] != digest(stage / "base.dxf"):
-        raise ValueError("投影底图在标注过程中发生变化。")
-    write(stage / "sheet_data.json", meta)
-    write(stage / "dimensions.json", {"source_sha256": sha, "items": items})
-    rendered = print_check(stage / "sheet.dxf", stage, PAPER, scale, FRAME)
-    if len(rendered["dxf_dimensions"]) != len(items):
-        raise ValueError("渲染与可编辑标注数量不符。")
+        sections, extra = annotate_sections(select, stage, shape, faces, axial, holes)
+    items = save_draft(select, meta, sections, stage)
     if digest(source) != sha or geo["sha256"] != sha:
         raise ValueError("运行期间源文件发生变化，结果作废。")
-    by_view = dict(Counter(i["view"] for i in items))
+    state, action = draft_state(items, gaps)
     summary = {
+        "draft_state": state,
+        "gap_count": len(gaps),
+        "next_action": action + (" 请与 supplement.pdf 补充断面图一并查看。" if extra else ""),
         "source": source.name,
         "source_sha256": sha,
         "mode": req["mode"],
@@ -125,23 +231,27 @@ def auto_job(req, stage):
         "print_scale": scale,
         "paper_mm": PAPER,
         "dimension_count": len(items),
-        "by_view": by_view,
+        "by_view": dict(Counter(i["view"] for i in items)),
         "section_count": len(sections),
+        "supplement_dimension_count": extra["dimension_count"] if extra else 0,
+        "supplement_section_count": extra["section_count"] if extra else 0,
         "requested_dimensions": len(select.items),
         "coverage_gaps": gaps,
         "status": "review_required",
         "manual_review_required": True,
-        "warnings": [NATIVE_REVIEW],
+        "warnings": [NATIVE_REVIEW, *notices],
     }
     if not single:
         summary["warnings"].append(geo["warnings"][-1])
     report = {
         **summary,
+        "assembly": assembly,
         "engines": {
             name: {"version": info["version"], "ok": "error" not in info} for name, info in tools.items()
         },
         "section": sections[0] if sections else None,
         "sections": sections,
+        "supplement": extra,
         "view_choice": choice,
         "features": dict(Counter(r["family"] for r in records)),
         "planning_problems": [x["code"] for x in proposal.get("problems", [])],

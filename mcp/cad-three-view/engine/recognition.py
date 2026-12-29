@@ -17,7 +17,7 @@ from OCP.GeomAbs import GeomAbs_Cylinder, GeomAbs_Line, GeomAbs_Plane, GeomAbs_T
 from OCP.GProp import GProp_GProps
 from OCP.TopAbs import TopAbs_EDGE, TopAbs_FACE, TopAbs_REVERSED, TopAbs_SOLID
 from OCP.TopoDS import TopoDS
-from project_step import shapes, view_directions
+from project_step import projected_curves, shapes, view_directions
 
 
 def advise(source: Path, sha: str, stage: Path):
@@ -47,7 +47,7 @@ def advise(source: Path, sha: str, stage: Path):
                 [str(cli), *args],
                 cwd=stage,
                 capture_output=True,
-                timeout=90,
+                timeout=180 if name == "draftwright" else 90,
                 check=False,
                 creationflags=getattr(subprocess, "CREATE_NO_WINDOW", 0),
             )
@@ -64,8 +64,13 @@ def advise(source: Path, sha: str, stage: Path):
             elif data["spec"]["sheet"]["projection"] != "first" or not isinstance(data["dimensions"], list):
                 raise ValueError("方案投影法不符")
             tools[name] = {"version": version(name), "data": data}
-        except (ValueError, KeyError, TypeError, subprocess.TimeoutExpired) as exc:
-            tools[name] = {"version": version(name), "error": str(exc)[:500], "data": {}}
+        except (OSError, ValueError, KeyError, TypeError, subprocess.TimeoutExpired) as exc:
+            warning = (
+                f"{name} 超时（{exc.timeout} 秒），请减少并行任务后单独重跑。"
+                if isinstance(exc, subprocess.TimeoutExpired)
+                else f"{name} 输出未通过核查，请检查 {name}.json。"
+            )
+            tools[name] = {"version": version(name), "error": str(exc)[:500], "warning": warning, "data": {}}
     return tools
 
 
@@ -89,7 +94,67 @@ def face_info(shape):
         yield i, face, BRepAdaptor_Surface(face), props.Mass()
 
 
-def choose_views(faces, records, request, path):
+def coaxial_view(cylinders, planes, faces, axes):
+    if cylinders:
+        v, origin, _, _ = max(cylinders, key=lambda c: c[3])
+        if all(
+            abs(v.dot(u)) > 1 - 1e-9 and v.cross(p - origin).magnitude < 1e-6 for u, p, _, _ in cylinders
+        ) and all(abs(v.dot(n)) > 1 - 1e-9 for _, n, _ in planes):
+            right = canonical(v)
+            # Look from the smaller end to keep as many of the shoulders as possible visible.
+            if planes:
+                exposed = []
+                for i, _, a in planes:
+                    p = Vec3(faces[i][2].Plane().Location().Coord())
+                    exposed.append((right.dot(p), a))
+                if max(exposed)[1] < min(exposed)[1]:
+                    right = -right
+            target = min([-axes[1], axes[2], axes[0]], key=lambda a: abs(a.dot(right)))
+            front = (target - right * target.dot(right)).normalize()
+            return view_directions(front, right), {"method": "coaxial", "right": list(right)}
+    return None
+
+
+def visible_side(shape, front, right, holes):
+    # Keep the primary plane fixed. Reversing the right direction swaps the two
+    # adjacent viewing sides while retaining a consistent first-angle triad.
+    lateral = [
+        axis.dot(n) for axis, _ in holes for n in (front.cross(right), -right) if abs(axis.dot(n)) > 1 - 1e-9
+    ]
+    reversed_side = False
+    if lateral and min(lateral) > 0:
+
+        def exposes_circle(direction):
+            views = view_directions(front, direction)
+            return any(
+                c["type"] == "circle"
+                for side in ("top", "left")
+                for c in projected_curves(shape, *views[side])["visible"]
+            )
+
+        if not exposes_circle(right) and exposes_circle(-right):
+            right = -right
+            reversed_side = True
+    return right, reversed_side
+
+
+def rank_planes(planes, holes):
+    biggest = max(a for _, _, a in planes)
+    candidates = []
+    for i, n, area in planes:
+        entrances = parallel = 0
+        for axis, p in holes:
+            dot = axis.dot(n)
+            if abs(dot) > 1 - 1e-8:
+                parallel += 1
+                if dot < 0 and (p["bottom"] != "through" or p.get("cbore") or p.get("csink")):
+                    entrances += 1
+        score = area / biggest + min(parallel, 5) * 0.14 + min(entrances, 3) * 0.8
+        candidates.append((round(score, 8), int(n.dot(canonical(n)) > 0), -i, n))
+    return candidates
+
+
+def choose_views(faces, records, request, path, shape):
     """Orient plates by real planar faces and edges; prefer entrances over the back of a blind bore."""
     if request.get("front") is not None:
         return view_directions(request["front"], request["right"]), {"method": "specified"}
@@ -118,48 +183,25 @@ def choose_views(faces, records, request, path):
                 lines.append(
                     (c.LastParameter() - c.FirstParameter(), canonical(c.Line().Direction().Coord()))
                 )
-    if cylinders:
-        v, origin, _, _ = max(cylinders, key=lambda c: c[3])
-        if all(
-            abs(v.dot(u)) > 1 - 1e-9 and v.cross(p - origin).magnitude < 1e-6 for u, p, _, _ in cylinders
-        ) and all(abs(v.dot(n)) > 1 - 1e-9 for _, n, _ in planes):
-            right = canonical(v)
-            # Look from the smaller end to keep as many of the shoulders as possible visible.
-            if planes:
-                exposed = []
-                for i, n, a in planes:
-                    p = Vec3(faces[i][2].Plane().Location().Coord())
-                    exposed.append((right.dot(p), a))
-                if max(exposed)[1] < min(exposed)[1]:
-                    right = -right
-            target = min([-axes[1], axes[2], axes[0]], key=lambda a: abs(a.dot(right)))
-            front = (target - right * target.dot(right)).normalize()
-            return view_directions(front, right), {"method": "coaxial", "right": list(right)}
+    turned = coaxial_view(cylinders, planes, faces, axes)
+    if turned:
+        return turned
     if not planes:
         return view_directions((0, -1, 0), (1, 0, 0)), {"method": "default", "reason": "no planar face"}
-    biggest = max(a for _, _, a in planes)
-    candidates = []
-    for i, n, area in planes:
-        entrances = 0
-        parallel = 0
-        for rec in records:
-            p = rec["parameters"]
-            if rec["family"] == "holes":
-                dot = Vec3(p["axis"]).dot(n)
-                if abs(dot) > 1 - 1e-8:
-                    parallel += 1
-                    if dot < 0 and (p["bottom"] != "through" or p.get("cbore") or p.get("csink")):
-                        entrances += 1
-        score = area / biggest + min(parallel, 5) * 0.14 + min(entrances, 3) * 0.8
-        candidates.append((round(score, 8), int(n.dot(canonical(n)) > 0), -i, n))
+    holes = [(Vec3(h["parameters"]["axis"]), h["parameters"]) for h in records if h["family"] == "holes"]
+    candidates = rank_planes(planes, holes)
     _, _, idx, front = max(candidates)
     choices = [
-        (round(l, 7), round(abs(v.x), 7), round(abs(v.y), 7), v) for l, v in lines if abs(v.dot(front)) < 1e-8
+        (round(length, 7), round(abs(v.x), 7), round(abs(v.y), 7), v)
+        for length, v in lines
+        if abs(v.dot(front)) < 1e-8
     ]
     right = max(choices, key=lambda x: x[:3])[-1] if choices else min(axes, key=lambda a: abs(front.dot(a)))
     right = (right - front * right.dot(front)).normalize()
+    right, reversed_side = visible_side(shape, front, right, holes)
     return view_directions(front, right), {
         "method": "face + axis + edge",
+        "reversed_for_visible_side": reversed_side,
         "front_face": -idx,
         "candidate_scores": [{"face": -i, "score": s} for s, _, i, _ in sorted(candidates, reverse=True)[:8]],
     }
@@ -183,7 +225,7 @@ def round_path(faces, volume):
     plus volume divided by section area. Reject trims, partial cylinders and freeforms.
     """
     planes, walls, bends = [], [], []
-    for i, f, s, a in faces:
+    for i, _, s, a in faces:
         kind = s.GetType()
         u, v = s.LastUParameter() - s.FirstUParameter(), s.LastVParameter() - s.FirstVParameter()
         if kind == GeomAbs_Plane:
@@ -226,7 +268,10 @@ def round_path(faces, volume):
             return None
     if len(planes) != 2 or not walls or not bends:
         return None
-    all_parts = walls + bends
+    return verify_round_path(planes, walls + bends, volume)
+
+
+def verify_round_path(planes, all_parts, volume):
     radii = sorted({round(r["radius"], 7) for r in all_parts})
     if len(radii) > 2:
         return None
@@ -240,10 +285,10 @@ def round_path(faces, volume):
         if not math.isclose(s["area"], s["length"] * math.tau * s["radius"], rel_tol=1e-7):
             return None
     ends = []
-    for i, s, a in planes:
+    pts = [Vec3(p) for part in segments for p in part["ends"]]
+    for i, s, _ in planes:
         axis = Vec3(s.Plane().Axis().Direction().Coord())
         origin = Vec3(s.Plane().Location().Coord())
-        pts = [Vec3(p) for part in segments for p in part["ends"]]
         choices = [
             p
             for p in pts

@@ -45,43 +45,14 @@ def print_check(source, stage, paper, scale, frame, origin=(0, 0)):
     return info
 
 
-def make_sheet(stage, geometry, *, auto=False, section=False):
-    doc = ezdxf.readfile(stage / "projection.dxf")
+def draw_frame(doc, geometry, scale, auto, parent=None):
     model = doc.modelspace()
-    bounds, entries = {}, {}
-    for name, view in geometry["views"].items():
-        edges = [doc.entitydb[c["dxf_handle"]] for k in ("hidden", "visible") for c in view[k]]
-        entries[name] = edges
-        box = bbox.extents(edges)
-        ox, oy = view["dxf_offset_mm"]
-        bounds[name] = (box.extmin.x - ox, box.extmin.y - oy, box.extmax.x - ox, box.extmax.y - oy)
-
-    f, t, l = (bounds[k] for k in ("front", "top", "left"))
-    xmin, xmax = min(f[0], t[0]), max(f[2], t[2])
-    ymin, ymax = min(f[1], l[1]), max(f[3], l[3])
-    spans = [(171.0, xmax-xmin), (98.0, l[2]-l[0]), (61.0, ymax-ymin), (59.0, t[3]-t[1])]
-    if auto:
-        spans = [(143 if section else 160, xmax-xmin), (112, l[2]-l[0]), (76, ymax-ymin), (54, t[3]-t[1])]
-    scale = drawing_scale(min(room / size for room, size in spans if size > 1e-10))
-    shared_x = 139.0 - scale * (xmin+xmax)/2
-    shared_y = (196.0 if auto else 204.0) - scale * (ymin+ymax)/2
-    origins = {"front": (shared_x, shared_y),
-               "top": (shared_x, (87.0 if auto else 101.0) - scale*(t[1]+t[3])/2),
-               "left": (321.0 - scale*(l[0]+l[2])/2, shared_y)}
-    for name, group in entries.items():
-        ox, oy = geometry["views"][name]["dxf_offset_mm"]
-        px, py = origins[name]
-        for e in group:
-            e.translate(px/scale - ox, py/scale - oy, 0)
-            if e.dxf.layer == "HIDDEN":
-                e.dxf.ltscale = 1/scale
-
     for name, width in (("FRAME",50), ("TEXT",25), ("DIM",25), ("CENTER",18)):
         doc.layers.new(name, dxfattribs={"lineweight":width, "color":7})
     doc.styles.new("CN", dxfattribs={"font":"simfang.ttf"})
     doc.styles.new("NUM", dxfattribs={"font":"arial.ttf"})
     doc.dimstyles.new("GBT", dxfattribs={"dimscale":1/scale, "dimlfac":1, "dimtxt":3.5,
-        "dimasz":4, "dimdec":2, "dimzin":0, "dimdsep":46, "dimgap":0.8, "dimexo":0.8,
+        "dimasz":4, "dimdec":2, "dimrnd":0.01, "dimzin":0, "dimdsep":46, "dimgap":0.8, "dimexo":0.8,
         "dimexe":1.5, "dimtad":1, "dimlwd":25, "dimlwe":25, "dimtxsty":"NUM"})
 
     def point(x, y):
@@ -98,15 +69,18 @@ def make_sheet(stage, geometry, *, auto=False, section=False):
     model.add_lwpolyline([point(a,b),point(c,b),point(c,d),point(a,d)],close=True,dxfattribs={"layer":"FRAME"})
     line(a,267,c,267)
     line(a,43,c,43)
-    label("机械零件三视图",33,277,5)
+    label("补充断面图    2 / 2    与主图合用" if parent else "机械零件三视图",33,277,5)
     label("第一角投影",401,277,4,TextEntityAlignment.MIDDLE_RIGHT)
-    label("主视图",139,257 if auto else 250,4,TextEntityAlignment.MIDDLE_CENTER)
-    label("左视图",321,257 if auto else 250,4,TextEntityAlignment.MIDDLE_CENTER)
-    label("俯视图",139,129 if auto else 148,4,TextEntityAlignment.MIDDLE_CENTER)
+    if parent:
+        label({"front":"主视图", "top":"俯视图", "left":"左视图"}[parent],123,257,4,TextEntityAlignment.MIDDLE_CENTER)
+    else:
+        label("主视图",139,257 if auto else 250,4,TextEntityAlignment.MIDDLE_CENTER)
+        label("左视图",321,257 if auto else 250,4,TextEntityAlignment.MIDDLE_CENTER)
+        label("俯视图",139,129 if auto else 148,4,TextEntityAlignment.MIDDLE_CENTER)
     volume = geometry["net_volume_mm3"]
     if volume is None:
         label("装配净体积待核",33,31)
-    else:
+    elif not parent:
         # FangSong on Windows lacks the superscript 3. Keep the unit on the numeric style.
         label(f"V = {volume:.2f} mm³",33,31,4,style="NUM")
     ratio = f"{scale:g}:1" if scale >= 1 else f"1:{1/scale:g}"
@@ -120,9 +94,63 @@ def make_sheet(stage, geometry, *, auto=False, section=False):
         doc.layers.get("CENTER").dxf.linetype="GBT_CENTER"
         if geometry.get("path"):
             label(f"L_c = {geometry['path']['length_mm']:.2f} mm",129,31,4,style="NUM")
+
+
+def sheet_layout(bounds, auto, section, perpendicular_bores, cuts):
+    if cuts:
+        name = cuts[0].parent.name
+        xmin, ymin, xmax, ymax = bounds[name]
+        height = max(c.height for c in cuts) / cuts[0].parent.scale
+        room = 135 if len(cuts) == 1 else 55
+        scale = drawing_scale(min(143 / (xmax-xmin), 164 / (ymax-ymin), room / height))
+        return scale, {name: (123 - scale * (xmin+xmax)/2, 151 - scale * (ymin+ymax)/2)}
+
+    f, t, left_bounds = (bounds[k] for k in ("front", "top", "left"))
+    xmin, xmax = min(f[0], t[0]), max(f[2], t[2])
+    ymin, ymax = min(f[1], left_bounds[1]), max(f[3], left_bounds[3])
+    spans = [(171.0, xmax-xmin), (98.0, left_bounds[2]-left_bounds[0]), (61.0, ymax-ymin), (59.0, t[3]-t[1])]
+    if auto:
+        spans = [(143 if section else 160, xmax-xmin), (112, left_bounds[2]-left_bounds[0]), (76, ymax-ymin), (54, t[3]-t[1])]
+    scale = drawing_scale(min(room / size for room, size in spans if size > 1e-10))
+    # Leave vertical room for two distinct section directions on the same sheet.
+    if scale > 1 and perpendicular_bores and max(ymax - ymin, t[3] - t[1]) * scale > 24:
+        scale = 1
+    shared_x = 139.0 - scale * (xmin+xmax)/2
+    shared_y = (196.0 if auto else 204.0) - scale * (ymin+ymax)/2
+    origins = {"front": (shared_x, shared_y),
+               "top": (shared_x, (87.0 if auto else 101.0) - scale*(t[1]+t[3])/2),
+               "left": (321.0 - scale*(left_bounds[0]+left_bounds[2])/2, shared_y)}
+    return scale, origins
+
+
+def make_sheet(stage, geometry, *, auto=False, section=False, perpendicular_bores=False, cuts=(), source_dir=None):
+    source_dir = source_dir or stage
+    doc = ezdxf.readfile(source_dir / "projection.dxf")
+    bounds, entries = {}, {}
+    for name, view in geometry["views"].items():
+        edges = [doc.entitydb[c["dxf_handle"]] for k in ("hidden", "visible") for c in view[k]]
+        if cuts and name != cuts[0].parent.name:
+            for edge in edges:
+                doc.modelspace().delete_entity(edge)
+            continue
+        entries[name] = edges
+        box = bbox.extents(edges)
+        ox, oy = view["dxf_offset_mm"]
+        bounds[name] = (box.extmin.x - ox, box.extmin.y - oy, box.extmax.x - ox, box.extmax.y - oy)
+
+    scale, origins = sheet_layout(bounds, auto, section, perpendicular_bores, cuts)
+    for name, group in entries.items():
+        ox, oy = geometry["views"][name]["dxf_offset_mm"]
+        px, py = origins[name]
+        for e in group:
+            e.translate(px/scale - ox, py/scale - oy, 0)
+            if e.dxf.layer == "HIDDEN":
+                e.dxf.ltscale = 1/scale
+
+    draw_frame(doc, geometry, scale, auto, cuts[0].parent.name if cuts else None)
     doc.saveas(stage/"sheet.dxf")
     data = {"scale":scale, "paper_mm":PAPER, "frame_mm":FRAME, "view_origins_paper_mm":origins,
-            "geometry_sha256":digest(stage/"geometry.json"),"sheet_sha256":digest(stage/"sheet.dxf"),
+            "geometry_sha256":digest(source_dir/"geometry.json"),"sheet_sha256":digest(stage/"sheet.dxf"),
             "source_sha256":geometry["sha256"]}
     write(stage/"sheet_data.json", data)
     return data
@@ -163,9 +191,9 @@ def dimension_job(request, stage):
             tx,ty=spec["text_at_mm"]
             if not (FRAME[0]<tx<FRAME[2] and FRAME[1]<ty<FRAME[3]):
                 raise ValueError("尺寸文字中心超出纸面内框。")
-        spec = {**spec, "edge_a":a_id, "edge_b":b_id or None}
-        dim=create(doc,spec,scale)
-        records.append({**spec,"dimension_handle":dim.dxf.handle})
+        checked_spec = {**spec, "edge_a": a_id, "edge_b": b_id or None}
+        dim = create(doc, checked_spec, scale)
+        records.append({**checked_spec, "dimension_handle": dim.dxf.handle})
     doc.saveas(stage/"sheet.dxf")
     checked = ezdxf.readfile(stage/"sheet.dxf")
     if checked.units != 4 or checked.audit().has_errors:

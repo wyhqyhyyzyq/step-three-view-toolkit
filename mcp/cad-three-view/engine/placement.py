@@ -69,7 +69,8 @@ def linear_candidates(spec, pts, scale, bounds):
     size = (len(f"{(b - a) / scale:.2f}") + extra) * 2.8
     sides = spec.get("sides", [-1, 1])
     # Extend only the dimension line, never its model-space reference points.
-    for step in (0, 1, 2, 3, 4, 5, 6):
+    lanes = (3, 2, 4, 1, 5, 0, 6) if spec.get("outer_lane") else range(7)
+    for rank, step in enumerate(lanes):
         for order, side in enumerate(sides):
             offset = 10 + step * 9
             pos = lo - offset if side < 0 else hi + offset
@@ -88,10 +89,10 @@ def linear_candidates(spec, pts, scale, bounds):
                         delta = 3.35 if b - a < 9 else 3.5 / 2 + 0.6
                         opts.append([pos - delta, along] if axis else [along, pos + delta])
             for idx, text in enumerate(opts):
-                yield {"paper_at_mm": at, "text_at_mm": text}, step * 6 + order * 12 + idx * 1.5
+                yield {"paper_at_mm": at, "text_at_mm": text}, rank * 6 + order * 12 + idx * 1.5
 
 
-def radial_candidates(spec, pts, scale, bounds, edge):
+def radial_candidates(pts, scale, bounds, edge):
     c = pts[0] * scale
     r = edge.dxf.radius * scale
     x, y, u, v = bounds
@@ -101,11 +102,12 @@ def radial_candidates(spec, pts, scale, bounds, edge):
             continue
         vec = Vec2.from_deg_angle(angle)
         distance = min(
-            (u - c.x if vec.x > 0 else c.x - x) / abs(vec.x), (v - c.y if vec.y > 0 else c.y - y) / abs(vec.y)
+            (u - c.x if vec.x > 0 else c.x - x) / abs(vec.x),
+            (v - c.y if vec.y > 0 else c.y - y) / abs(vec.y),
         )
         dirs.append((max(distance, r), angle, vec))
     for stretch in (0, 9, 18, 28):
-        for distance, angle, vec in sorted(dirs):
+        for distance, _, vec in sorted(dirs):
             length = max(distance + 6, r + 7) + stretch
             pos = c + vec * length
             if 29 < pos.x < 405 and 46 < pos.y < 265:
@@ -122,7 +124,7 @@ def candidates(spec, doc, scale, bounds):
         for n in (16, 22, 28, 34, 40, 46, 52):
             yield {"paper_at_mm": list(c * scale + bisector * n)}, n * 0.25
     else:
-        yield from radial_candidates(spec, pts, scale, bounds, doc.entitydb[spec["edge_a"]])
+        yield from radial_candidates(pts, scale, bounds, doc.entitydb[spec["edge_a"]])
 
 
 class Layout:

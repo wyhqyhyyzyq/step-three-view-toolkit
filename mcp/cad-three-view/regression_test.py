@@ -5,14 +5,19 @@ import hashlib
 import json
 import math
 import re
+import subprocess
 import sys
 from collections import Counter
+from io import StringIO
 from pathlib import Path
+from unittest import TestCase
+from unittest.mock import patch
 
 import ezdxf
 import pymupdf
 from ezdxf import bbox
 from shapely.geometry import Polygon, box
+
 from test_models import build
 
 sys.path.insert(0, str(Path(__file__).resolve().parent / "engine"))
@@ -34,6 +39,11 @@ PLATE = [
 BLOCK = ["60.00", "36.00", "12.00"]
 MODELS = {
     "plain": BLOCK,
+    "fractional": ["61.24", "32.37", "6.35", "Ø4.50", "14.12", "7.63"],
+    "half": ["60.00", "33.88", "4.12"],
+    "cross": ["60.00", "36.00", "20.00", "Ø12.00", "Ø6.00", "30.00", "30.00", "18.00", "10.00"],
+    "four-rows": ["128.00", "96.00", "8.00", "Ø10.00", "Ø6.00", "12.00", "36.00", "36.00", "60.00", "84.00"],
+    "overlap": [],
     "off": BLOCK + ["Ø6.00", "8.00", "14.00"],
     "rotate": BLOCK + ["Ø6.00", "8.00", "14.00"],
     "array-slot": PLATE,
@@ -53,6 +63,10 @@ MODELS = {
 }
 CUTS = {
     "off": [648],
+    "fractional": [(61.24 - 4.50) * 6.35],
+    # The side bore opens into the main circle. Subtract the union, not the two areas twice.
+    "cross": [48 * 20, 60 * 36 - 36 * math.pi - 6 * 18 + 3 * math.sqrt(27) + 6 * math.pi],
+    "four-rows": [118 * 8, 122 * 8],
     "rotate": [648],
     "array-slot": [560],
     "rotate-slot": [560],
@@ -96,7 +110,7 @@ def check(path, stage, mode, **options):
         report["first_angle"] and report["manual_review_required"] and report["status"] == "review_required"
     )
     assert not report["model_association_verified"] and not report["manual_approval"] and report["warnings"]
-    if name != "two":
+    if name not in {"two", "overlap"}:
         assert set(report["engines"]) == {"draftwright", "quiddity"}
         assert all(t["ok"] for t in report["engines"].values()), report["engines"]
     items = dims["items"]
@@ -105,7 +119,10 @@ def check(path, stage, mode, **options):
     assert all(re.fullmatch(r"(?:\d+×)?[ØR]?\d+\.\d{2}°?", value) for value in labels)
     assert len(items) == summary["requested_dimensions"] == summary["dimension_count"]
     assert report["by_view"] == dict(Counter(d["view"] for d in items))
-    if name not in ("tube", "bar", "two"):
+    assert summary["gap_count"] == len(report["coverage_gaps"])
+    state = "projection_only" if not items else "partial" if summary["gap_count"] else "ready_for_review"
+    assert summary["draft_state"] == report["draft_state"] == state
+    if name not in ("tube", "bar", "two", "overlap", "cross", "half"):
         assert not report["coverage_gaps"], report["coverage_gaps"]
     else:
         assert report["coverage_gaps"], "Keep unresolved surfaces or multiple solids visible."
@@ -158,10 +175,13 @@ def check(path, stage, mode, **options):
                 )
     for cut, area in zip(sections, expected, strict=True):
         close(cut["material_area_mm2"], area)
-        polygons = [
-            Polygon([(x, y) for x, y, _ in dxf.entitydb[h].paths[0].vertices]) for h in cut["hatches"]
-        ]
-        close(sum(p.area for p in polygons), area)
+        total = 0.0
+        for h in cut["hatches"]:
+            rings = [[p[:2] for p in ring.vertices] for ring in dxf.entitydb[h].paths]
+            poly = Polygon(rings[0], rings[1:])
+            assert poly.is_valid and poly.bounds[1] * meta["scale"] > 45.5
+            total += poly.area
+        assert math.isclose(total, area, rel_tol=1e-4)
         assert cut["id"] in [e.dxf.text for e in m.query("TEXT")]
     if name in ("array-slot", "rotate-slot"):
         close(summary["net_volume_mm3"], 7 * (94 * 46 - 4 * math.pi * 3.5**2 - 18 * 10 - 25 * math.pi))
@@ -183,20 +203,61 @@ def check(path, stage, mode, **options):
             # A changed anchor or wall must invalidate a previously valid readback.
             wall = dxf.entitydb[diam["edge_a"]]
             wall.dxf.end = wall.dxf.end + (0.25, 0, 0)
-            try:
+            with TestCase().assertRaises(ValueError):
                 verify(dxf, diam)
-            except ValueError:
-                pass
-            else:
-                raise AssertionError("modified section wall accepted")
     if name in ("bar", "tube"):
         length = 44 + 16 * math.pi
         close(geo["path"]["length_mm"], length)
         close(geo["path"]["volume_over_area_mm"], length)
         close(summary["net_volume_mm3"], length * math.pi * (16 if name == "bar" else 36 - 4.5**2))
-    if name == "two":
+    if name in {"two", "overlap"}:
         assert summary["net_volume_mm3"] is None and summary["solid_count"] == 2
+        pair = report["assembly"]["pairs"][0]
+        assert pair["result"] == ("apart" if name == "two" else "overlap")
+        if name == "overlap":
+            close(pair["volume_mm3"], 200)
+    if name == "half":
+        assert all(i["rounding_tie"] for i in items) and len(report["coverage_gaps"]) == 3
+    if name == "cross":
+        assert {sec["parent"] for sec in sections} == {"front", "top"}
+        proof = items[labels.index("Ø6.00")]["through_wall_check"]
+        assert not proof["dimensioned_depth"] and len(proof["cylinder_faces"]) == 2
+        assert not any("孔深" in d["feature"] for d in items)
+        assert len(items[labels.index("18.00")]["axes"][0]["tangents"]) == 3
+        close(proof["axial_span_mm"], 18 - math.sqrt(27))
+        located = items[labels.index("18.00")]
+        last = dxf.entitydb[located["axes"][0]["tangents"][-1]]
+        last.dxf.start += (0.25, 0.25, 0)
+        with TestCase().assertRaises(ValueError):
+            verify(dxf, located)
+    supplement = {}
+    if name == "four-rows":
+        from render_sheet import render_sheet
+
+        page = report["supplement"]
+        assert page["section_count"] == page["dimension_count"] == 2
+        assert [sec["id"] for sec in page["sections"]] == ["C-C", "D-D"]
+        close(page["print_scale"], 1)
+        detail = read(stage / "supplement_dimensions.json")
+        assert detail["source_sha256"] == before
+        dxf2 = ezdxf.readfile(stage / "supplement.dxf")
+        assert dxf2.units == 4 and not dxf2.audit().has_errors
+        assert {e.dxf.handle for e in dxf2.modelspace().query("DIMENSION")} == set(page["verified_handles"])
+        assert read(stage / "supplement_render.json")["pdf_frame_verified"]
+        render_sheet(stage / "supplement.dxf", stage / "replay.pdf", stage / "replay.png",
+                     *meta["paper_mm"], page["print_scale"], meta["frame_mm"])
+        assert sha(stage / "replay.png") == sha(stage / "supplement.png")
+        assert sha(stage / "supplement.dxf") == read(stage / "supplement_data.json")["sheet_sha256"]
+        for dim, sec, dia in zip(detail["items"], page["sections"], (12, 8), strict=True):
+            verify(dxf2, dim)
+            assert dim["true_diameter"] and dim["displayed"] == [f"Ø{dia:.2f}"]
+            assert dim["displayed"][0] not in labels
+            close(sec["material_area_mm2"], (128 - dia) * 8)
+        supplement = {"supplement_labels": [d["displayed"][0] for d in detail["items"]]}
+    else:
+        assert report["supplement"] is None and not list(stage.glob("supplement*"))
     return {
+        **supplement,
         "case": name,
         "mode": mode,
         "views": report["by_view"],
@@ -206,6 +267,73 @@ def check(path, stage, mode, **options):
     }
 
 
+def check_guards():
+    """Short adversarial checks outside the full-sheet fixture count."""
+    from cut_regions import material, plane_regions, verify_hatches
+    from ezdxf.math import Vec2, Vec3
+    from hlr_curves import join_visible
+    from interference import bounds, pair
+
+    from test_models import box as block
+    from test_models import cut, cylinder
+
+    def arc(a, b):
+        return {"type": "arc", "center": [0, 0], "radius": 8, "start_angle": a, "end_angle": b}
+
+    assert join_visible([arc(270, 90), arc(90, 270)])[0]["type"] == "circle"
+    for arcs in ([arc(0, 180)], [arc(0, 180), arc(170, 350)], [arc(0, 90), arc(91, 360)]):
+        assert join_visible(arcs) == arcs
+
+    part = cut(block(20, 20, 10), cylinder(10, 10, -1, 4, 12))
+    frame = (Vec3(10, 10, 5), Vec3(1, 0, 0), Vec3(0, 1, 0))
+    regions = plane_regions(part, *frame, 50, strict=True)
+    assert len(regions) == 1 and len(regions[0].voids) == 1
+    close(regions[0].area, 400 - math.pi * 16)
+    assert plane_regions(part, *frame, 6) == []  # A clipped loop cannot become a section.
+    doc = ezdxf.new("R2018")
+    keys, lines, _ = material(doc.modelspace(), regions, Vec2(), 1)
+    assert len(lines) == 4  # Never use chords of the circular boundary as walls.
+    evidence = [{"regions": [regions[0].report()], "hatches": keys}]
+    stream = StringIO()
+    doc.write(stream)
+    stream.seek(0)
+    reopened = ezdxf.read(stream)
+    verify_hatches(reopened, evidence, doc)
+    hatch = reopened.entitydb[keys[0]]
+    hatch.translate(1, 0, 0)
+    with TestCase().assertRaises(ValueError):
+        verify_hatches(reopened, evidence, doc)
+    hatch.translate(-1, 0, 0)
+    hatch.paths.paths.pop()
+    with TestCase().assertRaises(ValueError):
+        verify_hatches(reopened, evidence, doc)
+
+    one, two = block(10, 10, 10), block(10, 10, 10, (10, 0, 0))
+    assert pair(one, two, bounds(one), bounds(two))["result"] == "near"
+
+
+def check_timeout(root):
+    from automatic import auto_job
+
+    run = subprocess.run
+
+    def slow_planner(args, **kwargs):
+        if Path(args[0]).stem == "draftwright":
+            raise subprocess.TimeoutExpired(args, kwargs["timeout"])
+        return run(args, **kwargs)
+
+    stage = root / "timeout"
+    stage.mkdir()
+    with patch("recognition.subprocess.run", slow_planner):
+        result = auto_job({"source": root / "models/off.step", "mode": "professional"}, stage)
+    report = read(stage / "review.json")
+    assert result["draft_state"] == "partial" and result["manual_review_required"]
+    assert report["engines"]["quiddity"]["ok"] and not report["engines"]["draftwright"]["ok"]
+    [notice] = report["coverage_gaps"]
+    assert notice in result["warnings"] and "draftwright" in notice and "超时" in notice
+    assert sha(stage / "sheet.png") == sha(root / "professional-off/sheet.png")
+
+
 def main():
     if not __debug__:
         raise RuntimeError("运行回归测试时请去掉 -O。")
@@ -213,16 +341,18 @@ def main():
     parser.add_argument("--workspace", required=True, type=Path)
     root = parser.parse_args().workspace.resolve()
     root.mkdir(parents=True, exist_ok=False)
+    check_guards()
     build(root / "models")
     cases = []
     for mode, names in (
         ("professional", MODELS),
-        ("quote", ["array-slot", "rotate-slot", "off", "blind", "blind-bush", "step"]),
+        ("quote", ["fractional", "array-slot", "rotate-slot", "off", "blind", "blind-bush", "step"]),
     ):
         for name in names:
             result = check(root / "models" / (name + ".step"), root / (mode + "-" + name), mode)
             cases.append(result)
             print(mode, name, "OK", result["views"], flush=True)
+    check_timeout(root)
     fixed = check(
         root / "models" / "off.step", root / "fixed-top", "professional", front=(0, -1, 0), right=(1, 0, 0)
     )

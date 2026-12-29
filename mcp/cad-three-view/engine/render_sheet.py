@@ -1,12 +1,20 @@
 """Export one mm-based DXF modelspace sheet at the nominated physical scale."""
 
+import math
+import random
 from collections import defaultdict
 from pathlib import Path
-import math
 
 import ezdxf
 import pymupdf as fitz
-from ezdxf.addons.drawing import Frontend, RenderContext, config, layout, pymupdf, recorder
+from ezdxf.addons.drawing import (
+    Frontend,
+    RenderContext,
+    config,
+    layout,
+    pymupdf,
+    recorder,
+)
 from ezdxf.fonts import fonts
 from ezdxf.math import Matrix44
 
@@ -25,16 +33,16 @@ def _frame_readback(page, paper_height, frame_mm):
             elif item[0] == "re":
                 rect = item[1]
                 corners = [rect.tl, rect.tr, rect.br, rect.bl]
-                segments.extend(zip(corners, corners[1:] + corners[:1]))
+                segments.extend(zip(corners, corners[1:] + corners[:1], strict=True))
             elif item[0] == "qu":
                 quad = item[1]
                 corners = [quad.ul, quad.ur, quad.lr, quad.ll]
-                segments.extend(zip(corners, corners[1:] + corners[:1]))
+                segments.extend(zip(corners, corners[1:] + corners[:1], strict=True))
     left, bottom, right, top = frame_mm
     corners = [(left, top), (right, top), (right, bottom), (left, bottom)]
     corners = [fitz.Point(x * PT_PER_MM, (paper_height - y) * PT_PER_MM) for x, y in corners]
     actual = []
-    for a, b in zip(corners, corners[1:] + corners[:1]):
+    for a, b in zip(corners, corners[1:] + corners[:1], strict=True):
         best = min(
             (max(abs(a - p), abs(b - q)), abs(p - q))
             for pair in segments for p, q in (pair, pair[::-1])
@@ -102,7 +110,15 @@ def render_sheet(dxf_path, pdf_path, png_path, paper_width, paper_height,
         lineweight_scaling=1.0,
         max_flattening_distance=min(0.005, 0.02 / scale),
     )
-    Frontend(RenderContext(source), recorded, config=options).draw_layout(source.modelspace())
+    # ezdxf jitters hatch origins to avoid polygon vertices. Keep that jitter repeatable
+    # within the isolated drawing job and leave the caller's random stream unchanged.
+    frontend = Frontend(RenderContext(source), recorded, config=options)
+    state = random.getstate()
+    try:
+        random.seed(0)
+        frontend.draw_layout(source.modelspace())
+    finally:
+        random.setstate(state)
     page = layout.Page(paper_width, paper_height, layout.Units.mm)
     backend = pymupdf.PyMuPdfRenderBackend(page, layout.Settings(output_layers=True))
     width_pt, height_pt = paper_width * PT_PER_MM, paper_height * PT_PER_MM
@@ -131,7 +147,7 @@ def render_sheet(dxf_path, pdf_path, png_path, paper_width, paper_height,
     with fitz.open(pdf_path) as checked:
         printed = checked[0]
         actual = [value / PT_PER_MM for value in (printed.rect.width, printed.rect.height)]
-        if not all(math.isclose(a, b, abs_tol=0.001) for a, b in zip(actual, (paper_width, paper_height))):
+        if not all(math.isclose(a, b, abs_tol=0.001) for a, b in zip(actual, (paper_width, paper_height), strict=True)):
             raise ValueError(f"Incorrect PDF paper dimensions: {actual}")
         edges = _frame_readback(printed, paper_height, frame_mm)
         printed.get_pixmap(dpi=180, alpha=False).save(png_path)

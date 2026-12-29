@@ -51,16 +51,15 @@ def angle_rays(first, second, extend=False):
         raise ValueError("角度尺寸需要同一视图中两条相交直线。")
     a, b = (Vec2(first.dxf.get(k)) for k in ("start", "end"))
     c, d = (Vec2(second.dxf.get(k)) for k in ("start", "end"))
-    for origin, p in ((a, b), (b, a)):
+    for origin, end in ((a, b), (b, a)):
         for other, q in ((c, d), (d, c)):
             if origin.distance(other) < TOL:
-                if extend:
-                    p = origin * 2 - p
+                p = origin * 2 - end if extend else end
                 u, v = p - origin, q - origin
                 if abs(u.normalize().det(v.normalize())) < 1e-8:
                     break
                 if u.det(v) < 0:
-                    p, q = q, p
+                    return origin, q, p
                 return origin, p, q
     raise ValueError("角度尺寸需要共用端点，且两条边不能平行。")
 
@@ -118,7 +117,11 @@ def create(doc, spec, scale):
             raise ValueError("径向引线未落在所选圆弧上。")
         fn = m.add_diameter_dim if kind == "diameter" else m.add_radius_dim
         obj = fn(
-            center=center, radius=edge.dxf.radius, location=at, override={"dimtoh": 1, "dimtmove": 1}, **style
+            center=center,
+            radius=edge.dxf.radius,
+            location=at,
+            override={"dimtoh": 1, "dimtmove": 1},
+            **style,
         )
     elif kind == "angular":
         o, p, q = points
@@ -138,6 +141,62 @@ def create(doc, spec, scale):
             obj.set_location(Vec2(text_at) / scale, leader=bool(spec.get("feature")) and value * scale >= 9)
     obj.render()
     return obj.dimension
+
+
+def verify_axis(doc, axis):
+    line = doc.entitydb[axis["axis_handle"]]
+    a, *opposite = (doc.entitydb[h] for h in axis["tangents"])
+    j = axis["direction"]
+    center = witness(line, "axis")
+    circle = doc.entitydb[axis["circle"]]
+    if (
+        circle.dxftype() != "CIRCLE"
+        or abs(
+            (circle.dxf.center[axis["circle_direction"]] - axis["circle_origin_mm"]) * axis["coordinate_sign"]
+            - axis["coordinate_mm"]
+        )
+        > TOL
+        or abs(center[j] - axis["axis_origin_mm"] - axis["coordinate_mm"]) > TOL
+    ):
+        raise ValueError("孔轴与对应圆心的投影坐标不一致。")
+    if (
+        len(opposite) not in (1, 2)
+        or any(
+            edge.dxftype() != "LINE"
+            or abs(edge.dxf.start[j] - edge.dxf.end[j]) > TOL
+            or abs(abs(edge.dxf.start[j] - center[j]) - circle.dxf.radius) > TOL
+            for edge in (a, *opposite)
+        )
+        or any(abs((a.dxf.start[j] + b.dxf.start[j]) / 2 - center[j]) > TOL for b in opposite)
+    ):
+        raise ValueError("孔轴未对正两侧投影轮廓。")
+    spans = [sorted((edge.dxf.start[1 - j], edge.dxf.end[1 - j])) for edge in (a, *opposite)]
+    lo, hi = spans[0]
+    if (
+        abs(lo - spans[1][0]) > TOL
+        or abs(hi - spans[-1][1]) > TOL
+        or (len(spans) == 3 and spans[1][1] >= spans[2][0])
+        or abs(center[1 - j] - (lo + hi) / 2) > TOL
+    ):
+        raise ValueError("孔轴长度范围与投影轮廓不符。")
+
+
+def verify_diameter(doc, record, kind):
+    if kind not in ("horizontal", "vertical") or record.get("cylinder_face") is None:
+        raise ValueError("真径尺寸缺少圆柱及轴向轮廓证据。")
+    j = int(kind == "vertical")
+    walls = [doc.entitydb[record["edge_" + k]] for k in ("a", "b")]
+    spans = []
+    for wall in walls:
+        if (
+            wall.dxftype() != "LINE"
+            or wall.dxf.layer not in ("SECTION", "OUTLINE")
+            or abs(wall.dxf.start[j] - wall.dxf.end[j]) > TOL
+        ):
+            raise ValueError("真径未标在同向轮廓上。")
+        spans.append(sorted([wall.dxf.start[1 - j], wall.dxf.end[1 - j]]))
+    if any(abs(u - v) > TOL for u, v in zip(*spans, strict=True)):
+        raise ValueError("真径轮廓未对正。")
 
 
 def verify(doc, record):
@@ -173,54 +232,18 @@ def verify(doc, record):
     prefix = {"diameter": "Ø", "radius": "R"}.get(kind, "")
     if record.get("true_diameter"):
         prefix = "Ø"
-        if kind not in ("horizontal", "vertical") or record.get("cylinder_face") is None:
-            raise ValueError("真径尺寸缺少圆柱及轴向轮廓证据。")
-        j = int(kind == "vertical")
-        walls = [doc.entitydb[record["edge_" + k]] for k in ("a", "b")]
-        spans = []
-        for wall in walls:
-            if (
-                wall.dxftype() != "LINE"
-                or wall.dxf.layer not in ("SECTION", "OUTLINE")
-                or abs(wall.dxf.start[j] - wall.dxf.end[j]) > TOL
-            ):
-                raise ValueError("真径未标在同向轮廓上。")
-            spans.append(sorted([wall.dxf.start[1 - j], wall.dxf.end[1 - j]]))
-        if any(abs(u - v) > TOL for u, v in zip(*spans)):
-            raise ValueError("真径轮廓未对正。")
+        verify_diameter(doc, record, kind)
     for axis in record.get("axes", []):
-        line = doc.entitydb[axis["axis_handle"]]
-        a, b = (doc.entitydb[h] for h in axis["tangents"])
-        j = axis["direction"]
-        center = witness(line, "axis")
-        circle = doc.entitydb[axis["circle"]]
-        if (
-            circle.dxftype() != "CIRCLE"
-            or abs(
-                (circle.dxf.center[axis["circle_direction"]] - axis["circle_origin_mm"])
-                * axis["coordinate_sign"]
-                - axis["coordinate_mm"]
-            )
-            > TOL
-            or abs(center[j] - axis["axis_origin_mm"] - axis["coordinate_mm"]) > TOL
-        ):
-            raise ValueError("孔轴与对应圆心的投影坐标不一致。")
-        if abs((Vec2(a.dxf.start)[j] + Vec2(b.dxf.start)[j]) / 2 - center[j]) > TOL or any(
-            abs(abs(Vec2(p)[j] - center[j]) - circle.dxf.radius) > TOL
-            for edge in (a, b)
-            for p in (edge.dxf.start, edge.dxf.end)
-        ):
-            raise ValueError("孔轴未对正两侧投影轮廓。")
-        a_span, b_span = (sorted((edge.dxf.start[1 - j], edge.dxf.end[1 - j])) for edge in (a, b))
-        if (
-            any(abs(u - v) > TOL for u, v in zip(a_span, b_span))
-            or abs(center[1 - j] - (a_span[0] + a_span[1]) / 2) > TOL
-        ):
-            raise ValueError("孔轴长度范围与投影轮廓不符。")
+        verify_axis(doc, axis)
     if record.get("count", 1) > 1:
         prefix = f"{record['count']}×{prefix}"
     suffix = "°" if kind == "angular" else ""
-    if shown != [f"{prefix}{measured:.2f}{suffix}"]:
+    variants = {f"{prefix}{measured:.2f}{suffix}"}
+    low = math.floor(measured * 100)
+    if unit == "mm" and abs(measured - (low + 0.5) / 100) < 1e-9:
+        variants = {f"{prefix}{n / 100:.2f}{suffix}" for n in (low, low + 1)}
+        record["rounding_tie"] = True
+    if len(shown) != 1 or shown[0] not in variants:
         raise ValueError(f"尺寸 {eid} 显示或精度不符 {shown}。")
     record.update(
         {

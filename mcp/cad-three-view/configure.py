@@ -17,9 +17,8 @@ TOOLS = {"cad_auto_three_view", "cad_project_step", "cad_projection_edges", "cad
 
 
 async def connect(settings):
-    from mcp.client.stdio import stdio_client
-
     from mcp import ClientSession, StdioServerParameters
+    from mcp.client.stdio import stdio_client
     launch = StdioServerParameters(command=settings["command"], args=settings["args"],
                                    env={"PYTHONIOENCODING":"utf-8"})
     async with (

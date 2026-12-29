@@ -2,7 +2,7 @@
 
 import math
 
-from OCP.BRep import BRep_Tool
+from OCP.BRep import BRep_Builder, BRep_Tool
 from OCP.BRepAlgoAPI import BRepAlgoAPI_Cut, BRepAlgoAPI_Fuse
 from OCP.BRepBuilderAPI import (
     BRepBuilderAPI_MakeFace,
@@ -22,7 +22,7 @@ from OCP.ShapeUpgrade import ShapeUpgrade_UnifySameDomain
 from OCP.STEPControl import STEPControl_AsIs, STEPControl_Writer
 from OCP.TopAbs import TopAbs_EDGE, TopAbs_VERTEX
 from OCP.TopExp import TopExp_Explorer
-from OCP.TopoDS import TopoDS
+from OCP.TopoDS import TopoDS, TopoDS_Compound
 
 
 def box(w, h, t, origin=(0, 0, 0)):
@@ -103,13 +103,36 @@ def save(shape, path):
         raise RuntimeError("无法写入测试样件。")
 
 
+def overlapping_boxes():
+    builder, assembly = BRep_Builder(), TopoDS_Compound()
+    builder.MakeCompound(assembly)
+    for start in (0, 8):
+        builder.Add(assembly, box(10, 10, 10, (start, 0, 0)))
+    return assembly
+
+
+def four_rows():
+    plate = box(128, 96, 8)
+    for i, radius in enumerate((3, 4, 5, 6)):
+        plate = cut(plate, cylinder(36, 12 + i * 24, -1, radius, 10))
+    return plate
+
+
 def build(out):
     out.mkdir(parents=True, exist_ok=False)
     plain = box(60, 36, 12)
     eccentric = cut(plain, cylinder(14, 8, -1, 3, 14))
     for name, shape in [
         ("plain", plain),
+        ("fractional", cut(box(61.24, 32.37, 6.35), cylinder(14.12, 7.63, -1, 2.25, 10))),
+        ("half", box(60.005, 33.875, 4.125)),
+        (
+            "cross",
+            cut(cut(box(60, 36, 20), cylinder(30, 18, -1, 6, 22)), cylinder(30, -1, 10, 3, 19, (0, 1, 0))),
+        ),
+        ("overlap", overlapping_boxes()),
         ("off", eccentric),
+        ("four-rows", four_rows()),
         ("rotate", rotate(eccentric)),
         ("array-slot", plate()),
         ("bevel", bevel()),

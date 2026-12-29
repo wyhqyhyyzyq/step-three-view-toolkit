@@ -38,9 +38,8 @@ async def check(root, libraries):
     import ezdxf
     import pymupdf
     from ezdxf import bbox
-    from mcp.client.stdio import stdio_client
-
     from mcp import ClientSession, StdioServerParameters
+    from mcp.client.stdio import stdio_client
 
     flags = []
     for lib in libraries:
@@ -136,9 +135,9 @@ async def check(root, libraries):
                              scale=drawing["print_scale"],frame_mm=[25,10,410,287])
         assert printed["pdf_frame_verified"] and printed["dimension_count"]==6
         report=read(root/printed["files"]["render.json"])
-        assert all(abs(a-b)<0.02 for a,b in zip(report["pdf_frame_edge_lengths_mm"],[385,277,385,277]))
+        assert all(abs(a-b)<0.02 for a,b in zip(report["pdf_frame_edge_lengths_mm"],[385,277,385,277],strict=True))
         with pymupdf.open(expected_pdf) as pdf, pymupdf.open(root/printed["files"]["sheet.pdf"]) as second:
-            assert pdf.page_count==1 and all(abs(a*25.4/72-b)<0.001 for a,b in zip((pdf[0].rect.width,pdf[0].rect.height),(420,297)))
+            assert pdf.page_count==1 and all(abs(a*25.4/72-b)<0.001 for a,b in zip((pdf[0].rect.width,pdf[0].rect.height),(420,297),strict=True))
             assert pdf[0].get_pixmap().samples == second[0].get_pixmap().samples
             # Measure a projected top-view circle in the rendered PDF, independently of the DXF.
             px,py=paper("top",7,4)
@@ -147,7 +146,7 @@ async def check(root, libraries):
             for d in pdf[0].get_drawings():
                 rect=d["rect"]
                 vals=[(rect.x0+rect.x1)*.5*25.4/72,297-(rect.y0+rect.y1)*.5*25.4/72,rect.width*25.4/72,rect.height*25.4/72]
-                if max(abs(a-b) for a,b in zip(vals,[px,py,w_expected,w_expected]))<.04:
+                if max(abs(a-b) for a,b in zip(vals,[px,py,w_expected,w_expected],strict=True))<.04:
                     matches.append(vals)
             assert matches,"Offset bore in PDF did not match its calculated physical location and diameter."
         automatic = await call("cad_auto_three_view",source=path.name,mode="professional")

@@ -60,6 +60,34 @@ def ref(point, k):
     return r
 
 
+# Every overall length has two possible first-angle views. The same mapping
+# drives both load balancing and retries after a paper-space collision.
+SPAN_VIEWS = {
+    "外形 X": (("front", 0), ("top", 0)),
+    "外形 Y": (("left", 1), ("front", 1)),
+    "外形 Z": (("top", 1), ("left", 0)),
+}
+
+
+def alternatives(spec, views):
+    feature = spec["feature"]
+    for name, j in SPAN_VIEWS.get("外形 X" if feature == "端面总长" else feature, ()):
+        v = views[name]
+        if abs(v.hi[j] - v.lo[j] - spec["expected_mm"]) > TOL:
+            continue
+        for side in (1, -1):
+            a, b = (v.support_at(j, pt[j], side) for pt in (v.lo, v.hi))
+            if a and b and (a, b) != ((spec["edge_a"], spec["point_a"]), (spec["edge_b"], spec["point_b"])):
+                yield {
+                    **spec,
+                    "view": name,
+                    "sides": [side],
+                    "kind": ["horizontal", "vertical"][j],
+                    **ref(a, "a"),
+                    **ref(b, "b"),
+                }
+
+
 def centers(model, view, pt, rx, ry):
     s = view.scale
     for vec, length in [(Vec2(1, 0), rx), (Vec2(0, 1), ry)]:
@@ -69,8 +97,14 @@ def centers(model, view, pt, rx, ry):
         )
 
 
+def hole_center(doc, view, point, params):
+    radius = (params.get("cbore") or params)["diameter"] / 2
+    centers(doc.modelspace(), view, point, radius, radius)
+
+
 class Selection:
-    def __init__(self, doc, views, plan):
+    def __init__(self, doc, views, plan, axial_planes=()):
+        self.axial_planes = axial_planes
         self.doc, self.views = doc, views
         self.items, self.gaps = [], []
         self.proposals = plan.get("dimensions", [])
@@ -82,12 +116,12 @@ class Selection:
     def add(self, v, why, kind, refs, *, expected=None, parameters=(), sources=(), **options):
         if refs is None:
             self.gaps.append(why + " 缺少可见几何引用")
-            return
+            return None
         item = {"view": v.name, "kind": kind, "feature": why, "sources": list(sources), **refs, **options}
         _, val = support(self.doc, item)
         if expected is not None and abs(val - expected) > TOL:
             self.gaps.append(why + " 特征值和投影实测不一致")
-            return
+            return None
         # A planning hint never overrides an entity's actual measurement.
         hinted = [
             d["id"]
@@ -103,10 +137,11 @@ class Selection:
         item["plan_hints"] = hinted
         item["expected_deg" if kind == "angular" else "expected_mm"] = val
         self.items.append(item)
+        return item
 
     def linear(self, v, why, j, a, b, side, **kwargs):
         refs = {**ref(a, "a"), **ref(b, "b")} if a and b else None
-        self.add(v, why, ["horizontal", "vertical"][j], refs, sides=[side, -side], **kwargs)
+        return self.add(v, why, ["horizontal", "vertical"][j], refs, sides=[side, -side], **kwargs)
 
     def overall(self, v, j, side, name):
         a = v.support_at(j, v.lo[j], side)
@@ -117,19 +152,16 @@ class Selection:
         # Every overall span is true in two orthographic views. Use the less crowded
         # one, but only if there are real witnesses at both extremes.
         load = Counter(i["view"] for i in self.items)
-        for label, choices in (
-            ("X", [("front", 0, 1), ("top", 0, 1)]),
-            ("Y", [("left", 1, 1), ("front", 1, 1)]),
-            ("Z", [("top", 1, -1), ("left", 0, -1)]),
-        ):
-            for name, j, side in sorted(choices, key=lambda choice: load[choice[0]]):
+        for label, choices in SPAN_VIEWS.items():
+            side = -1 if label == "外形 Z" else 1
+            for name, j in sorted(choices, key=lambda choice: load[choice[0]]):
                 v = self.views[name]
                 if v.support_at(j, v.lo[j], side) and v.support_at(j, v.hi[j], side):
-                    self.overall(v, j, side, "外形 " + label)
+                    self.overall(v, j, side, label)
                     load[name] += 1
                     break
             else:
-                self.gaps.append("外形 " + label + " 未找到可见的极值参考点")
+                self.gaps.append(label + " 未找到可见的极值参考点")
 
     def locate(self, v, point, key, feature):
         self.located[v.name].append((point, key, feature))
@@ -138,9 +170,10 @@ class Selection:
         # The top and left views share depth along opposite signed screen axes.
         basis = ("screen_right", "screen_up")
         direction = Vec3(source.geo[basis[source_axis]])
-        for j, key in enumerate(basis):
+        for index, key in enumerate(basis):
             dot = direction.dot(v.geo[key])
             if abs(dot) > 1 - 1e-9:
+                j = index
                 sense = 1 if dot > 0 else -1
                 break
         else:
@@ -166,9 +199,17 @@ class Selection:
             for lo, hi, k in sides[1]
             if abs(a - lo) < TOL and abs(b - hi) < TOL and b - a > TOL
         ]
+        # An intersecting bore can interrupt just one tangent. Both end
+        # stations still have to agree with the continuous opposite side.
+        if not spans and sorted(map(len, sides)) == [1, 2]:
+            whole, split = sorted(sides, key=len)
+            a, b, h = whole[0]
+            (lo, u, k), (restart, hi, last_handle) = sorted(split)
+            if abs(a - lo) < TOL and abs(b - hi) < TOL and lo < u < restart < hi:
+                spans.append((a, b, h, k, last_handle))
         if not spans:
             return None
-        a, b, h, k = max(spans, key=lambda r: r[1] - r[0])
+        a, b, *handles = max(spans, key=lambda r: r[1] - r[0])
 
         def point(x):
             return v.origin + Vec2(x, center) if j else v.origin + Vec2(center, x)
@@ -183,7 +224,7 @@ class Selection:
             (axis.dxf.handle, "axis"),
             {
                 "circle": handle,
-                "tangents": [h, k],
+                "tangents": handles,
                 "coordinate_mm": center,
                 "direction": j,
                 "axis_handle": axis.dxf.handle,
@@ -234,7 +275,7 @@ class Selection:
                     stations[round(pt[j], 6)].append((pt, key, fid))
                 prev = None
                 prior_holes = None
-                for n, (_, rows) in enumerate(sorted(stations.items())):
+                for _, rows in sorted(stations.items()):
                     pt, k, fid = min(rows, key=lambda r: r[0][1 - j])
                     side = -1
                     a = v.support_at(j, v.lo[j], side)
@@ -339,8 +380,7 @@ class Selection:
                 )
             for r, view, pt, e in items:
                 self.locate(view, pt, (e.dxf.handle, "center"), r["id"])
-                size = (cb or p)["diameter"] / 2
-                centers(self.doc.modelspace(), view, pt, size, size)
+                hole_center(self.doc, view, pt, r["parameters"])
 
     def slot(self, row):
         p, fid = row["parameters"], row["id"]
@@ -513,7 +553,7 @@ class Selection:
                 parameters=("fillet.radius",),
             )
 
-    def axial(self, records, path, section):
+    def axial(self, path, section):
         front = self.views["front"]
         side = self.views["left"]
         self.overall(
@@ -546,19 +586,26 @@ class Selection:
         if not seen:
             self.gaps.append("轴向端视未取得完整圆")
         levels = sorted(
-            {round(p[0].x, 7) for p in front.points if front.lo.x + TOL < p[0].x < front.hi.x - TOL}
+            {
+                round(p[0].x, 7)
+                for p in front.points
+                if front.lo.x + TOL < p[0].x < front.hi.x - TOL
+                and any(abs(pos + front.origin.x - p[0].x) < TOL for pos, _ in self.axial_planes)
+            }
         )
-        for i, x in enumerate(levels):
-            side_choice = (
-                1
-                if any(
-                    m.get("parameter") == "step.length" and abs(m["value"] - (front.hi.x - x)) < TOL
-                    for d in self.proposals
-                    for m in d.get("measurements", [])
-                )
-                else -1
+        ok_ends = [
+            side
+            for side in (-1, 1)
+            if any(
+                abs(z + front.origin.x - (front.hi.x if side > 0 else front.lo.x)) < TOL
+                for z, _ in self.axial_planes
             )
-            other = self.views["top"] if i % 2 == 0 else front
+        ]
+        if levels and not ok_ends:
+            self.gaps.append("轴肩缺少平端面基准")
+        for i, x in enumerate(levels if ok_ends else ()):
+            side_choice = min(ok_ends, key=lambda s: abs(x - (front.hi.x if s > 0 else front.lo.x)))
+            other = self.views["top"] if i % 2 else front
             at = x - front.origin.x + other.origin.x
             v = other if other.support_at(0, at, -1) else front
             a = v.support_at(0, v.hi.x if side_choice > 0 else v.lo.x, -1)
@@ -575,7 +622,7 @@ class Selection:
 
     def select(self, records, axis, path, section):
         if path or axis:
-            self.axial(records, path, section)
+            self.axial(path, section)
             if axis:
                 for row in records:
                     if row["family"] not in {

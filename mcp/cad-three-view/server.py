@@ -17,7 +17,7 @@ from mcp.types import ToolAnnotations
 from pydantic import BaseModel, ConfigDict, Field
 
 server = FastMCP("cad-three-view", instructions=(
-    "用 cad_auto_three_view 自动选择视向和尺寸、排版并回读。查看覆盖缺口和人工复核项。"
+    "优先调用 cad_auto_three_view，仅需 source。先读 draft_state、gap_count 和 next_action，再查 review.json。"
     "手动流程先用 cad_project_step 生成第一角三视底图，用 cad_projection_edges 读取可见边句柄。"
     "需要标注时按实际设计选择几何引用，用 cad_dimension_projection 生成新的图纸。"
     "cad_render_sheet 可单独渲染已排版的毫米 DXF。输入、输出均在当前工程目录内。"))
@@ -93,6 +93,10 @@ def run_job(operation: str, request: dict) -> dict:
             lines = (proc.stderr or proc.stdout).strip().splitlines()
             raise ValueError(lines[-1] if lines else f"几何进程退出码 {proc.returncode}")
         info = json.loads((stage / "result.json").read_text(encoding="utf-8"))
+        if operation == "auto":
+            required = ("sheet.dxf", "sheet.pdf", "sheet.png", "dimensions.json", "review.json")
+            if not all((stage / name).is_file() and (stage / name).stat().st_size for name in required):
+                raise ValueError("自动任务文件不完整，本次结果未发布。")
         info["job"] = target.relative_to(WORKSPACE).as_posix()
         info["files"] = {p.name: (Path(info["job"]) / p.name).as_posix()
                          for p in sorted(stage.iterdir()) if p.is_file()}
@@ -110,7 +114,7 @@ def default_mode() -> str:
 @server.tool(annotations=WRITE)
 def cad_auto_three_view(source: str, mode: Literal["quote", "professional"] | None = None,
                         front: Vector | None = None, right: Vector | None = None) -> dict:
-    """从 STEP/STP 生成带尺寸的 A3 第一角审图稿。自动选视向，或同时给 front/right。核查 review.json 的缺项；不推断公差。"""
+    """仅给 source 即可生成第一角审图稿。partial 表示有缺项，projection_only 仅供查看投影。所有状态均需审图。"""
     path = source_file(source, {".step", ".stp"})
     if (front is None) != (right is None):
         raise ValueError("固定视向时请同时给出 front 和 right。")

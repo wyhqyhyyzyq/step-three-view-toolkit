@@ -1,4 +1,4 @@
-"""Run the same A3 base sheet as cad_project_step, without an MCP client."""
+"""Run the projection or automatic workflow locally without an MCP client."""
 import argparse
 import json
 from pathlib import Path
@@ -15,7 +15,9 @@ def main():
     parser.add_argument("--front", nargs=3, type=float)
     parser.add_argument("--right", nargs=3, type=float)
     args = parser.parse_args()
-    server.WORKSPACE = args.workspace.resolve(strict=True)
+    if not args.workspace.is_dir():
+        parser.error("--workspace 必须指向已有目录。")
+    server.WORKSPACE = args.workspace.resolve()
     try:
         if args.auto:
             result = server.cad_auto_three_view(args.source, args.auto, args.front, args.right)
