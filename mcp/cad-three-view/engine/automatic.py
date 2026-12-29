@@ -175,7 +175,7 @@ def prepare_draft(select, meta, sections, volume=None, *, supplement=None, local
     return layout, items, derived
 
 
-def save_draft(select, meta, evidence, stage, layout, items, derived):
+def save_draft(select, meta, evidence, stage, layout, items, derived, *, crossings, sheet="sheet"):
     doc, scale = select.doc, meta["scale"]
     doc.saveas(stage / "sheet.dxf")
     reopened = ezdxf.readfile(stage / "sheet.dxf")
@@ -191,7 +191,13 @@ def save_draft(select, meta, evidence, stage, layout, items, derived):
         if item.get("rounding_tie"):
             select.gaps.append(f"{item['feature']} 原值处于两位小数舍入边界，复核显示值")
     verify_derived(reopened, items, derived)
-    Layout(reopened, scale, layout.limits).check_saved(reopened, items)
+    hits = Layout(reopened, scale, layout.limits).check_saved(reopened, items)
+    for hit in hits:
+        crossings.append({"sheet": sheet, **hit})
+        select.gaps.append(f"{sheet}.dxf 引线交叉待核 " + " / ".join(
+            f"{name} {' '.join(text)} [{handle}]"
+            for name, text, handle in zip(hit["features"], hit["displayed"], hit["handles"], strict=True)
+        ))
     meta["base_sha256"] = meta["sheet_sha256"]
     meta["sheet_sha256"] = digest(stage / "sheet.dxf")
     if meta["base_sha256"] != digest(stage / "base.dxf"):
@@ -244,9 +250,9 @@ def extra_sheet(select, stage, folder, cuts, pending, faces, start, holes, pocke
     return Supplement(extra, meta, sections, layout, items)
 
 
-def save_extra(select, stage, folder, page):
+def save_extra(select, stage, folder, page, *, crossings):
     meta, sections, items = page.meta, page.sections, page.items
-    save_draft(page.select, meta, sections, folder, page.layout, items, [])
+    save_draft(page.select, meta, sections, folder, page.layout, items, [], crossings=crossings, sheet="supplement")
     for path in folder.iterdir():
         name = path.name.removeprefix("sheet") if path.name.startswith("sheet") else "_" + path.name
         path.rename(stage / ("supplement" + name))
@@ -439,8 +445,9 @@ def auto_job(req, stage):
             for spec in select.section_targets:
                 gaps.append(spec["feature"] + " 孔口被遮挡或投影重合，需补充过轴断面")
         prepared = prepare_draft(select, meta, sections, geo["net_volume_mm3"], supplement=page, local=local)
-        items, derived_count = save_draft(select, meta, sections + local, stage, *prepared)
-        extra = save_extra(select, stage, folder, page) if page else None
+        crossings = []
+        items, derived_count = save_draft(select, meta, sections + local, stage, *prepared, crossings=crossings)
+        extra = save_extra(select, stage, folder, page, crossings=crossings) if page else None
     if single and not path and not gear:
         all_items = items + (read(stage / "supplement_dimensions.json")["items"] if extra else [])
         # Keep a gap unless the supporting wall or the placed feature accounts for this level.
@@ -462,9 +469,13 @@ def auto_job(req, stage):
     if digest(source) != sha or geo["sha256"] != sha:
         raise ValueError("运行期间源文件发生变化，结果作废。")
     state, action = draft_state(items, gaps)
+    has_dimensions = items or (extra and extra["dimension_count"])
+    clearance = "review_required" if crossings else "passed" if has_dimensions else "not_applicable"
     summary = {
         "draft_state": state,
         "gap_count": len(gaps),
+        "leader_crossing_count": len(crossings),
+        "dxf_dimension_clearance_check": clearance,
         "next_action": action + (" 请与补页 supplement.pdf 一并查看。" if extra else ""),
         "source": source.name,
         "source_sha256": sha,
@@ -516,7 +527,7 @@ def auto_job(req, stage):
         "unmatched_plan": [d["id"] for d in proposal.get("dimensions", []) if d["id"] not in select.matched],
         "verified_handles": [d["dimension_handle"] for d in items],
         "manual_approval": False,
-        "dxf_dimension_clearance_check": "passed",
+        "leader_crossings": crossings,
         "model_association_verified": False,
         "files_sha256": {p.name: digest(p) for p in stage.iterdir() if p.is_file()},
     }

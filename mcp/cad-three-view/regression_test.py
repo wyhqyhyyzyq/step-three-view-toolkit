@@ -212,6 +212,15 @@ def check(path, stage, mode, **options):
     assert len(items) == summary["dimension_count"]
     assert report["by_view"] == dict(Counter(d["view"] for d in items))
     assert summary["gap_count"] == len(report["coverage_gaps"])
+    assert summary["leader_crossing_count"] == len(report["leader_crossings"]) == int(name == "tube")
+    clearance = "review_required" if name == "tube" else "passed" if items else "not_applicable"
+    assert summary["dxf_dimension_clearance_check"] == report["dxf_dimension_clearance_check"] == clearance
+    if name == "tube":
+        [hit] = report["leader_crossings"]
+        assert hit["sheet"] == "sheet" and hit["displayed"] == [["Ø12.00"], ["R32.00"]]
+        assert hit["handles"] == [d["dimension_handle"] for d in items if d["feature"] in ("外径", "中心线弯曲半径")]
+        assert len(hit["points_paper_mm"]) == 2
+        assert any("引线交叉待核" in gap for gap in report["coverage_gaps"])
     state = "projection_only" if not items else "partial" if summary["gap_count"] else "ready_for_review"
     assert summary["draft_state"] == report["draft_state"] == state
     if name not in ("tube", "bar", "two", "overlap", "cross", "half"):
@@ -494,7 +503,16 @@ def compare_baseline(before, after):
     from PIL import Image
 
     cases = read(after / "regression.json")
-    assert cases and read(before / "regression.json") == cases
+    baseline = read(before / "regression.json")
+    # The old tube DXF already had this pair. Only its new disclosure is expected.
+    legacy = "leader_crossings" not in read(before / "professional-tube/review.json")
+    if legacy:
+        [tube] = [c for c in baseline if c["case"] == "tube"]
+        outer, bend = [d["dimension_handle"] for d in read(before / "professional-tube/dimensions.json")["items"]
+                       if d["feature"] in ("外径", "中心线弯曲半径")]
+        finding = f"sheet.dxf 引线交叉待核 外径 Ø12.00 [{outer}] / 中心线弯曲半径 R32.00 [{bend}]"
+        tube["coverage_gaps"].append(finding)
+    assert cases and baseline == cases
     # A missing baseline case must not silently disappear from the comparison.
     folders = {p.parent.name for p in after.glob("*/review.json")} - {"timeout"}
     assert len(folders) == len(cases)
@@ -515,6 +533,16 @@ def compare_baseline(before, after):
                 a, b = read(p), read(q)
                 for data in (a, b):
                     data.pop("files_sha256", None)  # Checked against each run's files in check().
+                if legacy and p.name == "review.json":
+                    if name == "professional-tube":
+                        a["gap_count"] += 1
+                        a["coverage_gaps"].append(finding)
+                        a["dxf_dimension_clearance_check"] = "review_required"
+                    elif not a["dimension_count"]:
+                        a["dxf_dimension_clearance_check"] = "not_applicable"
+                    # Explicitly asserted against the reopened fixture in check().
+                    b.pop("leader_crossings")
+                    b.pop("leader_crossing_count")
                 assert a == b, p
             elif p.suffix == ".png":
                 with Image.open(p) as a, Image.open(q) as b:

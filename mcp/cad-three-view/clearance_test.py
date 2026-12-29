@@ -1,0 +1,96 @@
+"""Negative real-DXF fixtures for V3-P1-3. No STEP or external applications needed."""
+
+import sys
+import unittest
+from pathlib import Path
+from tempfile import TemporaryDirectory
+from types import SimpleNamespace
+
+import ezdxf
+from shapely.geometry import LineString
+
+sys.path.insert(0, str(Path(__file__).resolve().parent / "engine"))
+
+from annotation import create
+from automatic import draft_state, save_draft
+from job import digest, draw_frame, read
+from placement import Layout, leader_crossings
+
+
+class ClearanceTests(unittest.TestCase):
+    def draw(self, side, page="sheet"):
+        doc = ezdxf.new("R2018", units=4)
+        draw_frame(doc, {"sha256": "0" * 64, "net_volume_mm3": 1}, 1, auto=True)
+        for name in ("HIDDEN", "OUTLINE"):
+            doc.layers.new(name)
+        model = doc.modelspace()
+        edge = model.add_line((180, 85), (180, 245), dxfattribs={"layer": "OUTLINE"})
+        rim = model.add_circle((140, 145), 25.4 / 6, dxfattribs={"layer": "OUTLINE"})
+        items = [
+            {
+                "view": "front",
+                "kind": "vertical",
+                "edge_a": edge.dxf.handle,
+                "edge_b": edge.dxf.handle,
+                "point_a": "start",
+                "point_b": "end",
+                "paper_at_mm": [190, 165],
+                "feature": "外形 Y",
+            },
+            {
+                "view": "front",
+                "kind": "diameter",
+                "edge_a": rim.dxf.handle,
+                "paper_at_mm": [140 + side * 86, 145],
+                "feature": "holes/0 孔径",
+            },
+        ]
+        with TemporaryDirectory() as tmp:
+            stage = Path(tmp)
+            doc.saveas(stage / "base.dxf")
+            meta = {
+                "scale": 1,
+                "hidden_lines": {"omitted": []},
+                "thread_marks": [],
+                "source_sha256": "0" * 64,
+                "sheet_sha256": digest(stage / "base.dxf"),
+            }
+            for item in items:
+                item["dimension_handle"] = create(doc, item, 1).dxf.handle
+            # Misleading placement hints must not override the actual saved leader.
+            items[1]["paper_at_mm"] = [140 - side * 86, 145]
+            selection = SimpleNamespace(doc=doc, views={}, gaps=[])
+            layout = Layout(doc, 1, {"front": (125, 85, 180, 245)})
+            hits = []
+            save_draft(selection, meta, [], stage, layout, items, [], crossings=hits, sheet=page)
+            checked = read(stage / "dimensions.json")["items"]
+            self.assertAlmostEqual(checked[1]["measured_mm"], 25.4 / 3, places=10)
+            self.assertEqual(checked[1]["displayed"], ["Ø8.47"])
+            self.assertTrue(all(d["points_verified"] for d in checked))
+            return checked, hits, selection.gaps
+
+    def test_crossing_is_not_a_pass(self):
+        dims, hits, gaps = self.draw(1, "supplement")
+        self.assertEqual(draft_state(dims, gaps)[0], "partial")
+        self.assertIn("supplement.dxf 引线交叉待核", gaps[0])
+        [hit] = hits
+        self.assertEqual(hit["sheet"], "supplement")
+        self.assertEqual(hit["handles"], [d["dimension_handle"] for d in dims])
+        self.assertEqual(hit["points_paper_mm"], [[190, 145]])
+
+    def test_clear_leader(self):
+        dims, hits, gaps = self.draw(-1)
+        self.assertEqual((hits, gaps), ([], []))
+        self.assertEqual(draft_state(dims, gaps)[0], "ready_for_review")
+
+    def test_contacts_and_linear_extensions_are_not_leader_crossings(self):
+        a = LineString([(0, 0), (1, 0)])
+        b = LineString([(1, 0), (2, 1)])
+        c = LineString([(0.5, -1), (0.5, 1)])
+        self.assertFalse(leader_crossings([{"kind": "radius"}, {"kind": "diameter"}], [a, b]))
+        self.assertFalse(leader_crossings([{"kind": "horizontal"}, {"kind": "vertical"}], [a, c]))
+        self.assertFalse(leader_crossings([], []))
+
+
+if __name__ == "__main__":
+    unittest.main()

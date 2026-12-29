@@ -17,6 +17,14 @@ SECTIONS = json.loads((ROOT / "docs/section-preview/verification.json").read_tex
 ]
 
 
+# v3.0.0 dimensions stay pinned. The new check exposes a separate finding per
+# pair in those drawings, including 1 on CTC04 and 3 on FTC09 supplements.
+LEADER_PAIRS = {
+    "CTC01": 3, "CTC02": 12, "CTC03": 4, "CTC04": 27, "CTC05": 1,
+    "FTC06": 1, "FTC07": 4, "FTC08": 11, "FTC09": 10, "FTC10": 3,
+}
+
+
 def checked(data, expected):
     if hashlib.sha256(data).hexdigest() != expected:
         raise ValueError("样件与记录的 SHA-256 不一致，请检查上游版本。")
@@ -71,11 +79,17 @@ def run(name, root):
     report = json.loads((job / "review.json").read_text(encoding="utf-8"))
     case = CASES[name]
     expected = SECTIONS[name]
+    counts = expected["counts"].copy()
+    pairs = LEADER_PAIRS.get(name, 0)
+    counts["gap_count"] += pairs
+    clearance = "not_applicable" if case["state"] == "projection_only" else "passed"
     extra = job / "supplement_dimensions.json"
     extra_sha = hashlib.sha256(extra.read_bytes()).hexdigest() if extra.is_file() else None
     matches = (
         report["solid_count"] == case["solids"]
-        and all(report[key] == value for key, value in expected["counts"].items())
+        and all(report[key] == value for key, value in counts.items())
+        and report["leader_crossing_count"] == len(report["leader_crossings"]) == pairs
+        and report["dxf_dimension_clearance_check"] == ("review_required" if pairs else clearance)
         and report["source_sha256"] == case["files"]["stp"][1]
         and (case["solids"] > 1 or set(report["engines"]) == {"quiddity", "draftwright"})
         and all(v["ok"] for v in report["engines"].values())

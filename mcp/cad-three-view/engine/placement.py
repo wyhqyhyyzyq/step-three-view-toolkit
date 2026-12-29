@@ -316,6 +316,8 @@ class Layout:
         return {**item, "dimension_handle": dim.dxf.handle, "text_box_paper_mm": list(metric[1].bounds)}
 
     def check_saved(self, doc, items):
+        """Read actual dimension blocks. A soft layout penalty is not a clearance check."""
+        lines = []
         for item in items:
             dim = doc.entitydb[item["dimension_handle"]]
             self.remember(doc, {**item, "paper_at_mm": Vec2(dim.dxf.defpoint) * self.scale})
@@ -323,3 +325,24 @@ class Layout:
             if metric is None:
                 raise ValueError(f"重新打开 DXF 后发现尺寸冲突 {item['dimension_handle']}。")
             self.reserve(metric)
+            lines.append(metric[2])
+        return leader_crossings(items, lines)
+
+
+def leader_crossings(items, lines):
+    """One record per crossing pair. Shared endpoints and linear/linear pairs are excluded."""
+    tree = STRtree(lines)
+    pairs = {
+        tuple(sorted((i, int(j)))) for i, item in enumerate(items) if item["kind"] in ("radius", "diameter")
+        for j in tree.query(lines[i], predicate="crosses") if i != j
+    }
+    hits = []
+    for i, j in sorted(pairs):
+        points = lines[i].intersection(lines[j])
+        hits.append({
+            "handles": [items[k]["dimension_handle"] for k in (i, j)],
+            "features": [items[k]["feature"] for k in (i, j)],
+            "displayed": [items[k]["displayed"] for k in (i, j)],
+            "points_paper_mm": [[pt.x, pt.y] for pt in getattr(points, "geoms", [points])],
+        })
+    return hits
