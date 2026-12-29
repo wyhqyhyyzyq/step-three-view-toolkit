@@ -527,11 +527,11 @@ def compare_baseline(before, after):
 
         [bar] = [c for c in baseline if c["case"] == "bar"]
         folder = before / "professional-bar"
-        [bend] = [d["dimension_handle"] for d in read(folder / "dimensions.json")["items"]
-                  if d["feature"] == "中心线弯曲半径"]
+        [item] = [d for d in read(folder / "dimensions.json")["items"] if d["feature"] == "中心线弯曲半径"]
+        bend = item["dimension_handle"]
         doc = ezdxf.readfile(folder / "sheet.dxf")
         scale = read(folder / "sheet_data.json")["scale"]
-        [edge] = VisibleInk(doc, scale).hits(geometry(doc.entitydb[bend], scale)[-1])
+        [edge] = VisibleInk(doc, scale).hits(geometry(doc.entitydb[bend], scale)[-1], item)
         contact = f"sheet.dxf 轮廓穿入箭头 [{edge}]待核 中心线弯曲半径 R32.00 [{bend}]"
         bar["coverage_gaps"].append(contact)
     assert cases and baseline == cases

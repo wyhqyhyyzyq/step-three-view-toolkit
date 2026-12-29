@@ -41,7 +41,7 @@ def blocked_groups(doc, scale, items, missing, other=()):
             continue
         if not all(
             all(map(blocked, d["circle_handles"]))
-            and visible.hits(geometry(doc.entitydb[d["dimension_handle"]], scale)[2]) for d in group
+            and visible.hits(geometry(doc.entitydb[d["dimension_handle"]], scale)[2], d) for d in group
         ):
             continue
         if len(group) == 2 and any(
@@ -83,7 +83,7 @@ def plan_group(doc, layout, fixed, group):
 
             def clear(item, lines, tips, occupied=tree):
                 line = ruling(item["kind"], lines)
-                return (not visible.hits(tips) and not len(occupied.query(line, predicate="intersects"))
+                return (not visible.hits(tips, item) and not len(occupied.query(line, predicate="intersects"))
                         and not len(visible.tree.query(line, predicate="intersects")))
 
             opts = trial.open_lanes(doc, candidate)

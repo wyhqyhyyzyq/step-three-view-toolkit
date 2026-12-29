@@ -2,13 +2,15 @@
 
 from collections import Counter
 from copy import copy
+from math import ulp
 
 from annotation import create, decoration, display_value, on_arc, support, verify
 from ezdxf import bbox
+from ezdxf.addons.drawing import RenderContext
 from ezdxf.math import Vec2
 from shapely import STRtree, box, linestrings
 from shapely.affinity import rotate
-from shapely.geometry import LineString, MultiLineString, Polygon
+from shapely.geometry import LineString, MultiLineString, Point, Polygon
 from shapely.ops import unary_union
 
 
@@ -176,27 +178,67 @@ def candidates(spec, doc, scale, bounds, demand=0, *, refine=False):
 
 
 class VisibleInk:
-    """Paper-space geometry of the visible model, excluding hidden references and axes."""
+    """Sheet mm. Test full printed circles and the centreline of other visible edges."""
 
     def __init__(self, doc, scale):
-        self.edges = []
-        shapes = []
+        self.edges, self.circles = [], []
+        shapes, bounds = [], []
+        context = RenderContext(doc)
         for e in doc.modelspace():
-            if e.dxf.layer in ("OUTLINE", "SECTION", "BREAK", "THREAD", "THREAD_END"):
-                shape = stroke(e, scale, 0.0005)
-                if shape is not None:
-                    self.edges.append(e)
-                    shapes.append(shape)
+            if e.dxf.layer not in ("OUTLINE", "SECTION", "BREAK", "THREAD", "THREAD_END"):
+                continue
+            if not context.resolve_visible(e):
+                continue
+            shape = stroke(e, scale, 0.0005)
+            if shape is not None:
+                self.edges.append(e)
+                shapes.append(shape)
+            if e.dxftype() == "CIRCLE":
+                c = Vec2(e.ocs().to_wcs(e.dxf.center)) * scale
+                r = e.dxf.radius * scale
+                # Same entity/layer resolution as the PDF backend. The width is already paper mm.
+                half = context.resolve_lineweight(e) / 2
+                self.circles.append((e.dxf.handle, Point(c.x, c.y), r, half))
+                outer = r + half
+                bounds.append(box(c.x - outer, c.y - outer, c.x + outer, c.y + outer))
         self.tree = STRtree(shapes)
+        self.rings = STRtree(bounds)
 
-    def hits(self, tips):
-        # The arrow point should touch its witness. Require penetration beyond
-        # the chord error of approximated arcs, even for a shallow grazing hit.
+    @staticmethod
+    def circle_gap(arrow, center, radius, half, target):
+        # The distances attained on a filled triangle form a closed interval.
+        # Use its exact radial range, never the polygonal chords of a rendered circle.
+        vertices = [Vec2(p) for p in arrow.exterior.coords[:-1]]
+        c = Vec2(center.x, center.y)
+        near = arrow.distance(center)
+        far = max(v.distance(c) for v in vertices)
+        # Only absorb floating-point cancellation at the actual page coordinates.
+        eps = 32 * ulp(max(abs(c.x), abs(c.y), radius, 1.0))
+        if target and len(vertices) == 3 and abs(near - radius) <= eps:
+            tip = min(range(3), key=lambda k: vertices[k - 1].distance(vertices[k - 2]))
+            if abs(vertices[tip].distance(c) - radius) <= eps:
+                return None
+        gap = max(near - radius, radius - far, 0.0) - half
+        return 0.0 if abs(gap) <= eps else gap
+
+    def hits(self, tips, item):
+        # For open curves keep the existing chord-error / normal-contact test.
         inner = tips.buffer(-0.001)
-        return sorted(self.edges[i].dxf.handle for i in self.tree.query(inner, predicate="intersects"))
+        hits = {
+            self.edges[i].dxf.handle: None for i in self.tree.query(inner, predicate="intersects")
+            if self.edges[i].dxftype() != "CIRCLE"
+        }
+        for i in self.rings.query(tips):
+            handle, center, radius, half = self.circles[i]
+            target = item["kind"] == "diameter" and item["edge_a"] == handle
+            for arrow in getattr(tips, "geoms", (tips,)):
+                gap = self.circle_gap(arrow, center, radius, half, target)
+                if gap is not None and gap < 0:
+                    hits[handle] = min(hits.get(handle, 0.0), gap)
+        return hits
 
     def unobstructed(self, item, lines, arrows):
-        return not self.hits(arrows)
+        return not self.hits(arrows, item)
 
 
 class Layout:
@@ -491,7 +533,7 @@ class Layout:
                 opts = trial.routes(doc, old, self.limits[old["view"]], set(), 0)
                 visible = visible or VisibleInk(doc, self.scale)
                 moved = trial.plan(doc, old, options=opts, leaders=lines[:i] + lines[i + 1:],
-                                   accept=visible.unobstructed if not visible.hits(shapes[i][2]) else None)
+                                   accept=visible.unobstructed if not visible.hits(shapes[i][2], old) else None)
             if not moved:
                 continue
             new_lines = trial.ink[-2]
@@ -674,13 +716,13 @@ class Layout:
                 continue
             visible = visible or VisibleInk(doc, self.scale)
             _, lines, tips = geometry(doc.entitydb[old["dimension_handle"]], self.scale)
-            if not visible.hits(tips):
+            if not visible.hits(tips, old):
                 continue
             trial, _ = self.rebuild(doc, items[:i] + items[i + 1:])
             before = crossed(old, lines)
 
             def clear(item, ink, arrows, model=visible, budget=before):
-                return not model.hits(arrows) and crossed(item, ink) <= budget
+                return not model.hits(arrows, item) and crossed(item, ink) <= budget
 
             opts = trial.routes(doc, old, self.limits[old["view"]], set(), 0)
             moved = trial.plan(doc, old, options=opts, refine=True, accept=clear)
@@ -712,8 +754,10 @@ class Layout:
             crossing(items, pair, sorted(points), "arrow")
             for pair, points in sorted(arrow_pairs(shapes).items())
         ] + [
-            {**crossing(items, (i,), [], "outline"), "outlines": hits}
-            for i, (_, _, tips) in enumerate(shapes) if (hits := visible.hits(tips))
+            {**crossing(items, (i,), [], "outline"), "outlines": [handle],
+             **({"circle_gap_mm": gap} if gap is not None else {})}
+            for i, (_, _, tips) in enumerate(shapes)
+            for handle, gap in sorted(visible.hits(tips, items[i]).items())
         ]
 
 
@@ -843,7 +887,7 @@ def reroute_leaders(doc, layout, items, *, transfer=None):
             trial.ink.extend((lines, arrows))
         trial.refresh()
         prior = shapes[i][1], None if i in radial else leaders, kinds
-        guard = visible.unobstructed if i in radial and not visible.hits(shapes[i][2]) else None
+        guard = visible.unobstructed if i in radial and not visible.hits(shapes[i][2], spec) else None
         replacement = trial.place(doc, spec, previous=prior, accept=guard)
         if replacement:
             remove_dimension(doc, spec)

@@ -117,6 +117,69 @@ class ClearanceTests(unittest.TestCase):
                 self.assertEqual(items[0]["edge_a"], hole.dxf.handle)
                 self.assertEqual(len(Layout(saved, 1, limits).check_saved(saved, items)), int(ring))
 
+    def test_printed_circle_gap_in_saved_dxf(self):
+        # An actual arrow occupies x=144..148 mm. The neighbour's nearest
+        # centreline lies at x=148+distance. The template weights are paper mm.
+        for scale, override, distance, blocked in (
+            (1, -1, 0.125, True), (0.2, -1, 0.125, True),
+            (0.2, -1, 0.25, False), (0.5, -1, 0.250001, False),
+            (0.5, 18, 0.125, False), (2, 70, 0.349999, True),
+        ):
+            with self.subTest(scale=scale, weight=override, distance=distance), TemporaryDirectory() as tmp:
+                doc = ezdxf.new("R2018", units=4)
+                draw_frame(doc, {"sha256": "0" * 64, "net_volume_mm3": 1}, scale, auto=True)
+                doc.layers.new("OUTLINE", dxfattribs={"lineweight": 50})
+                m = doc.modelspace()
+                rim = m.add_circle((140 / scale, 145 / scale), 4 / scale, dxfattribs={"layer": "OUTLINE"})
+                near = m.add_circle(((149 + distance) / scale, 145 / scale), 1 / scale,
+                                    dxfattribs={"layer": "OUTLINE", "lineweight": override})
+                m.add_circle((146 / scale, 145 / scale), 1 / scale,
+                             dxfattribs={"layer": "OUTLINE", "invisible": 1})
+                item = {"view": "front", "kind": "diameter", "feature": "holes/0 孔径",
+                        "edge_a": rim.dxf.handle, "paper_at_mm": [174, 145]}
+                item["dimension_handle"] = create(doc, item, scale).dxf.handle
+                target = Path(tmp, "width.dxf")
+                doc.saveas(target)
+                saved = ezdxf.readfile(target)
+                verify(saved, item)
+                limits = {"front": (130, 135, 155, 155)}
+                items = [item]
+                hits = Layout(saved, scale, limits).check_saved(saved, items)
+                self.assertEqual(len(hits), int(blocked))
+                if blocked:
+                    [hit] = hits
+                    self.assertEqual(hit["outlines"], [near.dxf.handle])
+                    self.assertEqual(hit["handles"], [item["dimension_handle"]])
+                    self.assertAlmostEqual(hit["circle_gap_mm"], distance - (50 if override == -1 else override) / 200)
+                    Layout(saved, scale, limits).clear_radial_tips(saved, items)
+                    saved.saveas(target)
+                    final = ezdxf.readfile(target)
+                    verify(final, items[0])
+                    self.assertEqual(items[0]["edge_a"], rim.dxf.handle)
+                    self.assertFalse(Layout(final, scale, limits).check_saved(final, items))
+
+    def test_circle_contact_exempts_only_target_and_counts_once_per_pair(self):
+        doc = ezdxf.new("R2018", units=4)
+        draw_frame(doc, {"sha256": "0" * 64, "net_volume_mm3": 1}, 1, auto=True)
+        doc.layers.new("OUTLINE", dxfattribs={"lineweight": 50})
+        m = doc.modelspace()
+        target, other, across = [
+            m.add_circle(c, r, dxfattribs={"layer": "OUTLINE"}).dxf.handle
+            for c, r in [((140, 145), 4), ((140, 145), 4), ((146, 145), 1)]
+        ]
+        item = {"view": "front", "kind": "diameter", "feature": "holes/0 孔径",
+                "edge_a": target, "paper_at_mm": [174, 145]}
+        item["dimension_handle"] = create(doc, item, 1).dxf.handle
+        with TemporaryDirectory() as tmp:
+            path = Path(tmp, "pairs.dxf")
+            doc.saveas(path)
+            saved = ezdxf.readfile(path)
+            verify(saved, item)
+            hits = Layout(saved, 1, {"front": (130, 135, 155, 155)}).check_saved(saved, [item])
+        self.assertCountEqual([hit["outlines"] for hit in hits], [[other], [across]])
+        self.assertTrue(all(hit["handles"] == [item["dimension_handle"]] for hit in hits))
+        self.assertEqual(clearance_report(hits, True)[0]["outline_obstruction_count"], 2)
+
     def test_clear_leader(self):
         dims, hits, gaps = self.draw(-1)
         self.assertEqual((hits, gaps), ([], []))
