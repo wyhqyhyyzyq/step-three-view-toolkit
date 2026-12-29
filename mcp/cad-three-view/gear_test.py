@@ -11,6 +11,7 @@ from tempfile import TemporaryDirectory
 from unittest.mock import patch
 
 import ezdxf
+from ezdxf.disassemble import recursive_decompose
 from OCP.BRepBuilderAPI import (
     BRepBuilderAPI_MakeEdge,
     BRepBuilderAPI_MakeWire,
@@ -39,7 +40,7 @@ from gear_drawing import verify_gear
 from job import read
 
 
-def wheel(internal=False, z=24, damaged=False, key=False, notch=False, twist=False):
+def wheel(internal=False, z=24, damaged=False, key=False, notch=False, twist=False, rim=9):
     # Keep the two circular lands exact; no nominal pitch information in the STEP.
     wire = BRepBuilderAPI_MakeWire()
 
@@ -77,7 +78,7 @@ def wheel(internal=False, z=24, damaged=False, key=False, notch=False, twist=Fal
         return loft.Shape()
     disk = BRepPrimAPI_MakePrism(BRepBuilderAPI_MakeFace(wire.Wire()).Face(), gp_Vec(0, 0, 12)).Shape()
     if internal:
-        return cut(cylinder(0, 0, 0, z + 9, 12), disk)
+        return cut(cylinder(0, 0, 0, z + rim, 12), disk)
     body = cut(fuse(disk, cylinder(0, 0, 0, 14, 18)), cylinder(0, 0, -1, 7, 21))
     return cut(body, box(4, 9, 20, (-2, 0, -1))) if key else body
 
@@ -92,6 +93,7 @@ class GearDrawings(unittest.TestCase):
         out = dest / "stage"
         out.mkdir()
         auto_job({"source": source, "mode": "professional", **extras}, out)
+        self.scale = read(out / "sheet_data.json")["scale"]
         self.review = read(out / "review.json")
         self.file = ezdxf.readfile(out / "sheet.dxf")
         self.items = read(out / "dimensions.json")["items"]
@@ -115,8 +117,8 @@ class GearDrawings(unittest.TestCase):
         self.assertCountEqual(self.labels, ["Ø66.00", "Ø88.00", "12.00"])
         self.check_view(g)
 
-    def test_internal_mounting_pattern(self):
-        ring = wheel(True, 36)
+    def mounting_pattern(self, rim):
+        ring = wheel(True, 36, rim=rim)
         # The holes lie in the rim, outside the root circle. Rotate the
         # pattern away from the file axes, so A-A must follow a real bore.
         for i in range(6):
@@ -124,11 +126,62 @@ class GearDrawings(unittest.TestCase):
             ring = cut(ring, cylinder(42 * math.cos(angle), 42 * math.sin(angle), -1, 2, 14))
         g = self.run_part(ring, gear={"kind": "internal", "module_mm": 2, "pressure_angle_deg": 20})
         self.check_view(g)
-        self.assertIn("6×Ø4.00 EQS", self.labels)
-        self.assertIn("Ø84.00", self.labels)
-        self.assertIn("30.00°", self.labels)
+        radius = 36 + rim
+        self.assertCountEqual(
+            self.labels, ["6×Ø4.00 EQS", "Ø84.00", "30.00°", "Ø68.00", f"Ø{2 * radius:.2f}", "12.00"]
+        )
+        self.assertAlmostEqual(self.review["section"]["material_area_mm2"], 2 * 12 * (radius - 38.5 - 4))
+        self.assertEqual(self.review["dimension_count"], 6)
+        self.assertEqual(self.review["unplaced_count"], 0)
+        for key in ("leader_crossing", "linear_crossing", "arrow_obstruction"):
+            self.assertEqual(self.review[key + "_count"], 0)
+            self.assertEqual(self.review[key + "s"], [])
+
+        # Independently reopen the group, the concentric rim and the INSERT's filled arrow.
+        [item] = [d for d in self.items if d["feature"].endswith(" 孔组分布圆")]
+        self.assertEqual(item["displayed"], ["Ø84.00"])
+        guide = self.file.entitydb[item["bolt_circle"]["circle"]]
+        self.assertAlmostEqual(guide.dxf.radius, 42)
+        center = guide.dxf.center
+        [outer] = [
+            edge for edge in self.file.modelspace().query('CIRCLE[layer=="OUTLINE"]')
+            if edge.dxf.center.isclose(center) and math.isclose(edge.dxf.radius, radius)
+        ]
+        dim = self.file.entitydb[item["dimension_handle"]]
+        [solid] = [e for e in recursive_decompose([dim]) if e.dxftype() == "SOLID"]
+        a, tip, b = solid.vertices()
+        base = a.lerp(b)
+        self.assertAlmostEqual(tip.distance(center), guide.dxf.radius)
+        self.assertAlmostEqual(tip.distance(base) * self.scale, 4)
+        self.assertAlmostEqual((base.distance(center) - tip.distance(center)) * self.scale, 4)
+        return item, outer, tip.distance(center), base.distance(center)
+
+    def test_internal_mounting_pattern(self):
+        item, outer, tip, base = self.mounting_pattern(9)
+        self.assertAlmostEqual(self.scale, 0.5)
+        self.assertLess(tip, outer.dxf.radius)
+        self.assertLess(outer.dxf.radius, base)
+        self.assertEqual(self.review["outline_obstruction_count"], 1)
+        [hit] = self.review["outline_obstructions"]
+        self.assertEqual((hit["kind"], hit["sheet"]), ("outline", "sheet"))
+        self.assertEqual(hit["handles"], [item["dimension_handle"]])
+        self.assertEqual(hit["features"], [item["feature"]])
+        self.assertEqual(hit["displayed"], [item["displayed"]])
+        self.assertEqual(hit["outlines"], [outer.dxf.handle])
+        self.assertEqual(self.review["coverage_gaps"], [
+            f"sheet.dxf 轮廓穿入箭头 [{outer.dxf.handle}]待核 {item['feature']} Ø84.00 [{item['dimension_handle']}]"
+        ])
+        self.assertEqual(self.review["dxf_dimension_clearance_check"], "review_required")
+        self.assertEqual(self.review["draft_state"], "partial")
+
+    def test_internal_mounting_pattern_with_clear_rim(self):
+        _, outer, _, base = self.mounting_pattern(29)
+        self.assertLess(base, outer.dxf.radius)
+        self.assertEqual(self.review["outline_obstruction_count"], 0)
+        self.assertEqual(self.review["outline_obstructions"], [])
         self.assertEqual(self.review["coverage_gaps"], [])
-        self.assertAlmostEqual(self.review["section"]["material_area_mm2"], 2 * 12 * (45 - 38.5 - 4))
+        self.assertEqual(self.review["dxf_dimension_clearance_check"], "passed")
+        self.assertEqual(self.review["draft_state"], "ready_for_review")
 
     def test_key_and_design(self):
         g = self.run_part(wheel(key=True), gear={"pitch_diameter_mm": 48, "pressure_angle_deg": 20})
