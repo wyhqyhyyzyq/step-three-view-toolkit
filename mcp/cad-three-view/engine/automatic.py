@@ -6,6 +6,7 @@ from tempfile import TemporaryDirectory
 
 import ezdxf
 from annotation import verify
+from compact import aligned_plan, connect_centers, symmetry_plan, verify_derived
 from cut_regions import verify_hatches
 from ezdxf.math import Vec3
 from interference import inspect_assembly
@@ -47,18 +48,25 @@ def input_checks(features, volumes, shape, gaps):
     return None
 
 
-def place_dimensions(select, layout):
+def place_dimensions(select, layout, plan):
+    derived = []
     doc, views = select.doc, select.views
     items = []
 
     def order(spec):
+        if spec["feature"] in plan:
+            return 4, 0
         kind = spec["kind"]
         if spec["feature"].startswith("外形 ") or spec["feature"] == "端面总长":
-            if len(select.items) > 10:
+            if len(select.items) - len(plan) > 10:
                 spec["outer_lane"] = True
             return -3, -spec["expected_mm"]
         if spec.get("true_diameter"):
             return -2, -spec.get("count", 1)
+        if spec.get("slot_ends"):
+            return 1, 0
+        if spec.get("chamfer_edges"):
+            return 2, 0
         if kind in ("diameter", "radius"):
             return 3, 0
         if kind == "angular":
@@ -66,7 +74,18 @@ def place_dimensions(select, layout):
         return 0, spec["expected_mm"]
 
     for spec in sorted(select.items, key=order):
+        original = spec.pop("_original", None)
+        rule = plan.get(spec["feature"])
+        if rule and set(rule["depends"]) <= {placed["feature"] for placed in items}:
+            reference = {**spec, **(original or {})}
+            reference.pop("axes", None)
+            derived.append({**rule, "reference": reference})
+            continue
         item = layout.place(doc, spec)
+        if item is None and original:
+            direct = {**spec, **original}
+            direct.pop("axes")
+            item = layout.place(doc, direct)
         if item is None:
             for choice_spec in alternatives(spec, views):
                 item = layout.place(doc, choice_spec)
@@ -76,16 +95,18 @@ def place_dimensions(select, layout):
             select.gaps.append(spec["feature"] + " 未能无冲突排布")
         else:
             items.append(item)
-    return items
+    return items, derived
 
 
-def save_draft(select, meta, sections, stage):
+def save_draft(select, meta, sections, stage, volume=None):
     doc, scale = select.doc, meta["scale"]
     if sections and any(i["kind"] == "diameter" for i in select.items):
         raise ValueError("有断面时禁止在圆视图重复标直径。")
     limits = {k: v.bounds for k, v in select.views.items()}
+    connect_centers(select)
+    plan = {**symmetry_plan(select, volume), **aligned_plan(select)} if volume else {}
     layout = Layout(doc, scale, limits)
-    items = place_dimensions(select, layout)
+    items, derived = place_dimensions(select, layout, plan)
     doc.saveas(stage / "sheet.dxf")
     reopened = ezdxf.readfile(stage / "sheet.dxf")
     if reopened.units != 4 or reopened.audit().has_errors:
@@ -95,17 +116,21 @@ def save_draft(select, meta, sections, stage):
         verify(reopened, item)
         if item.get("rounding_tie"):
             select.gaps.append(f"{item['feature']} 原值处于两位小数舍入边界，复核显示值")
+    verify_derived(reopened, items, derived)
     Layout(reopened, scale, limits).check_saved(reopened, items)
     meta["base_sha256"] = meta["sheet_sha256"]
     meta["sheet_sha256"] = digest(stage / "sheet.dxf")
     if meta["base_sha256"] != digest(stage / "base.dxf"):
         raise ValueError("投影底图在标注过程中发生变化。")
     write(stage / "sheet_data.json", meta)
-    write(stage / "dimensions.json", {"source_sha256": meta["source_sha256"], "items": items})
+    write(
+        stage / "dimensions.json",
+        {"source_sha256": meta["source_sha256"], "items": items, "derived": derived},
+    )
     rendered = print_check(stage / "sheet.dxf", stage, PAPER, scale, FRAME)
     if len(rendered["dxf_dimensions"]) != len(items):
         raise ValueError("渲染与可编辑标注数量不符。")
-    return items
+    return items, len(derived)
 
 
 def extra_sheet(select, stage, cuts, pending, faces, start):
@@ -127,7 +152,7 @@ def extra_sheet(select, stage, cuts, pending, faces, start):
         for cut in cuts:
             cut.parent = view
         sections = draw_sections(extra, cuts, remaining, faces, False, [], start)
-        items = save_draft(extra, meta, sections, folder)
+        items, _ = save_draft(extra, meta, sections, folder)
         if not items or {i["view"] for i in items} != {"section_" + s["id"][0] for s in sections}:
             return None
         for path in folder.iterdir():
@@ -213,7 +238,7 @@ def auto_job(req, stage):
     sections, extra = [], None
     if single and section_planned:
         sections, extra = annotate_sections(select, stage, shape, faces, axial, holes)
-    items = save_draft(select, meta, sections, stage)
+    items, derived_count = save_draft(select, meta, sections, stage, geo["net_volume_mm3"])
     if digest(source) != sha or geo["sha256"] != sha:
         raise ValueError("运行期间源文件发生变化，结果作废。")
     state, action = draft_state(items, gaps)
@@ -236,6 +261,8 @@ def auto_job(req, stage):
         "supplement_dimension_count": extra["dimension_count"] if extra else 0,
         "supplement_section_count": extra["section_count"] if extra else 0,
         "requested_dimensions": len(select.items),
+        "derived_count": derived_count,
+        "unplaced_count": len(select.items) - len(items) - derived_count,
         "coverage_gaps": gaps,
         "status": "review_required",
         "manual_review_required": True,

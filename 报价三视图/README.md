@@ -2,11 +2,15 @@
 
 用于询价、核料和加工难度判断。将影响材料用量、装夹或工序的几何信息放在一张主图上。交付内容包括三视图和测量记录，价格、费率和采购余量由报价人员另行确认。
 
-[下载报价版 ZIP](https://github.com/wyhqyhyyzyq/step-three-view-toolkit/raw/refs/heads/main/downloads/v2.1.0/step-three-view-quote.zip) · [更新记录](../docs/更新记录.md) · [安装和自测](../docs/使用指南.md) · [报价技能](../.agents/skills/mechanical-quote-essentials/SKILL.md)
+[下载报价版 ZIP](https://github.com/wyhqyhyyzyq/step-three-view-toolkit/raw/refs/heads/main/downloads/v2.1.1/step-three-view-quote.zip) · [更新记录](../docs/更新记录.md) · [安装和自测](../docs/使用指南.md) · [报价技能](../.agents/skills/mechanical-quote-essentials/SKILL.md)
 
 在工具包根目录用 PowerShell 7 运行 `.\三视图.ps1 ".\input\part.stp" quote`。首次自动安装本地依赖，运行环境见[使用指南](../docs/使用指南.md)。外形和孔距按投影关系分配到三幅视图。普通通孔可在显圆的视图标一次孔径，识别到盲孔、柱形沉孔时尝试补轴向断面。有断面时，孔径移到经核实的轴向轮廓。
 
 输入模型路径即可自动生成审图稿。见[回测与代码审查](../docs/回测与代码审查.md)了解已验证范围和待核项目。
+
+![无断面的四孔长圆槽板](../docs/v2.1.1/plate-quote.png)
+
+本件 8 项尺寸按主视、俯视、左视分布。四孔共用 4×Ø7.00，槽长和孔距即便同为 28.00 仍分别标明。可复算的定位保存在 `dimensions.json`。另见[相同双槽](../docs/v2.1.1/twin-slots.png)和[四角尺寸不同](../docs/v2.1.1/mixed-corners.png)。
 
 ## 可以直接发给助手
 

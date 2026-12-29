@@ -41,12 +41,15 @@ def fuse(a, b):
     return BRepAlgoAPI_Fuse(a, b).Shape()
 
 
-def plate():
+def plate(shift=0):
     p = box(94, 46, 7)
     for x in (12, 82):
         for y in (9, 37):
             p = cut(p, cylinder(x, y, -1, 3.5, 10))
-    slot = fuse(fuse(box(18, 10, 10, (38, 18, -1)), cylinder(38, 23, -1, 5, 10)), cylinder(56, 23, -1, 5, 10))
+    slot = fuse(
+        fuse(box(18, 10, 10, (38 + shift, 18, -1)), cylinder(38 + shift, 23, -1, 5, 10)),
+        cylinder(56 + shift, 23, -1, 5, 10),
+    )
     return cut(p, slot)
 
 
@@ -75,6 +78,16 @@ def rounded():
             added.add(points[0][:2])
         edges.Next()
     return maker.Shape()
+
+
+def twin_slots():
+    block = box(92, 56, 7)
+    for y in (13, 38):
+        slot = fuse(
+            fuse(box(21, 8, 10, (27, y - 4, -1)), cylinder(27, y, -1, 4, 10)), cylinder(48, y, -1, 4, 10)
+        )
+        block = cut(block, slot)
+    return block
 
 
 def bevel():
@@ -118,6 +131,39 @@ def four_rows():
     return plate
 
 
+def chamfered_plate(w, h, t, c, d, rise=1):
+    rim = BRepBuilderAPI_MakePolygon()
+    for x, y in (
+        (c, 0),
+        (w - c, 0),
+        (w, c * rise),
+        (w, h - d * rise),
+        (w - d, h),
+        (c, h),
+        (0, h - c * rise),
+        (0, c * rise),
+    ):
+        rim.Add(gp_Pnt(x, y, 0))
+    rim.Close()
+    return BRepPrimAPI_MakePrism(BRepBuilderAPI_MakeFace(rim.Wire()).Face(), gp_Vec(0, 0, t)).Shape()
+
+
+def mounting_plate():
+    """Eight counterbores, two blind holes, an oblong slot and four identical corner chamfers."""
+    t = 16
+    p = chamfered_plate(136, 76, t, 4, 4)
+    for x in (14, 50, 86, 122):
+        for y in (12, 64):
+            p = cut(p, cylinder(x, y, -1, 3.5, t + 2))
+            p = cut(p, cylinder(x, y, 10, 6, 7))
+    for x in (14, 122):
+        p = cut(p, cylinder(x, 38, 8, 5, 10))
+    slot = fuse(
+        fuse(box(42, 14, t + 2, (47, 31, -1)), cylinder(47, 38, -1, 7, t + 2)), cylinder(89, 38, -1, 7, t + 2)
+    )
+    return cut(p, slot)
+
+
 def build(out):
     out.mkdir(parents=True, exist_ok=False)
     plain = box(60, 36, 12)
@@ -135,7 +181,12 @@ def build(out):
         ("four-rows", four_rows()),
         ("rotate", rotate(eccentric)),
         ("array-slot", plate()),
+        ("shift-slot", plate(0.01)),
+        ("mounting-plate", mounting_plate()),
         ("bevel", bevel()),
+        ("mixed-corners", chamfered_plate(100, 60, 8, 4, 6)),
+        ("inclined-corners", chamfered_plate(100, 60, 8, 4, 4, math.sqrt(3))),
+        ("twin-slots", twin_slots()),
         ("blind", cut(plain, cylinder(21, 14, 5, 4.5, 10))),
         ("step", cut(cut(plain, cylinder(20, 15, -1, 3, 14)), cylinder(20, 15, 8, 6, 6))),
         ("bush", cut(cylinder(0, 0, -12, 11, 35), cylinder(0, 0, -14, 6, 38))),

@@ -8,9 +8,9 @@ from __future__ import annotations
 import glob
 import os
 import re
+from collections.abc import Callable, Iterable, Mapping
 from pathlib import Path, PureWindowsPath
-from typing import Any, Callable, Iterable, Mapping
-
+from typing import Any
 
 PUBLIC_DESKTOP = Path(os.environ.get("PUBLIC", r"C:\Users\Public")) / "Desktop"
 SHORTCUTS = {
@@ -54,10 +54,13 @@ def _shortcut_info(path: Path) -> tuple[str | None, str | None]:
         return None, None
     try:
         import win32com.client  # type: ignore
-
+        from pywintypes import com_error
+    except ImportError:
+        return None, None
+    try:
         shortcut = win32com.client.Dispatch("WScript.Shell").CreateShortcut(str(path))
         return str(shortcut.TargetPath or ""), str(shortcut.WorkingDirectory or "")
-    except Exception:
+    except (OSError, AttributeError, com_error):
         return None, None
 
 
@@ -83,7 +86,7 @@ def _version_metadata(*values: object) -> tuple[str | None, str | None]:
     return (version_match.group(1) if version_match else None, service_pack)
 
 
-def _uninstall_registry_candidates(product: str) -> list[dict[str, Any]]:
+def _uninstall_registry_candidates() -> list[dict[str, Any]]:
     """@brief 从 Windows 卸载注册表读取主 CAD 产品的真实安装目录。"""
     if os.name != "nt":
         return []
@@ -193,10 +196,10 @@ def _registry_paths(product: str) -> list[Path]:
     return result
 
 
-def _common_candidates(product: str) -> list[Path]:
+def _common_candidates() -> list[Path]:
     exe = "acad.exe"
     candidates = [
-        Path(os.environ.get("ProgramFiles", r"C:\Program Files")) / "Autodesk" / "AutoCAD 2024" / exe,
+        Path(os.environ.get("PROGRAMFILES", r"C:\Program Files")) / "Autodesk" / "AutoCAD 2024" / exe,
     ]
     for drive in ("D:", "E:"):
         root = PureWindowsPath(drive + "\\")
@@ -208,7 +211,7 @@ def _common_candidates(product: str) -> list[Path]:
 
 def discover_installations(product: str, *, exists: Callable[[Path], bool] | None = None) -> list[dict[str, Any]]:
     """@brief 发现产品的全部安装，并按版本从新到旧排序。"""
-    if product not in {"autocad"}:
+    if product != "autocad":
         raise ValueError(f"不支持的 CAD 产品: {product}")
     exists = exists or Path.is_file
     exe_name = "acad.exe"
@@ -224,7 +227,7 @@ def discover_installations(product: str, *, exists: Callable[[Path], bool] | Non
             "display_name": shortcut.stem,
             "shortcut": str(shortcut),
         } for path in resolve_shortcut_target(target, workdir, exe_name))
-    candidates.extend(_uninstall_registry_candidates(product))
+    candidates.extend(_uninstall_registry_candidates())
     candidates.extend({
         "path": path,
         "source": "registry",
@@ -240,16 +243,15 @@ def discover_installations(product: str, *, exists: Callable[[Path], bool] | Non
         "service_pack": _version_metadata(path)[1],
         "display_name": None,
         "shortcut": None,
-    } for path in _common_candidates(product))
+    } for path in _common_candidates())
 
     source_priority = {"uninstall-registry": 4, "shortcut": 3, "registry": 2, "common-path": 1}
-    candidates.sort(
-        key=lambda item: (
-            int(item["version"]) if str(item.get("version") or "").isdigit() else 0,
-            source_priority.get(str(item.get("source")), 0),
-        ),
-        reverse=True,
-    )
+    def priority(item):
+        version = str(item.get("version") or "")
+        return (int(version) if version.isdigit() else 0, source_priority.get(item.get("source"), 0))
+
+    candidates.sort(key=priority, reverse=True)
+    registered = _com_registered()
     installed: list[dict[str, Any]] = []
     seen: set[str] = set()
     for candidate in candidates:
@@ -270,16 +272,10 @@ def discover_installations(product: str, *, exists: Callable[[Path], bool] | Non
             "servicePack": candidate.get("service_pack"),
             "displayName": candidate.get("display_name"),
             "shortcut": candidate.get("shortcut"),
-            "registered": _com_registered(product),
+            "registered": registered,
         })
 
-    installed.sort(
-        key=lambda item: (
-            int(item["version"]) if str(item.get("version") or "").isdigit() else 0,
-            source_priority.get(str(item.get("source")), 0),
-        ),
-        reverse=True,
-    )
+    installed.sort(key=priority, reverse=True)
     return installed
 
 
@@ -288,10 +284,10 @@ def discover_installation(product: str, *, exists: Callable[[Path], bool] | None
     installations = discover_installations(product, exists=exists)
     if installations:
         return installations[0]
-    return {"product": product, "installed": False, "executable": None, "source": None, "version": None, "shortcut": None, "registered": _com_registered(product)}
+    return {"product": product, "installed": False, "executable": None, "source": None, "version": None, "shortcut": None, "registered": _com_registered()}
 
 
-def _com_registered(product: str) -> bool:
+def _com_registered() -> bool:
     if os.name != "nt":
         return False
     try:
@@ -300,7 +296,7 @@ def _com_registered(product: str) -> bool:
         progid = "AutoCAD.Application"
         winreg.QueryValue(winreg.HKEY_CLASSES_ROOT, f"{progid}\\CLSID")
         return True
-    except Exception:
+    except (ImportError, OSError):
         return False
 
 

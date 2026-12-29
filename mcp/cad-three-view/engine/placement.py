@@ -1,6 +1,6 @@
 """Trial actual DIMENSION graphics. All clearances are sheet millimetres, never tolerances."""
 
-from annotation import create, on_arc, support
+from annotation import create, decoration, on_arc, support
 from ezdxf import bbox
 from ezdxf.math import Vec2
 from shapely import STRtree, box
@@ -65,11 +65,13 @@ def linear_candidates(spec, pts, scale, bounds):
     lo, hi = (x, u) if axis else (y, v)
     a, b = sorted(p[axis] * scale for p in pts)
     mid = (a + b) / 2
-    extra = (1 if spec.get("true_diameter") else 0) + (2 if spec.get("count", 1) > 1 else 0)
-    size = (len(f"{(b - a) / scale:.2f}") + extra) * 2.8
+    prefix, suffix = decoration(spec)
+    size = len(f"{prefix}{(b - a) / scale:.2f}{suffix}") * 2.8
     sides = spec.get("sides", [-1, 1])
     # Extend only the dimension line, never its model-space reference points.
     lanes = (3, 2, 4, 1, 5, 0, 6) if spec.get("outer_lane") else range(7)
+    if spec["view"] == "left" and not axis:
+        lanes = range(7)
     for rank, step in enumerate(lanes):
         for order, side in enumerate(sides):
             offset = 10 + step * 9
@@ -81,12 +83,13 @@ def linear_candidates(spec, pts, scale, bounds):
             if b - a < size + 18:
                 # Try both sides first, then leave an extra arrow length for
                 # outside arrows. Some reversed witnesses force these outward.
-                for gap in (2.5, 6.5):
-                    for how in (-1, 1):
+                for gap in (6.5, 10.5, 2.5) if spec.get("chamfer_edges") else (2.5, 6.5):
+                    inside = spec["view"].startswith("section_") and not axis and mid < 321
+                    for how in (1, -1) if inside else (-1, 1):
                         along = a - gap - size * 0.5 if how < 0 else b + gap + size * 0.5
                         # GBT text is 3.5 mm. ezdxf anchors the leader 0.6 mm
                         # below its lower edge. Align this tail with the dimension.
-                        delta = 3.35 if b - a < 9 else 3.5 / 2 + 0.6
+                        delta = 3.5 / 2 + 0.6
                         opts.append([pos - delta, along] if axis else [along, pos + delta])
             for idx, text in enumerate(opts):
                 yield {"paper_at_mm": at, "text_at_mm": text}, rank * 6 + order * 12 + idx * 1.5
@@ -108,7 +111,7 @@ def radial_candidates(pts, scale, bounds, edge):
         dirs.append((max(distance, r), angle, vec))
     for stretch in (0, 9, 18, 28):
         for distance, _, vec in sorted(dirs):
-            length = max(distance + 6, r + 7) + stretch
+            length = max(distance + 11, r + 9) + stretch
             pos = c + vec * length
             if 29 < pos.x < 405 and 46 < pos.y < 265:
                 yield {"paper_at_mm": list(pos)}, length * 0.25 + abs(abs(vec.x) - 0.7) * 4
@@ -146,6 +149,22 @@ class Layout:
                 if e.dxf.layer == "CUT":
                     self.cuts.append(line if line is not None else rect(e, scale))
                     self.ink.append(self.cuts[-1])
+        # Labels and their rulers must stay with their own view even where
+        # they could physically fit in a neighbouring section.
+        self.rows = {}
+        if "top" in limits and "front" in limits:
+            self.rows.update(front=(136, 264), top=(46, 122))
+        headers = {
+            e.dxf.text: e.dxf.align_point.y * scale
+            for e in doc.modelspace().query("TEXT")
+            if e.dxf.text in ("A-A", "B-B", "C-C", "D-D")
+        }
+        bottom = 46
+        for code, height in sorted(headers.items(), key=lambda t: t[1]):
+            self.rows["section_" + code[0]] = (bottom, height - 4)
+            bottom = height + 5
+        if headers and "left" in limits and "front" in limits:
+            self.rows["left"] = (bottom, 264)
         self.n_fixed = len(limits)
         self.lines = STRtree(obstacles)
         self.refresh()
@@ -174,6 +193,8 @@ class Layout:
             return None
         if len(self.notes.query(arrows.buffer(0.65), predicate="intersects")):
             return None
+        if not arrows.is_empty and len(self.rulers.query(arrows.buffer(-0.12), predicate="intersects")):
+            return None
         # A rendered text box includes font descenders. Do not count its empty margin as ink.
         if lines.intersects(text.buffer(-0.6)) or arrows.intersects(text.buffer(-0.20)):
             return None
@@ -183,7 +204,7 @@ class Layout:
             ix = self.ink[i].intersection(lines)
             if ix.length > 1.0 and self.ink[i].area > 0 and self.ink[i].buffer(-0.12).intersects(lines):
                 return None
-            shared += 2 + min(ix.length, 8)
+            shared += (45 if d.dimtype in (3, 4, 5) else 2) + min(ix.length, 8)
         return (crossings * 5 + shared + lines.length * 0.025, text, lines, arrows)
 
     def reserve(self, metric):
@@ -196,7 +217,13 @@ class Layout:
         best = None
         scale = self.scale
         # Rendering into a disposable block uses the actual font, arrows and extension lines.
+        low, high = self.rows.get(spec["view"], (45.5, 264.5))
         for args, cost in candidates(spec, doc, scale, self.limits[spec["view"]]):
+            if spec["kind"] == "horizontal" and not low <= args["paper_at_mm"][1] <= high:
+                continue
+            label = args.get("text_at_mm")
+            if label and spec["view"] == "left" and label[1] < low + 5:
+                continue
             if best is not None and cost >= best[0]:
                 continue
             item = {**spec, **args}

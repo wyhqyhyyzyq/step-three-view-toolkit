@@ -24,13 +24,9 @@ sys.path.insert(0, str(Path(__file__).resolve().parent / "engine"))
 
 PLATE = [
     "4×Ø7.00",
-    "9.00",
     "10.00",
-    "12.00",
-    "23.00",
     "28.00",
     "28.00",
-    "47.00",
     "70.00",
     "7.00",
     "46.00",
@@ -41,20 +37,37 @@ MODELS = {
     "plain": BLOCK,
     "fractional": ["61.24", "32.37", "6.35", "Ø4.50", "14.12", "7.63"],
     "half": ["60.00", "33.88", "4.12"],
-    "cross": ["60.00", "36.00", "20.00", "Ø12.00", "Ø6.00", "30.00", "30.00", "18.00", "10.00"],
+    "cross": ["60.00", "36.00", "20.00", "Ø12.00", "Ø6.00", "30.00", "18.00", "10.00"],
     "four-rows": ["128.00", "96.00", "8.00", "Ø10.00", "Ø6.00", "12.00", "36.00", "36.00", "60.00", "84.00"],
     "overlap": [],
     "off": BLOCK + ["Ø6.00", "8.00", "14.00"],
     "rotate": BLOCK + ["Ø6.00", "8.00", "14.00"],
     "array-slot": PLATE,
+    "shift-slot": PLATE + ["12.00", "47.01"],
+    "mounting-plate": [
+        "136.00",
+        "76.00",
+        "16.00",
+        "8×Ø7.00",
+        "8×⌴Ø12.00 ↧ 6.00",
+        "2×Ø10.00 ↧ 8.00",
+        "12.00",
+        "56.00",
+        "3×36.00(=108.00)",
+        "2×R7.00",
+        "4×C4.00",
+    ],
     "rotate-slot": PLATE,
     "pair": BLOCK + ["Ø6.00", "Ø10.00", "9.00", "15.00", "27.00", "42.00"],
-    "blind": BLOCK + ["Ø9.00", "7.00", "14.00", "21.00"],
-    "step": BLOCK + ["Ø12.00", "Ø6.00", "4.00", "15.00", "20.00"],
+    "blind": BLOCK + ["Ø9.00 ↧ 7.00", "14.00", "21.00"],
+    "step": BLOCK + ["⌴Ø12.00 ↧ 4.00", "Ø6.00", "15.00", "20.00"],
     "bush": ["Ø12.00", "Ø22.00", "35.00"],
     "blind-bush": ["Ø12.00", "Ø24.00", "55.00", "20.00"],
     "shaft": ["12.00", "66.00", "Ø28.00", "Ø16.00"],
-    "bevel": ["45.00°", "8.00", "8.00", "33.00", "60.00"],
+    "twin-slots": ["92.00", "56.00", "7.00", "2×29.00", "2×8.00", "37.50", "13.00", "38.00"],
+    "mixed-corners": ["3×C4.00", "C6.00", "8.00", "60.00", "100.00"],
+    "inclined-corners": ["4×4.00", "4×30.00°", "8.00", "60.00", "100.00"],
+    "bevel": ["C8.00", "8.00", "33.00", "60.00"],
     "round": ["7.00", "36.00", "72.00", "4×R5.00"],
     "dense": BLOCK + ["3×Ø4.00", "10.00", "10.00", "16.00", "17.00", "21.00", "23.00"],
     "tube": ["54.00", "66.00", "R32.00", "Ø12.00", "Ø9.00"],
@@ -69,6 +82,8 @@ CUTS = {
     "four-rows": [118 * 8, 122 * 8],
     "rotate": [648],
     "array-slot": [560],
+    "shift-slot": [560],
+    "mounting-plate": [136 * 16 - 4 * (7 * 10 + 12 * 6), (136 - 56) * 16 - 2 * 10 * 8],
     "rotate-slot": [560],
     "pair": [600, 648],
     "blind": [657],
@@ -116,8 +131,14 @@ def check(path, stage, mode, **options):
     items = dims["items"]
     labels = [item["displayed"][0] for item in items]
     assert sorted(labels) == sorted(MODELS[name]), (name, mode, labels, summary["coverage_gaps"])
-    assert all(re.fullmatch(r"(?:\d+×)?[ØR]?\d+\.\d{2}°?", value) for value in labels)
-    assert len(items) == summary["requested_dimensions"] == summary["dimension_count"]
+    assert all(
+        re.fullmatch(r"(?:\d+×)?(?:⌴?Ø|[RC])?\d+\.\d{2}(?:°| ↧ \d+\.\d{2}|\(=\d+\.\d{2}\))?", label)
+        for label in labels
+    )
+    assert all(d["verified"] for d in dims["derived"])
+    assert len(dims["derived"]) == summary["derived_count"] and summary["unplaced_count"] == 0
+    assert len(items) + len(dims["derived"]) == summary["requested_dimensions"]
+    assert len(items) == summary["dimension_count"]
     assert report["by_view"] == dict(Counter(d["view"] for d in items))
     assert summary["gap_count"] == len(report["coverage_gaps"])
     state = "projection_only" if not items else "partial" if summary["gap_count"] else "ready_for_review"
@@ -162,7 +183,11 @@ def check(path, stage, mode, **options):
             and abs(pdf[0].rect.height * 25.4 / 72 - 297) < 0.001
         )
     assert (stage / "sheet.png").read_bytes()[:8] == b"\x89PNG\r\n\x1a\n"
-    expected = CUTS.get(name, []) if mode == "professional" or name in {"blind", "step", "blind-bush"} else []
+    expected = (
+        CUTS.get(name, [])
+        if mode == "professional" or name in {"blind", "step", "blind-bush", "mounting-plate"}
+        else []
+    )
     sections = report["sections"]
     assert len(sections) == len(expected), (name, sections)
     if sections:
@@ -186,11 +211,12 @@ def check(path, stage, mode, **options):
     if name in ("array-slot", "rotate-slot"):
         close(summary["net_volume_mm3"], 7 * (94 * 46 - 4 * math.pi * 3.5**2 - 18 * 10 - 25 * math.pi))
         split = (
-            {"front": 4, "top": 4, "left": 3, "section_A": 1}
+            {"front": 2, "top": 3, "left": 2, "section_A": 1}
             if expected
-            else {"front": 5, "top": 4, "left": 3}
+            else {"front": 3, "top": 3, "left": 2}
         )
         assert report["by_view"] == split, report["by_view"]
+        assert sorted(round(d["offset_mm"], 2) for d in dims["derived"]) == [9, 12, 23, 47]
         assert all(d["view"] == "front" for d in items if d["feature"].startswith("slots/"))
         for d in items:
             if "孔距" in d["feature"]:
@@ -205,6 +231,22 @@ def check(path, stage, mode, **options):
             wall.dxf.end = wall.dxf.end + (0.25, 0, 0)
             with TestCase().assertRaises(ValueError):
                 verify(dxf, diam)
+    if name in {"mixed-corners", "inclined-corners", "round"}:
+        repeated = next(i for i in items if i.get("count", 1) > 1 and i["kind"] != "angular")
+        assert len(set(repeated["sources"])) == repeated["count"]
+        if name == "round":
+            dxf.entitydb[repeated["arc_handles"][-1]].dxf.radius += 0.01
+        else:
+            dxf.entitydb[repeated["copies"][-1]["edge_b"]].dxf.end += (0.01, 0, 0)
+        with TestCase().assertRaises(ValueError):
+            verify(dxf, repeated)
+    if name == "twin-slots":
+        long = next(i for i in items if i["feature"].endswith(" 槽长"))
+        assert len(long["sources"]) == 2 and len(long["copies"]) == 1
+        arc = dxf.entitydb[long["copies"][0]["edge_b"]]
+        arc.dxf.center += (0.01, 0, 0)
+        with TestCase().assertRaises(ValueError):
+            verify(dxf, long)
     if name in ("bar", "tube"):
         length = 44 + 16 * math.pi
         close(geo["path"]["length_mm"], length)
@@ -218,7 +260,13 @@ def check(path, stage, mode, **options):
             close(pair["volume_mm3"], 200)
     if name == "half":
         assert all(i["rounding_tie"] for i in items) and len(report["coverage_gaps"]) == 3
+    if name == "shift-slot":
+        assert sorted(round(d["offset_mm"], 2) for d in dims["derived"]) == [9, 23]
+    if name == "mounting-plate":
+        check_compact(dxf, dims)
     if name == "cross":
+        [shared] = dims["derived"]
+        assert shared["links"] and shared["formula"].endswith("30.00")
         assert {sec["parent"] for sec in sections} == {"front", "top"}
         proof = items[labels.index("Ø6.00")]["through_wall_check"]
         assert not proof["dimensioned_depth"] and len(proof["cylinder_faces"]) == 2
@@ -244,8 +292,14 @@ def check(path, stage, mode, **options):
         assert dxf2.units == 4 and not dxf2.audit().has_errors
         assert {e.dxf.handle for e in dxf2.modelspace().query("DIMENSION")} == set(page["verified_handles"])
         assert read(stage / "supplement_render.json")["pdf_frame_verified"]
-        render_sheet(stage / "supplement.dxf", stage / "replay.pdf", stage / "replay.png",
-                     *meta["paper_mm"], page["print_scale"], meta["frame_mm"])
+        render_sheet(
+            stage / "supplement.dxf",
+            stage / "replay.pdf",
+            stage / "replay.png",
+            *meta["paper_mm"],
+            page["print_scale"],
+            meta["frame_mm"],
+        )
         assert sha(stage / "replay.png") == sha(stage / "supplement.png")
         assert sha(stage / "supplement.dxf") == read(stage / "supplement_data.json")["sheet_sha256"]
         for dim, sec, dia in zip(detail["items"], page["sections"], (12, 8), strict=True):
@@ -265,6 +319,33 @@ def check(path, stage, mode, **options):
         "cut_area_mm2": expected,
         "coverage_gaps": summary["coverage_gaps"],
     }
+
+
+def check_compact(doc, dims):
+    from annotation import verify
+    from compact import verify_derived
+
+    items, derived = dims["items"], dims["derived"]
+    assert len(items) == 11 and len(derived) == 5
+    assert all(i["paper_at_mm"][1] > 97 for i in items if i["view"] == "section_A")
+    assert all(i["paper_at_mm"][1] < 89 for i in items if i["view"] == "section_B")
+    # Each negative test tampers with a secondary witness, without changing the measured span.
+    pitch = next(i for i in items if i.get("pitch"))
+    circle = doc.entitydb[pitch["pitch"]["circles"][1][1]]
+    circle.dxf.center += (0.01, 0, 0)
+    with TestCase().assertRaises(ValueError):
+        verify(doc, pitch)
+    circle.dxf.center -= (0.01, 0, 0)
+    verify(doc, pitch)
+    seat = next(i for i in items if i.get("counterbore"))
+    with TestCase().assertRaises(ValueError):
+        verify(doc, {**seat, "depth_mm": seat["depth_mm"] + 0.01})
+    axis = doc.entitydb[derived[0]["centerline"]]
+    axis.dxf.start += (0.01, 0.01, 0)
+    with TestCase().assertRaises(ValueError):
+        verify_derived(doc, items, derived)
+    axis.dxf.start -= (0.01, 0.01, 0)
+    verify_derived(doc, items, derived)
 
 
 def check_guards():
@@ -346,7 +427,19 @@ def main():
     cases = []
     for mode, names in (
         ("professional", MODELS),
-        ("quote", ["fractional", "array-slot", "rotate-slot", "off", "blind", "blind-bush", "step"]),
+        (
+            "quote",
+            [
+                "mounting-plate",
+                "fractional",
+                "array-slot",
+                "rotate-slot",
+                "off",
+                "blind",
+                "blind-bush",
+                "step",
+            ],
+        ),
     ):
         for name in names:
             result = check(root / "models" / (name + ".step"), root / (mode + "-" + name), mode)

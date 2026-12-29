@@ -4,16 +4,17 @@ from __future__ import annotations
 
 from types import SimpleNamespace
 
-from annotation import TOL
+from annotation import TOL, support
 from cut_regions import material, plane_regions
 from ezdxf.enums import TextEntityAlignment
+from ezdxf.fonts import fonts
 from ezdxf.math import Vec2, Vec3
 from OCP.GeomAbs import GeomAbs_Cylinder
 from section_choice import Cut, find_cuts, match, pair_in_section
 from witness_choices import section_details
 
 
-def draw(doc, parent, loops, o, x, y, scale, letter, cy, caption_y):
+def draw(doc, parent, loops, o, x, y, scale, letter, cy, caption_y, lettering):
     m = doc.modelspace()
     for name, w in (("SECTION", 50), ("CUT", 50), ("HATCH", 25)):
         if name not in doc.layers:
@@ -44,7 +45,7 @@ def draw(doc, parent, loops, o, x, y, scale, letter, cy, caption_y):
         m.add_solid(
             [tip, tip + Vec2(0.65, -4) / scale, tip + Vec2(-0.65, -4) / scale], dxfattribs={"layer": "CUT"}
         )
-        caption(letter, tip + Vec2(side * 3, 4.5) / scale)
+        caption(letter, tip + Vec2(side * (4.5 if lettering < 0 else 3), lettering) / scale)
     p, q = lo + offset, hi + offset
     result = SimpleNamespace(
         name="section_" + letter,
@@ -204,13 +205,29 @@ def section_axes(select, sec, cut):
     return on_plane
 
 
+def depth_label(doc, result, depth, counter):
+    # Arial lacks the counterbore/depth glyphs. Keep a normal depth dimension without these glyphs.
+    face = fonts.get_font_face("seguisym.ttf")
+    cmap = fonts.font_manager.get_ttf_font(fonts.find_font_file_name(face)).getBestCmap()
+    if not all(ord(c) in cmap for c in "⌴Ø↧×.0123456789"):
+        return False
+    if "SYMBOL" not in doc.styles:
+        doc.styles.new("SYMBOL", dxfattribs={"font": face.filename})
+    result.update(depth_mm=depth, counterbore=counter)
+    return True
+
+
 def mark_bores(select, sec, faces, cut, old, stacked):
     o, x, y = cut.origin, cut.x, cut.y
     on_plane = section_axes(select, sec, cut)
     for d in old[:]:
-        for key in d["sources"]:
-            if key not in on_plane:
-                continue
+        # Use opposite members of a repeated row for the bore and its seat.
+        keys = [k for k in d["sources"] if k in on_plane]
+        keys.sort(
+            key=lambda k: Vec3(on_plane[k]["parameters"]["location"]).dot(x),
+            reverse=d["feature"].endswith("沉孔直径"),
+        )
+        for key in keys:
             feature = on_plane[key]
             matched = match(sec.edges, faces, feature, o, x, y, d["expected_mm"])
             if matched:
@@ -223,7 +240,7 @@ def mark_bores(select, sec, faces, cut, old, stacked):
         cb = p.get("cbore")
         is_counter = cb and abs(cb["diameter"] - d["expected_mm"]) < TOL
         direction = 1 if Vec3(p["axis"]).dot(y) > 0 else -1
-        depth = cb["depth"] if is_counter else p["depth"]
+        depth = abs(pair[0][2].y - pair[0][1].y)
         side = 1 if stacked else (-direction if is_counter or p["bottom"] != "through" else direction)
         if not stacked and p["bottom"] != "through" and not cb:
             # A boss on the other side should not force a long extension across the whole view.
@@ -232,16 +249,25 @@ def mark_bores(select, sec, faces, cut, old, stacked):
         result = mark_pair(select, sec, pair, 0, side, d, cylinder)
         if not result:
             continue
+        result["witness_id"] = feature["id"]
         old.remove(d)
-        if wall_proof:
+        if wall_proof and not wall_proof["dimensioned_depth"]:
             result["through_wall_check"] = wall_proof
             select.gaps.append(feature["id"] + " 两侧孔壁已核，实际轴向跨度与深度提示不同，仅标直径")
-        if is_counter or p["bottom"] == "flat":
+        elif wall_proof:
+            result["bore_wall_check"] = wall_proof
+        if (is_counter or (not cb and p["bottom"] == "flat")) and depth_label(
+            select.doc, result, depth, is_counter
+        ):
+            continue
+        if not is_counter and p["bottom"] not in ("flat", "through"):
+            select.gaps.append(feature["id"] + " 非平底孔总深需确认")
+        if is_counter or p["bottom"] in ("flat", "drill_point"):
             side = -1 if center + sec.origin.x < sec.lo.lerp(sec.hi).x else 1
             h = pair[0 if side < 0 else 1][0]
             select.linear(
                 sec,
-                feature["id"] + (" 沉孔深" if is_counter else " 孔深"),
+                feature["id"] + (" 沉孔深" if is_counter else " 孔壁直段"),
                 1,
                 (h, "start"),
                 (h, "end"),
@@ -250,8 +276,6 @@ def mark_bores(select, sec, faces, cut, old, stacked):
                 parameters=("counterbore.depth", "bore.depth"),
                 sources=d["sources"],
             )
-        elif p["bottom"] != "through":
-            select.gaps.append(feature["id"] + " 非平底孔总深需确认")
 
 
 def plan_sections(select, shape, faces, axial, old):
@@ -274,6 +298,28 @@ def plan_sections(select, shape, faces, axial, old):
     return main, more
 
 
+def letter_offset(select, cut, cuts):
+    """Leave room for horizontal witness lines without moving the cutting plane."""
+    parent = cut.parent
+    at = parent.point(cut.origin).y
+    if any(
+        other.parent is parent and 0 < (at - parent.point(other.origin).y) * parent.scale < 16
+        for other in cuts
+    ):
+        return 4.5
+    levels = [
+        (p.y - at) * parent.scale
+        for d in select.items
+        if d["view"] == parent.name and d["kind"] == "vertical"
+        for p in support(select.doc, d)[0]
+    ]
+
+    def conflicts(dy):
+        return sum(abs(y - dy) < 3.5 for y in levels)
+
+    return -4.5 if conflicts(-4.5) < conflicts(4.5) else 4.5
+
+
 def draw_sections(select, cuts, old, faces, axial, holes, start=0):
     letters = "ABCD"[start:]
     locations = [(87, 129)] if len(cuts) == 1 else [(110, 142), (60, 92)]
@@ -283,9 +329,11 @@ def draw_sections(select, cuts, old, faces, axial, holes, start=0):
         locations = [(122, 154), (66, 104)]
     sections = []
 
-    for cut, letter, loc in zip(cuts, letters[:len(cuts)], locations, strict=True):
+    for cut, letter, loc in zip(cuts, letters[: len(cuts)], locations, strict=True):
         parent, o, x, y, loops = cut.parent, cut.origin, cut.x, cut.y, cut.regions
-        sec = draw(select.doc, parent, loops, o, x, y, parent.scale, letter, *loc)
+        sec = draw(
+            select.doc, parent, loops, o, x, y, parent.scale, letter, *loc, letter_offset(select, cut, cuts)
+        )
         if not sec:
             continue
         select.views[sec.name] = sec

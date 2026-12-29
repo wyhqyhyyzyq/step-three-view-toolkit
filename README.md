@@ -2,7 +2,7 @@
 
 将三维机械零件投影为同一张图上的主视、俯视和左视图。用模型几何计算体积，用投影边定位尺寸，交付可编辑 DXF、A3 PDF、PNG 和核查记录。
 
-**v2.1.0 · Windows · Python 3.12 · 第一角投影 · 本地运行**
+**v2.1.1 · Windows · Python 3.12 · 第一角投影 · 本地运行**
 
 ## 一条命令生成审图稿
 
@@ -14,12 +14,26 @@
 
 完整仓库默认报价模式，两个 ZIP 各自采用对应模式。需要指定用途时在路径后面加 `quote` 或 `professional`。运行结束后打开打印出的 `sheet.pdf` 和 `review.json`。如果另有 `supplement.pdf`，两页要一起看。有缺项先补核，只有投影时须另做零件标注。所有结果都需要工程师审图。
 
-[30 组回归与公开样件对照](docs/回测与代码审查.md) · [机器可读结果](docs/verification.json) · [版本记录](docs/更新记录.md)
+[36 组回归与公开样件对照](docs/回测与代码审查.md) · [机器可读结果](docs/verification.json) · [版本记录](docs/更新记录.md)
 
+## 实际出图
 
-![孔槽板示例。主视图标槽，俯视图标长度与横向孔位，左视图标高度与纵向孔位，A-A 断面标孔径](docs/孔槽板分视图标注.jpg)
+**组合沉孔长圆槽安装板** · 136.00 × 76.00 × 16.00 mm · A3 · 1:1
 
-同一件孔槽板共 12 项尺寸。带断面时，主视图标槽长、槽宽和槽中心的两项定位。俯视图标总长、板厚、横向孔位和孔距。左视图标总高、纵向孔位和孔距。A-A 断面上只标一次 **4×Ø7.00**。查看[无断面版](docs/孔槽板普通投影.jpg)可对照孔径引线的位置。
+![同一零件的三视图及两个过轴断面，四个相同倒角只标一次](docs/v2.1.1/mounting-plate.png)
+
+主图有 11 个可编辑尺寸。四处等边 45° 倒角写作 **4×C4.00**。三段等距孔标为 **3×36.00(=108.00)**。通孔、柱形沉孔和盲孔的规格放在 A-A、B-B。五项定位可从图面中心线与保留尺寸复算。按本件图面重建后，与原 STEP 的双向布尔差集均为空。
+
+| 查看原尺寸效果图 | 核对内容 |
+| --- | --- |
+| [三个相同倒角、一个不同](docs/v2.1.1/mixed-corners.png) · [四处圆角](docs/v2.1.1/round.png) · [非 45°](docs/v2.1.1/inclined-corners.png) | 3×C4.00 与 C6.00 分开，四个相同圆角用 4×R5.00，30.00° 保留角度和边长 |
+| [孔槽板专业版](docs/v2.1.1/plate.png) · [报价版](docs/v2.1.1/plate-quote.png) | 同一件 94.00 × 46.00 × 7.00 mm 板从 12 项减到 8 项。两处 28.00 分别控制槽长与纵向孔距 |
+| [相同双槽](docs/v2.1.1/twin-slots.png) · [FTC10 交叉孔](docs/v2.1.1/FTC10.png) | 槽长、槽宽合并数量。跨视图共用孔位前检查同一投影轴 |
+| [D906 散热板主图](docs/v2.1.1/D906.png) · [补充断面](docs/v2.1.1/D906-C.png) | 4×C1.27 与 98.27 分层，19.51 移至俯视图，C-C 补标 4×Ø3.25 |
+
+![NIST D906 上散热板，尺寸按视图和断面分布](docs/v2.1.1/D906.png)
+
+D906 为 [NIST 公开测试件](https://www.nist.gov/ctl/smart-connected-systems-division/smart-connected-manufacturing-systems-group/mbe-pmi-0)。本例另有一张补页，仍有 36 条待核记录，包含非平底孔、未解释的曲面与舍入边界。FTC10 也有未覆盖结构。两例用于检查自动排布和缺项提示。
 
 ## 选择用途
 
@@ -28,9 +42,9 @@
 | 适用场景 | 询价、核料、评估加工难度 | 工程审图、设计沟通、加工前核对 |
 | 重点 | 端面总长、关键内外径、孔槽、壁厚、净体积、成形中心线 | 定形与定位尺寸、孔系与内腔、剖视与详图、基准和关联证据 |
 | 准备资料 | STEP/STP，已有报价表可用来交叉核对 | STEP/STP，已有设计图、版次和技术要求 |
-| 独立工具包 | **[下载报价版 ZIP](https://github.com/wyhqyhyyzyq/step-three-view-toolkit/raw/refs/heads/main/downloads/v2.1.0/step-three-view-quote.zip)** | **[下载专业版 ZIP](https://github.com/wyhqyhyyzyq/step-three-view-toolkit/raw/refs/heads/main/downloads/v2.1.0/step-three-view-professional.zip)** |
+| 独立工具包 | **[下载报价版 ZIP](https://github.com/wyhqyhyyzyq/step-three-view-toolkit/raw/refs/heads/main/downloads/v2.1.1/step-three-view-quote.zip)** | **[下载专业版 ZIP](https://github.com/wyhqyhyyzyq/step-three-view-toolkit/raw/refs/heads/main/downloads/v2.1.1/step-three-view-professional.zip)** |
 
-两个安装包都带有投影引擎和 MCP 服务，解压任意一个即可按对应流程使用。克隆仓库可同时使用两版。首次安装需要下载 Python 依赖。[核对两个压缩包的 SHA-256](https://github.com/wyhqyhyyzyq/step-three-view-toolkit/raw/refs/heads/main/downloads/v2.1.0/step-three-view-SHA256SUMS.txt)
+两个安装包都带有投影引擎和 MCP 服务，解压任意一个即可按对应流程使用。克隆仓库可同时使用两版。首次安装需要下载 Python 依赖。[核对两个压缩包的 SHA-256](https://github.com/wyhqyhyyzyq/step-three-view-toolkit/raw/refs/heads/main/downloads/v2.1.1/step-three-view-SHA256SUMS.txt)
 
 ## 先试一件偏心孔样件
 
@@ -45,7 +59,7 @@ $py = ".\.venv\Scripts\python.exe"
 
 打开 `work/demo/verification.json`，在 `auto_job` 指向的目录查看自动标注稿，在 `dimension_job` 指向的目录查看手动选边生成的 `sheet.pdf` 和 `sheet.dxf`。再次测试时换一个新目录。
 
-![偏心通孔测试件的第一角投影、六个尺寸与净体积](docs/偏心孔示例.jpg)
+![偏心通孔测试件的第一角投影、六个尺寸与净体积](docs/v2.1.1/eccentric.png)
 
 测试件尺寸为 30.00 × 20.00 × 10.00 mm，通孔 Ø4.00 mm。孔心距左、下两边分别为 7.00 mm 和 4.00 mm。用偏心孔可以检查左右视向是否颠倒。实测体积为 **5874.34 mm³**，与长方体体积减去通孔体积的结果一致。[查看测试记录](docs/verification.json)
 

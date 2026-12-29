@@ -76,15 +76,21 @@ def match(edges, faces, feature, o, x, y, dia):
     if pair:
         walls = source_walls(faces, pair, o, x, y, center, dia)
         return (pair, walls[0], None) if walls else None
-    if counter or p["bottom"] != "through":
-        return None
-    # The cross-bore intersection can be curved. A rounded length hint is
-    # never used as a measured depth. Confirm the actual wall span instead.
+    # Resolve rounded hints against the real walls. A smaller bore must start
+    # at the measured counterbore shoulder, never at the rounded depth.
+    if cb and not counter:
+        shoulder = match(edges, faces, feature, o, x, y, cb["diameter"])
+        if not shoulder:
+            return None
+        start = max((pt.y for pt in shoulder[0][0][1:]), key=lambda y0: direction * y0)
     pair = pair_in_section(edges, 0, center, dia)
     if not pair:
         return None
     spans = sorted(direction * (pt.y - start) for pt in pair[0][1:])
     if abs(spans[0]) > TOL or spans[1] <= TOL:
+        return None
+    through = not counter and p["bottom"] == "through"
+    if not through and abs(spans[1] - depth) > 0.005 + TOL:
         return None
     walls = source_walls(faces, pair, o, x, y, center, dia)
     if walls:
@@ -95,7 +101,7 @@ def match(edges, faces, feature, o, x, y, dia):
                 "cylinder_faces": walls,
                 "axial_span_mm": spans[1],
                 "depth_hint_mm": depth,
-                "dimensioned_depth": False,
+                "dimensioned_depth": not through,
             },
         )
     return None

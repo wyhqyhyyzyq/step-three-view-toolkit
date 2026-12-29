@@ -47,7 +47,7 @@ if ($Mode) { $arguments += $Mode.ToLowerInvariant() }
 $output = & $python -X utf8 -B (Join-Path $cad 'project.py') @arguments
 if ($LASTEXITCODE) { exit $LASTEXITCODE }
 $result = $output | ConvertFrom-Json
-"$($result.draft_state)  $($result.mode)  主图尺寸 $($result.dimension_count) 项  断面 $($result.section_count) 个  待核 $($result.gap_count) 项"
+"$($result.draft_state)  $($result.mode)  主图尺寸 $($result.dimension_count) 项  已复算 $($result.derived_count) 项  排布缺项 $($result.unplaced_count) 项  断面 $($result.section_count) 个  待核 $($result.gap_count) 项"
 $result.next_action
 Join-Path $PSScriptRoot $result.files.'sheet.pdf'
 Join-Path $PSScriptRoot $result.files.'sheet.dxf'

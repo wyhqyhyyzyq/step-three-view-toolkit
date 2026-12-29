@@ -94,19 +94,43 @@ def support(doc, spec):
     return [p, q], value
 
 
+def display_mm(value):
+    # Sub-nanometre transform noise must not flip a decimal halfway case.
+    return f"{round(round(value * 100, 7)) / 100:.2f}"
+
+
+def halfway(value):
+    return abs(value * 100 % 1 - 0.5) < 1e-7
+
+
+def decoration(spec):
+    count = spec.get("count", 1)
+    prefix = f"{count}×" if count > 1 else ""
+    suffix = ""
+    if spec.get("chamfer_edges"):
+        prefix += "C"
+    if spec.get("true_diameter"):
+        prefix += "⌴Ø" if spec.get("counterbore") else "Ø"
+    if "depth_mm" in spec:
+        suffix = " ↧ " + display_mm(spec["depth_mm"])
+    if spec.get("pitch"):
+        p = spec["pitch"]
+        prefix, suffix = f"{p['intervals']}×{p['step_mm']:.2f}(=", ")"
+    return prefix, suffix
+
+
 def create(doc, spec, scale):
     points, value = support(doc, spec)
     m = doc.modelspace()
     kind = spec["kind"]
     at = Vec2(spec["paper_at_mm"]) / scale
     text_at = spec.get("text_at_mm")
-    count = spec.get("count", 1)
-    # Keep the native <> measurement placeholder, including on grouped through holes.
-    prefix = f"{count}×" if count > 1 else ""
+    prefix, suffix = decoration(spec)
+    # The editable <> is always the actual measured span.
     style = {
         "dimstyle": "GBT",
         "dxfattribs": {"layer": "DIM"},
-        "text": prefix + ("%%c" if spec.get("true_diameter") else "") + "<>",
+        "text": prefix.replace("Ø", "%%c") + "<>" + suffix,
     }
     if kind in ("diameter", "radius", "angular") and text_at is not None:
         raise ValueError("仅线性尺寸可独立指定文字位置。")
@@ -135,11 +159,26 @@ def create(doc, spec, scale):
             **style,
         )
     else:
-        p, q = points
+        # A reversed witness order can place both outside arrows inside the gap.
+        p, q = sorted(points, key=lambda pt: pt[int(kind == "vertical")])
+        if "depth_mm" in spec:
+            style["override"] = {"dimtxsty": "SYMBOL"}
         obj = m.add_linear_dim(base=at, p1=p, p2=q, angle=90 if kind == "vertical" else 0, **style)
         if text_at is not None:
-            obj.set_location(Vec2(text_at) / scale, leader=bool(spec.get("feature")) and value * scale >= 9)
+            obj.set_location(Vec2(text_at) / scale, leader=bool(spec.get("feature")))
     obj.render()
+    if "depth_mm" in spec:
+        # A zero-width MTEXT with spaces can wrap the depth into three rows.
+        for label in obj.dimension.get_geometry_block().query("MTEXT"):
+            label.dxf.width = len(label.plain_text()) * 2.8 / scale
+    if kind != "angular" and halfway(value):
+        # Format only the anonymous print block. Keep <> and both original anchors.
+        low = math.floor(value * 100)
+        for label in obj.dimension.get_geometry_block().query("MTEXT"):
+            main, sep, depth = label.text.partition(" ↧ ")
+            for n in (low, low + 1):
+                main = main.replace(f"{n / 100:.2f}", display_mm(value), 1)
+            label.text = main + sep + depth
     return obj.dimension
 
 
@@ -197,6 +236,79 @@ def verify_diameter(doc, record, kind):
         spans.append(sorted([wall.dxf.start[1 - j], wall.dxf.end[1 - j]]))
     if any(abs(u - v) > TOL for u, v in zip(*spans, strict=True)):
         raise ValueError("真径轮廓未对正。")
+    if "depth_mm" in record and abs(spans[0][1] - spans[0][0] - record["depth_mm"]) > TOL:
+        raise ValueError("孔深符号后的尺寸与两侧孔壁实际长度不一致。")
+
+
+def verify_chamfers(doc, record, measured):
+    edges = record["chamfer_edges"]
+    if record["edge_a"] != edges[0] or len(set(edges)) != record.get("count", 1):
+        raise ValueError("倒角数量或标注引用不符。")
+    for h in edges:
+        edge = doc.entitydb[h]
+        leg = witness(edge, "end") - witness(edge, "start")
+        if edge.dxftype() != "LINE" or max(abs(abs(x) - measured) for x in leg) > TOL:
+            raise ValueError("C 倒角两边不等或未与实测值对应。")
+
+
+def verify_pitch(doc, record, span):
+    pitch = record["pitch"]
+    step, n, j = pitch["step_mm"], pitch["intervals"], pitch["direction"]
+    ends = (
+        [a["circle"] for a in record["axes"]] if record.get("axes") else [record["edge_a"], record["edge_b"]]
+    )
+    if step <= 0 or n < 2 or abs(n * step - span) > TOL or abs(step - round(step, 2)) > TOL:
+        raise ValueError("等距孔总距无法由图上间距和间隔数复算。")
+    if [pitch["circles"][0][k] for k in (0, -1)] != ends:
+        raise ValueError("等距孔的首末圆与标注端点不一致。")
+    for row in pitch["circles"]:
+        first = doc.entitydb[row[0]]
+        if len(row) != n + 1:
+            raise ValueError("等距孔数不符。")
+        for k, h in enumerate(row):
+            e = doc.entitydb[h]
+            delta = e.dxf.center - first.dxf.center
+            if (
+                e.dxftype() != "CIRCLE"
+                or abs(delta[j] - k * step) > TOL
+                or abs(delta[1 - j]) > TOL
+                or abs(e.dxf.radius - first.dxf.radius) > TOL
+            ):
+                raise ValueError("等距孔的孔心、共线或等径条件不成立。")
+
+
+def verify_copies(doc, record, measured):
+    copies = record.get("copies", [])
+    if copies and len({r["edge_b"] for r in [record, *copies]}) != record["count"]:
+        raise ValueError("数量与独立的几何引用不符。")
+    for other in (*copies, *record.get("aligned_slots", [])):
+        if abs(support(doc, {**record, **other})[1] - measured) > TOL:
+            raise ValueError("同组尺寸有差异，不能共用标注。")
+
+
+def verify_features(doc, record, kind, measured):
+    verify_copies(doc, record, measured)
+    if record.get("true_diameter"):
+        verify_diameter(doc, record, kind)
+    if record.get("chamfer_edges"):
+        verify_chamfers(doc, record, measured)
+    if record.get("pitch"):
+        verify_pitch(doc, record, measured)
+    for h in record.get("arc_handles", []):
+        arc = doc.entitydb[h]
+        if arc.dxftype() != "ARC" or abs(arc.dxf.radius - measured) > TOL:
+            raise ValueError("同组圆角半径不一致。")
+    if record.get("slot_ends"):
+        for h in record["slot_ends"]:
+            arc = doc.entitydb[h]
+            if (
+                arc.dxftype() != "ARC"
+                or abs((arc.dxf.end_angle - arc.dxf.start_angle) % 360 - 180) > TOL
+                or abs(arc.dxf.radius * (1 if kind == "radius" else 2) - measured) > TOL
+            ):
+                raise ValueError("槽宽与两个端部半圆的投影不符。")
+    for axis in record.get("axes", []):
+        verify_axis(doc, axis)
 
 
 def verify(doc, record):
@@ -218,6 +330,7 @@ def verify(doc, record):
     if kind in ("horizontal", "vertical"):
         if abs(e.dxf.angle - (90 if kind == "vertical" else 0)) > TOL:
             raise ValueError("尺寸方向不符。")
+        points = sorted(points, key=lambda pt: pt[int(kind == "vertical")])
         actual = [Vec2(e.dxf.defpoint2), Vec2(e.dxf.defpoint3)]
     elif kind == "angular":
         actual = [Vec2(e.dxf.get(k)) for k in ("defpoint4", "defpoint2", "defpoint3")]
@@ -229,21 +342,15 @@ def verify(doc, record):
     if any(p.distance(q) > TOL for p, q in zip(points, actual, strict=True)):
         raise ValueError(f"尺寸 {eid} 定义点与投影几何不符。")
     shown = [v.plain_text() for v in e.virtual_entities() if v.dxftype() in {"TEXT", "MTEXT"}]
-    prefix = {"diameter": "Ø", "radius": "R"}.get(kind, "")
-    if record.get("true_diameter"):
-        prefix = "Ø"
-        verify_diameter(doc, record, kind)
-    for axis in record.get("axes", []):
-        verify_axis(doc, axis)
-    if record.get("count", 1) > 1:
-        prefix = f"{record['count']}×{prefix}"
-    suffix = "°" if kind == "angular" else ""
-    variants = {f"{prefix}{measured:.2f}{suffix}"}
-    low = math.floor(measured * 100)
-    if unit == "mm" and abs(measured - (low + 0.5) / 100) < 1e-9:
-        variants = {f"{prefix}{n / 100:.2f}{suffix}" for n in (low, low + 1)}
+    prefix, suffix = decoration(record)
+    prefix += {"diameter": "Ø", "radius": "R"}.get(kind, "")
+    verify_features(doc, record, kind, measured)
+    if kind == "angular":
+        suffix = "°"
+    display = f"{measured:.2f}" if kind == "angular" else display_mm(measured)
+    if unit == "mm" and (halfway(measured) or halfway(record.get("depth_mm", 0))):
         record["rounding_tie"] = True
-    if len(shown) != 1 or shown[0] not in variants:
+    if shown != [prefix + display + suffix]:
         raise ValueError(f"尺寸 {eid} 显示或精度不符 {shown}。")
     record.update(
         {

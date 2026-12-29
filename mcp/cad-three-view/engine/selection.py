@@ -3,7 +3,7 @@
 from collections import Counter, defaultdict
 
 from annotation import EXTREMA, TOL, on_arc, support, witness
-from ezdxf import bbox
+from compact import stations_with_pitch
 from ezdxf.math import Vec2, Vec3
 from recognition import projected
 
@@ -26,8 +26,15 @@ class View:
                 for key, deg in EXTREMA.items():
                     if on_arc(edge, deg):
                         self.points.append((witness(edge, key), edge.dxf.handle, key))
-        b = bbox.extents(self.edges)
-        self.lo, self.hi = Vec2(b.extmin), Vec2(b.extmax)
+        # A Bezier approximation of an arc can extend beyond its true extrema.
+        # Include all sampled polyline vertices in the bounds, but never invent an anchor.
+        coordinates = [p for p, _, _ in self.points]
+        for edge in self.edges:
+            if edge.dxftype() == "LWPOLYLINE":
+                coordinates.extend(Vec2(p) for p in edge.vertices_in_wcs())
+        self.lo, self.hi = (
+            Vec2(fn(p.x for p in coordinates), fn(p.y for p in coordinates)) for fn in (min, max)
+        )
         self.bounds = [s * self.scale for s in (*self.lo, *self.hi)]
 
     def point(self, xyz):
@@ -71,6 +78,25 @@ SPAN_VIEWS = {
 
 def alternatives(spec, views):
     feature = spec["feature"]
+    for other in spec.get("copies", []):
+        copies = [r for r in spec["copies"] if r != other] + [{k: spec[k] for k in other}]
+        alternative = {**spec, **other, "copies": copies}
+        if spec.get("chamfer_edges"):
+            alternative["chamfer_edges"] = [r["edge_a"] for r in [other, *copies]]
+        yield alternative
+    if spec.get("slot_ends") and abs(round(spec["expected_mm"] / 2, 2) * 2 - spec["expected_mm"]) < TOL:
+        for h in spec["slot_ends"]:
+            yield {
+                "feature": feature.replace("槽宽", "槽端半径"),
+                "view": spec["view"],
+                "kind": "radius",
+                "edge_a": h,
+                "slot_ends": spec["slot_ends"],
+                "count": len(spec["slot_ends"]),
+                "sources": spec["sources"],
+                "expected_mm": spec["expected_mm"] / 2,
+                "plan_hints": spec["plan_hints"],
+            }
     for name, j in SPAN_VIEWS.get("外形 X" if feature == "端面总长" else feature, ()):
         v = views[name]
         if abs(v.hi[j] - v.lo[j] - spec["expected_mm"]) > TOL:
@@ -112,8 +138,9 @@ class Selection:
         self.located = defaultdict(list)
         self.hole_groups = []
         self.center_axes = {}
+        self.repeats = {}
 
-    def add(self, v, why, kind, refs, *, expected=None, parameters=(), sources=(), **options):
+    def add(self, v, why, kind, refs, *, expected=None, parameters=(), sources=(), group=None, **options):
         if refs is None:
             self.gaps.append(why + " 缺少可见几何引用")
             return None
@@ -136,6 +163,17 @@ class Selection:
         self.matched.update(hinted)
         item["plan_hints"] = hinted
         item["expected_deg" if kind == "angular" else "expected_mm"] = val
+        if group:
+            key = v.name, kind, why.split()[-1], group
+            prior = self.repeats.setdefault(key, item)
+            if prior is not item:
+                prior["sources"].extend(sources)
+                prior["count"] = len(prior["sources"])
+                prior.setdefault("copies", []).append(refs)
+                for field in ("chamfer_edges", "slot_ends"):
+                    if prior.get(field):
+                        prior[field].extend(item[field])
+                return prior
         self.items.append(item)
         return item
 
@@ -153,8 +191,8 @@ class Selection:
         # one, but only if there are real witnesses at both extremes.
         load = Counter(i["view"] for i in self.items)
         for label, choices in SPAN_VIEWS.items():
-            side = -1 if label == "外形 Z" else 1
             for name, j in sorted(choices, key=lambda choice: load[choice[0]]):
+                side = -1 if label == "外形 Z" and name == "top" else 1
                 v = self.views[name]
                 if v.support_at(j, v.lo[j], side) and v.support_at(j, v.hi[j], side):
                     self.overall(v, j, side, label)
@@ -239,6 +277,10 @@ class Selection:
 
     def position(self, v, j, a, b, why, params, ids, spread):
         if spread and a:
+            # Keep a bore's own position on the face when the aligned projection is full.
+            on_face = sum(
+                i["kind"] == ["horizontal", "vertical"][j] and i["view"] == v.name for i in self.items
+            )
             for other in self.views.values():
                 if other is v:
                     continue
@@ -246,6 +288,12 @@ class Selection:
                 if not last:
                     continue
                 axis = last[1]["direction"]
+                busy = sum(
+                    i["kind"] == ["horizontal", "vertical"][axis] and i["view"] == other.name
+                    for i in self.items
+                )
+                if not axis and other.name == "top" and busy >= 4 and busy > on_face + 1:
+                    break
                 sense = last[1]["coordinate_sign"]
                 references = [last[1]]
                 if a[1] == "center":
@@ -260,13 +308,22 @@ class Selection:
                         continue
                     p = other.support_at(axis, bound, -1)
                 if p:
-                    self.linear(
+                    item = self.linear(
                         other, why, axis, p, last[0], -1, parameters=params, sources=ids, axes=references
                     )
-                    return
-        self.linear(v, why, j, a, b, -1, parameters=params, sources=ids)
+                    if item:
+                        item["_original"] = {
+                            "view": v.name,
+                            "kind": ["horizontal", "vertical"][j],
+                            "sides": [1, -1],
+                            **ref(a, "a"),
+                            **ref(b, "b"),
+                        }
+                    return item
+        return self.linear(v, why, j, a, b, -1, parameters=params, sources=ids)
 
     def location_dims(self):
+        family = {r["id"]: i for i, g in enumerate(self.hole_groups) for r, *_ in g}
         for name, points in self.located.items():
             v = self.views[name]
             for j in (0, 1):
@@ -275,7 +332,7 @@ class Selection:
                     stations[round(pt[j], 6)].append((pt, key, fid))
                 prev = None
                 prior_holes = None
-                for _, rows in sorted(stations.items()):
+                for rows, pitch in stations_with_pitch(stations, j, family):
                     pt, k, fid = min(rows, key=lambda r: r[0][1 - j])
                     side = -1
                     a = v.support_at(j, v.lo[j], side)
@@ -300,22 +357,28 @@ class Selection:
                         # A projected rectangular grid remains a grid after rigid rotation,
                         # even if the planner cannot name its file-space axes.
                         grid = len(candidates) > 1 and len(candidates) == len(rows) == len(prev)
-                        if (proposed or grid) and candidates:
+                        if pitch:
+                            candidates = [(p, q) for p, q in candidates if p[1][0] == pitch["circles"][0][0]]
+                        if (proposed or grid or pitch) and candidates:
                             before, now = min(candidates, key=lambda pair: pair[0][0][1 - j])
                             pt, k, fid = now
                             a = before[1]
                             params = ("grid_pitch.length.row", "grid_pitch.length.col")
                             why = "孔距"
-                    self.position(
+                    item = self.position(
                         v,
                         j,
                         a,
                         k,
                         f"{fid} {why}{'XY'[j]}",
                         params,
-                        [row[2] for row in rows],
+                        pitch["sources"] if pitch else [row[2] for row in rows],
                         fid.startswith("holes/") and (len(points) > 1 or j == 1),
                     )
+                    if item and pitch:
+                        item["pitch"] = pitch
+                    if item and k[1] == "slot_center" and len(rows) > 1:
+                        item["aligned_slots"] = [ref(key, "b") for _, key, _ in rows]
 
     def holes(self, records):
         groups = defaultdict(list)
@@ -412,6 +475,7 @@ class Selection:
             if not all(arcs):
                 continue
             h, k = [e.dxf.handle for e in arcs]
+            group = (j, round(a[j], 6), round(b[j], 6), r, p.get("d_lo"), p.get("d_hi"))
             self.linear(
                 v,
                 fid + " 槽长",
@@ -421,6 +485,7 @@ class Selection:
                 1,
                 expected=p["length"],
                 parameters=("slot_length.length",),
+                group=group,
                 sources=[fid],
             )
             self.linear(
@@ -432,6 +497,8 @@ class Selection:
                 1,
                 expected=p["width"],
                 parameters=("slot_width.length",),
+                group=group,
+                slot_ends=[h, k],
                 sources=[fid],
             )
             pt = a.lerp(b)
@@ -450,7 +517,7 @@ class Selection:
             if e.dxftype() != "LINE":
                 continue
             a, b = witness(e, "start"), witness(e, "end")
-            if a.lerp(b).distance(at) > TOL or min(abs((b - a).x), abs((b - a).y)) < TOL:
+            if a.lerp(b).distance(at) > 0.001 or min(abs((b - a).x), abs((b - a).y)) < TOL:
                 continue
             for other in v.edges:
                 if other == e or other.dxftype() != "LINE":
@@ -461,7 +528,20 @@ class Selection:
                 if abs((c - d).x) > TOL:
                     continue
                 spec = {"edge_a": other.dxf.handle, "edge_b": e.dxf.handle, "extension": True}
-                self.add(v, fid + " 角度", "angular", spec, expected=p["angle"], sources=[fid])
+                # The marker is rounded. Only exact geometry can authorize a C symbol.
+                dx, dy = abs((b - a).x), abs((b - a).y)
+                chamfer = (
+                    abs(dx - dy) <= TOL
+                    and abs(p["angle"] - 45) <= TOL
+                    and all(abs(dx - (p.get(leg) or 0)) <= TOL for leg in ("leg1", "leg2"))
+                    and abs(support(self.doc, {**spec, "kind": "angular"})[1] - 45) <= TOL
+                )
+                group = (chamfer, round(dx, 6), round(dy, 6), p["angle"])
+                if not chamfer:
+                    self.add(
+                        v, fid + " 角度", "angular", spec, expected=p["angle"], sources=[fid], group=group
+                    )
+                handle = e.dxf.handle
                 self.linear(
                     v,
                     fid + " 倒角边长",
@@ -471,6 +551,8 @@ class Selection:
                     1 if at.y > v.lo.lerp(v.hi).y else -1,
                     parameters=("chamfer.length",),
                     sources=[fid],
+                    chamfer_edges=[handle] if chamfer else [],
+                    group=group,
                 )
                 return True
         return False
@@ -550,6 +632,7 @@ class Selection:
                 expected=r,
                 count=len(edges),
                 sources=[i for _, i in edges],
+                arc_handles=[h for h, _ in edges],
                 parameters=("fillet.radius",),
             )
 
