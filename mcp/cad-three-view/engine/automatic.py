@@ -287,6 +287,8 @@ def place_dimensions(select, layout, plan, supplement=None, recovered=None):
             doc, layout, items, transfer=lambda item: supplement.transfer_location(select, item, required)
         )
         supplement.separate_arrows(select, layout, items, originals, required)
+        supplement.layout.separate_rulers(supplement.select.doc, supplement.items)
+    layout.separate_rulers(doc, items)
     return items, derived
 
 
@@ -332,7 +334,8 @@ def save_draft(select, meta, evidence, stage, layout, items, derived, *, crossin
     hits = Layout(reopened, scale, layout.limits).check_saved(reopened, items)
     for hit in hits:
         crossings.append({"sheet": sheet, **hit})
-        select.gaps.append(f"{sheet}.dxf 引线交叉待核 " + " / ".join(
+        label = "线性尺寸线" if hit["kind"] == "linear" else "引线"
+        select.gaps.append(f"{sheet}.dxf {label}交叉待核 " + " / ".join(
             f"{name} {' '.join(text)} [{handle}]"
             for name, text, handle in zip(hit["features"], hit["displayed"], hit["handles"], strict=True)
         ))
@@ -467,6 +470,20 @@ def annotate_sections(select, stage, folder, shape, faces, axial, holes, path, p
                 select.items.append({**d, "unsectioned": True})
             select.gaps.append(d["feature"] + " 未在可用断面中核实，需补充轴向视图")
     return sections, extra, local or []
+
+
+def clearance_report(crossings, has_dimensions):
+    """Keep ruler/ruler pairs separate from leaders on every saved sheet."""
+    details = {"leader_crossings": [], "linear_crossings": []}
+    for hit in crossings:
+        details[hit["kind"] + "_crossings"].append(hit)
+    return {
+        "leader_crossing_count": len(details["leader_crossings"]),
+        "linear_crossing_count": len(details["linear_crossings"]),
+        "dxf_dimension_clearance_check": (
+            "review_required" if crossings else "passed" if has_dimensions else "not_applicable"
+        ),
+    }, details
 
 
 def draft_state(items, gaps):
@@ -644,12 +661,11 @@ def auto_job(req, stage):
         raise ValueError("运行期间源文件发生变化，结果作废。")
     state, action = draft_state(items, gaps)
     has_dimensions = items or any(page and page["dimension_count"] for page in (extra, detail, focus))
-    clearance = "review_required" if crossings else "passed" if has_dimensions else "not_applicable"
+    clearance, findings = clearance_report(crossings, has_dimensions)
     summary = {
         "draft_state": state,
         "gap_count": len(gaps),
-        "leader_crossing_count": len(crossings),
-        "dxf_dimension_clearance_check": clearance,
+        **clearance,
         "next_action": action + (" 请与补页 supplement.pdf 一并查看。" if extra else ""),
         "source": source.name,
         "source_sha256": sha,
@@ -714,7 +730,7 @@ def auto_job(req, stage):
         "unmatched_plan": [d["id"] for d in proposal.get("dimensions", []) if d["id"] not in select.matched],
         "verified_handles": [d["dimension_handle"] for d in items],
         "manual_approval": False,
-        "leader_crossings": crossings,
+        **findings,
         "model_association_verified": False,
         "files_sha256": {p.name: digest(p) for p in stage.iterdir() if p.is_file()},
     }

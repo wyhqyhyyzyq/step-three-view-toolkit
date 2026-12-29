@@ -412,6 +412,50 @@ class Layout:
                 return trial, added
         return None
 
+    def flip_text(self, doc, item, leaders):
+        axis = int(item["kind"] == "vertical")
+        bounds = self.limits[item["view"]]
+        at = item["paper_at_mm"]
+        pos = at[1 - axis]
+        side = -1 if pos < bounds[1 - axis] else 1
+        opts = linear_candidates(item, support(doc, item)[0], self.scale, bounds, lane=(side, pos))
+        options = (
+            (a, cost) for a, cost in opts if a["text_at_mm"]
+            and (a["text_at_mm"][axis] - at[axis]) * (item["text_at_mm"][axis] - at[axis]) < 0
+        )
+        return self.plan(doc, item, options=options, leaders=leaders)
+
+    def separate_rulers(self, doc, items):
+        """Move only outside text on a crossed ruler, keeping both measured anchors and its lane."""
+        if not {"horizontal", "vertical"} <= {d["kind"] for d in items}:
+            return
+        lines = [
+            geometry(doc.entitydb[d["dimension_handle"]], self.scale)[1]
+            if d["kind"] in ("horizontal", "vertical") else None for d in items
+        ]
+        pairs = linear_pairs(items, lines)
+        for i, old in enumerate(items):
+            if not pairs:
+                break
+            if not old.get("text_at_mm") or not any(i in pair for pair in pairs):
+                continue
+            trial, leaders = self.rebuild(doc, items[:i] + items[i + 1:])
+            moved = trial.flip_text(doc, old, leaders)
+            if not moved:
+                continue
+            new_lines = trial.ink[-2]
+            if len(self.lines.query(new_lines, predicate="crosses")) > len(self.lines.query(lines[i], predicate="crosses")):
+                continue
+            remaining = linear_pairs(items, lines[:i] + [new_lines] + lines[i + 1:])
+            if not remaining.keys() < pairs.keys():
+                continue
+            moved["dimension_handle"] = create(doc, moved, self.scale).dxf.handle
+            verify(doc, moved)
+            remove_dimension(doc, old)
+            items[i], lines[i], pairs = moved, new_lines, remaining
+            self.ink, self.labels, self.spans = trial.ink, trial.labels, trial.spans
+            self.refresh()
+
     def fit_chain(self, doc, items, chain):
         """Free a shared datum by moving outside text to the other end of its own ruler."""
         first = chain[0]
@@ -423,17 +467,9 @@ class Layout:
             box = old["text_box_paper_mm"]
             if not box[axis] <= datum <= box[axis + 2]:
                 continue
-            key, (lo, hi, position) = self.ruler(doc, old)
-            side = key[2]
-            fixed = [item for item in items if item is not old]
-            base, leaders = self.rebuild(doc, fixed)
-            opts = linear_candidates(
-                old, support(doc, old)[0], self.scale, self.limits[view], lane=(side, side * position)
-            )
-            mid = (lo + hi) / 2
-            options = ((a, c) for a, c in opts if a["text_at_mm"] and
-                       (a["text_at_mm"][axis] - mid) * (old["text_at_mm"][axis] - mid) < 0)
-            moved = base.plan(doc, old, options=options, leaders=leaders)
+            key, (_, _, position) = self.ruler(doc, old)
+            base, leaders = self.rebuild(doc, [d for d in items if d is not old])
+            moved = base.flip_text(doc, old, leaders)
             if not moved:
                 continue
             # A disjoint short span may fit on the same line as the old dimension.
@@ -587,7 +623,35 @@ class Layout:
                 raise ValueError(f"重新打开 DXF 后发现尺寸冲突 {item['dimension_handle']}。")
             self.reserve(metric)
             lines.append(metric[2])
-        return leader_crossings(items, lines)
+        leaders = leader_crossings(items, lines)
+        return leaders + [
+            crossing(items, pair, sorted(points), "linear")
+            for pair, points in sorted(linear_pairs(items, lines).items())
+        ]
+
+
+def linear_pairs(items, lines):
+    """Use the rendered dimension lines, including outside tails. Ignore extension lines."""
+    owners, segments = [], []
+    for i, (item, shape) in enumerate(zip(items, lines, strict=True)):
+        if item["kind"] not in ("horizontal", "vertical"):
+            continue
+        fixed = int(item["kind"] == "horizontal")
+        for line in getattr(shape, "geoms", [shape]):
+            bounds = line.bounds
+            if abs(bounds[fixed] - bounds[fixed + 2]) < 1e-6:
+                owners.append(i)
+                segments.append(line)
+    pairs = {}
+    if segments:
+        for a, b in STRtree(segments).query(segments, predicate="crosses").T:
+            i, j = owners[a], owners[b]
+            if i >= j or items[i]["kind"] == items[j]["kind"]:
+                continue
+            p = segments[a].intersection(segments[b])
+            if min(p.distance(s.boundary) for s in (segments[a], segments[b])) > 1e-6:
+                pairs.setdefault((i, j), set()).add((p.x, p.y))
+    return pairs
 
 
 def leader_pairs(items, lines):
@@ -600,16 +664,22 @@ def leader_pairs(items, lines):
     return sorted(pairs)
 
 
+def crossing(items, pair, points, kind):
+    return {
+        "kind": kind,
+        "handles": [items[k]["dimension_handle"] for k in pair],
+        "features": [items[k]["feature"] for k in pair],
+        "displayed": [items[k]["displayed"] for k in pair],
+        "points_paper_mm": [list(p) for p in points],
+    }
+
+
 def leader_crossings(items, lines):
     hits = []
     for i, j in leader_pairs(items, lines):
         points = lines[i].intersection(lines[j])
-        hits.append({
-            "handles": [items[k]["dimension_handle"] for k in (i, j)],
-            "features": [items[k]["feature"] for k in (i, j)],
-            "displayed": [items[k]["displayed"] for k in (i, j)],
-            "points_paper_mm": [[pt.x, pt.y] for pt in getattr(points, "geoms", [points])],
-        })
+        xy = [(pt.x, pt.y) for pt in getattr(points, "geoms", [points])]
+        hits.append(crossing(items, (i, j), xy, "leader"))
     return hits
 
 

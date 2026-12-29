@@ -7,12 +7,12 @@ from tempfile import TemporaryDirectory
 from types import SimpleNamespace
 
 import ezdxf
-from shapely.geometry import LineString
+from shapely.geometry import LineString, MultiLineString
 
 sys.path.insert(0, str(Path(__file__).resolve().parent / "engine"))
 
 from annotation import create
-from automatic import draft_state, save_draft
+from automatic import clearance_report, draft_state, save_draft
 from job import digest, draw_frame, read
 from placement import Layout, leader_crossings
 
@@ -62,7 +62,17 @@ class ClearanceTests(unittest.TestCase):
             selection = SimpleNamespace(doc=doc, views={}, gaps=[])
             layout = Layout(doc, 1, {"front": (125, 85, 180, 245)})
             hits = []
-            save_draft(selection, meta, [], stage, layout, items, [], crossings=hits, sheet=page)
+            save_draft(
+                selection,
+                meta,
+                [],
+                stage,
+                layout,
+                items,
+                [],
+                crossings=hits,
+                sheet=page,
+            )
             checked = read(stage / "dimensions.json")["items"]
             self.assertAlmostEqual(checked[1]["measured_mm"], 25.4 / 3, places=10)
             self.assertEqual(checked[1]["displayed"], ["Ø8.47"])
@@ -83,12 +93,131 @@ class ClearanceTests(unittest.TestCase):
         self.assertEqual((hits, gaps), ([], []))
         self.assertEqual(draft_state(dims, gaps)[0], "ready_for_review")
 
+    def test_outside_dimension_lines_are_checked_and_rerouted_in_paper_mm(self):
+        scale = 0.5
+        doc = ezdxf.new("R2018", units=4)
+        draw_frame(doc, {"sha256": "0" * 64, "net_volume_mm3": 1}, scale, auto=True)
+        for name in ("HIDDEN", "OUTLINE"):
+            doc.layers.new(name)
+        m = doc.modelspace()
+        width, height = 50.8 / 3, 25.4 / 3
+        walls = [
+            m.add_line(
+                (x, 180), (x, 180 - height), dxfattribs={"layer": "OUTLINE"}
+            ).dxf.handle
+            for x in (280 - width / 2, 280 + width / 2)
+        ]
+        items = [
+            {
+                "view": "top",
+                "kind": "horizontal",
+                "feature": "bosses/3 凸台直径",
+                "edge_a": walls[0],
+                "edge_b": walls[1],
+                "point_a": "start",
+                "point_b": "start",
+                "true_diameter": True,
+                "cylinder_face": 5,
+                "paper_at_mm": [140, 71],
+                "text_at_mm": [121, 73.35],
+            },
+            {
+                "view": "top",
+                "kind": "vertical",
+                "feature": "bosses/3 凸台高度",
+                "edge_a": walls[0],
+                "edge_b": walls[0],
+                "point_a": "start",
+                "point_b": "end",
+                "paper_at_mm": [110, 90 - height / 4],
+                "text_at_mm": [107.65, 65],
+            },
+        ]
+        limits = {"top": (120, 81, 160, 102)}
+        with TemporaryDirectory() as tmp:
+            stage = Path(tmp)
+            doc.saveas(stage / "base.dxf")
+            meta = {
+                "scale": scale,
+                "hidden_lines": {"omitted": []},
+                "thread_marks": [],
+                "source_sha256": "0" * 64,
+                "sheet_sha256": digest(stage / "base.dxf"),
+            }
+            selection = SimpleNamespace(doc=doc, views={}, gaps=[])
+            for d in items:
+                d["dimension_handle"] = create(doc, d, scale).dxf.handle
+            hits = []
+            layout = Layout(doc, scale, limits)
+            save_draft(
+                selection, meta.copy(), [], stage, layout, items, [], crossings=hits
+            )
+            [hit] = hits
+            self.assertEqual(hit["kind"], "linear")
+            summary, findings = clearance_report(hits, True)
+            self.assertEqual(summary["leader_crossing_count"], 0)
+            self.assertEqual(summary["linear_crossing_count"], 1)
+            self.assertEqual(
+                summary["dxf_dimension_clearance_check"], "review_required"
+            )
+            self.assertEqual(
+                findings, {"leader_crossings": [], "linear_crossings": hits}
+            )
+            self.assertEqual(hit["points_paper_mm"], [[110, 71]])
+            self.assertEqual(hit["displayed"], [["Ø16.93"], ["8.47"]])
+            self.assertIn("线性尺寸线交叉", selection.gaps[0])
+            self.assertEqual(draft_state(items, selection.gaps)[0], "partial")
+            original = read(stage / "dimensions.json")["items"]
+            blocked = Layout(
+                doc,
+                scale,
+                {
+                    **limits,
+                    "right": (145, 46, 210, 77),
+                    "above": (92, 90, 117, 152),
+                },
+            )
+            blocked.separate_rulers(doc, items)
+            self.assertEqual(items, original)
+            self.assertEqual(len(blocked.check_saved(doc, items)), 1)
+            layout.separate_rulers(doc, items)
+            clean = []
+            save_draft(selection, meta, [], stage, layout, items, [], crossings=clean)
+            self.assertFalse(clean)
+            self.assertEqual(len(doc.modelspace().query("DIMENSION")), 2)
+            for a, b in zip(original, items, strict=True):
+                for key in (
+                    "feature",
+                    "displayed",
+                    "edge_a",
+                    "edge_b",
+                    "paper_at_mm",
+                    "measured_mm",
+                ):
+                    self.assertEqual(a[key], b[key])
+
+    def test_linear_pairs_exclude_witness_lines_self_and_end_contacts(self):
+        from placement import linear_pairs
+
+        a = MultiLineString([[(1, 1), (10, 1)], [(1, -4), (1, 4)], [(2, 1), (6, 1)]])
+        b = MultiLineString([[(1, 0), (12, 0)], [(10, 1), (10, 3)]])
+        dims = [{"kind": "horizontal"}, {"kind": "vertical"}]
+        self.assertFalse(linear_pairs(dims, [a, b]))
+        c = MultiLineString([[(4, 0), (4, 3)], [(8, 0), (8, 2)]])
+        self.assertEqual(linear_pairs(dims, [a, c]), {(0, 1): {(4, 1), (8, 1)}})
+        self.assertFalse(linear_pairs([dims[0]], [a]))
+        self.assertFalse(linear_pairs([], []))
+
     def test_contacts_and_linear_extensions_are_not_leader_crossings(self):
         a = LineString([(0, 0), (1, 0)])
         b = LineString([(1, 0), (2, 1)])
         c = LineString([(0.5, -1), (0.5, 1)])
-        self.assertFalse(leader_crossings([{"kind": "radius"}, {"kind": "diameter"}], [a, b]))
-        self.assertFalse(leader_crossings([{"kind": "horizontal"}, {"kind": "vertical"}], [a, c]))
+        self.assertFalse(
+            leader_crossings([{"kind": "radius"}, {"kind": "diameter"}], [a, b])
+        )
+        self.assertFalse(
+            leader_crossings([{"kind": "horizontal"}, {"kind": "vertical"}], [a, c])
+        )
         self.assertFalse(leader_crossings([], []))
 
 

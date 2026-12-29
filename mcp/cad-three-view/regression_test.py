@@ -213,6 +213,7 @@ def check(path, stage, mode, **options):
     assert report["by_view"] == dict(Counter(d["view"] for d in items))
     assert summary["gap_count"] == len(report["coverage_gaps"])
     assert summary["leader_crossing_count"] == len(report["leader_crossings"]) == int(name == "tube")
+    assert summary["linear_crossing_count"] == len(report["linear_crossings"]) == 0
     clearance = "review_required" if name == "tube" else "passed" if items else "not_applicable"
     assert summary["dxf_dimension_clearance_check"] == report["dxf_dimension_clearance_check"] == clearance
     if name == "tube":
@@ -543,6 +544,7 @@ def compare_baseline(before, after):
                     # Explicitly asserted against the reopened fixture in check().
                     b.pop("leader_crossings")
                     b.pop("leader_crossing_count")
+                    assert b.pop("linear_crossings") == [] and b.pop("linear_crossing_count") == 0
                 assert a == b, p
             elif p.suffix == ".png":
                 with Image.open(p) as a, Image.open(q) as b:

@@ -92,7 +92,7 @@ def cad_review_features(
     offset: Annotated[int, Field(ge=0)] = 0, limit: Annotated[int, Field(ge=1, le=50)] = 10,
     check: Literal["input", "layout", "section", "geometry", "design", "rounding", "other"] | None = None,
 ) -> dict:
-    """只读自动任务。省略 feature 看汇总，填 holes、holes/2 等查实绘、复算及过轴证据，dimensions 查实绘，crossings 查交点，gaps 查原待核项。check 按 checks 分类。"""
+    """只读自动任务。省略 feature 看汇总，填 holes、holes/2 等查实绘、复算及过轴证据，dimensions 查实绘，crossings 查引线交叉，linear_crossings 查线性尺寸线交叉，gaps 查原待核项。check 按 checks 分类。"""
     return inspect_job(WORKSPACE, job, feature, offset, limit, check)
 
 

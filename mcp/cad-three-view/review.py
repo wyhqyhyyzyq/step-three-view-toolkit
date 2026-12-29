@@ -21,7 +21,7 @@ CHECKS = {
 def category(message):
     if any(t in message for t in ("实体", "识别器", "未证实", "超时", "未通过核查", "体积积分")):
         return "input"
-    if "排布" in message or "排版" in message or "引线交叉" in message:
+    if "排布" in message or "排版" in message or "线交叉" in message:
         return "layout"
     if "舍入" in message:
         return "rounding"
@@ -64,6 +64,7 @@ def brief(result):
             "focus_dimension_count",
             "recovered_dimensions",
             "leader_crossing_count",
+            "linear_crossing_count",
             "dxf_dimension_clearance_check",
             "detail_unplaced_count",
         )
@@ -182,10 +183,11 @@ def inspect_job(workspace, job, feature=None, offset=0, limit=10, check=None):
     gaps = [(i, g) for i, g in enumerate(report["coverage_gaps"]) if not check or category(g) == check]
     if not feature or feature == "gaps":
         return page([{"index": i, "reason": g} for i, g in gaps])
-    if feature == "crossings":
-        if check or "leader_crossings" not in report:
-            raise ValueError("请使用已执行引线检查的任务直接查询 crossings。")
-        return page(report["leader_crossings"])
+    if feature in ("crossings", "linear_crossings"):
+        field = "leader_crossings" if feature == "crossings" else feature
+        if check or field not in report:
+            raise ValueError(f"请使用已执行对应交叉检查的任务直接查询 {feature}。")
+        return page(report[field])
 
     def read(name):
         data = json.loads((path / name).read_bytes())

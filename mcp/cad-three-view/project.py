@@ -158,7 +158,7 @@ def main():
     parser.add_argument("--gear", help="工作区内直齿圆柱齿轮设计数据 JSON 路径，与 --auto 合用")
     parser.add_argument("--assist", action="store_true", help="自动补排、补过轴剖视，返回精简复核指引")
     parser.add_argument("--review", action="store_true", help="以自动任务目录为输入，只读查询核查记录")
-    parser.add_argument("--feature", help="特征族、完整编号、dimensions、crossings 或 gaps")
+    parser.add_argument("--feature", help="特征族、完整编号、dimensions、crossings、linear_crossings 或 gaps")
     parser.add_argument("--check", choices=CHECKS, help="按待核类型筛选")
     parser.add_argument("--offset", type=int, default=0)
     parser.add_argument("--limit", type=int, default=10)

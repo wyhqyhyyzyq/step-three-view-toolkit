@@ -7,6 +7,7 @@ from tempfile import TemporaryDirectory
 import ezdxf
 from automatic import (
     Supplement,
+    clearance_report,
     extra_sheet,
     prepare_draft,
     refine_dimension,
@@ -175,6 +176,7 @@ def section_job(req, stage):
             "warnings",
         )
     }
+    clearance, findings = clearance_report(crossings, info["dimension_count"])
     result.update(
         parent_job=req["job"],
         parent_review_sha256=req["review_sha256"],
@@ -185,15 +187,8 @@ def section_job(req, stage):
         dimension_count=info["dimension_count"],
         coverage_gaps=select.gaps,
         gap_count=len(select.gaps),
-        leader_crossings=crossings,
-        leader_crossing_count=len(crossings),
-        dxf_dimension_clearance_check=(
-            "review_required"
-            if crossings
-            else "passed"
-            if info["dimension_count"]
-            else "not_applicable"
-        ),
+        **clearance,
+        **findings,
         unplaced_count=info["unplaced_count"],
         next_action="核对 detail.pdf 与原主图、补页及原待核项。附图不改变原任务的审图状态。",
     )
