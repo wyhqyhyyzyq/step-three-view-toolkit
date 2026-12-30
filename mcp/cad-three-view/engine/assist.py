@@ -207,7 +207,8 @@ def section_job(req, stage):
 
 
 def focus_page(stage, folder, select, name):
-    parent = select.views[name]
+    # A conflict spanning several views needs the original first-angle layout.
+    names = [name] if name else VIEW_LABEL
     meta = make_sheet(
         folder,
         read(stage / "geometry.json"),
@@ -217,17 +218,19 @@ def focus_page(stage, folder, select, name):
     )
     (folder / "sheet.dxf").rename(folder / "base.dxf")
     doc = ezdxf.readfile(folder / "base.dxf")
-    view = View(doc, parent.geo, name, meta)
-    extra = Selection(doc, {name: view}, {})
+    views = {k: View(doc, select.views[k].geo, k, meta) for k in names}
+    extra = Selection(doc, views, {})
     for group in select.hole_groups:
         for row, v, _, _ in group:
-            if v is parent:
+            if v.name in views:
+                view = views[v.name]
                 p = row["parameters"]
                 hole_center(doc, view, view.point(p["location"]), p)
     # Reuse slots already verified in the parent. A focus page needs only
     # their centre marks, never a second recognition or new callouts.
     for row, v in select.slots:
-        if v is parent:
+        if v.name in views:
+            view = views[v.name]
             p = row["parameters"]
             a, b = view.point(p["end_lo"]), view.point(p["end_hi"])
             rx, ry = p["length"] / 2, p["width"] / 2
@@ -252,8 +255,8 @@ def caption(page, title, number, total, note):
 
 
 def focus_caption(page, parent, number, title):
-    name = next(iter(page.select.views))
-    caption(page, title, number, number, f"见第 1 页{VIEW_LABEL[name]} {ratio(parent.layout.scale)}")
+    label = VIEW_LABEL[next(iter(page.select.views))] if len(page.select.views) == 1 else "三视图"
+    caption(page, title, number, number, f"见第 1 页{label} {ratio(parent.layout.scale)}")
 
 
 def add_focus(stage, main, crossings, number):
@@ -343,24 +346,27 @@ def separate_callouts(stage, main, derived, number):
                and d["view"] in VIEW_LABEL and d["feature"] not in required and not d.get("axes")
                and (d["kind"] in ("diameter", "radius") or d.get("slot_ends"))]
     handles = {d["dimension_handle"] for d in targets}
-    if len({d["view"] for d in targets}) != 1 or any(handles.isdisjoint(h["handles"]) for h in hits):
+    if any(handles.isdisjoint(h["handles"]) for h in hits):
         return None
 
-    name = targets[0]["view"]
-    parent = main.select.views[name]
+    names = {d["view"] for d in targets}
+    name = targets[0]["view"] if len(names) == 1 else None
+    if not name and not read(stage / "geometry.json")["bodies"][0].get("supplementary_geometry", {}).get("solid_only"):
+        return None
     with TemporaryDirectory(dir=stage) as tmp:
         folder = Path(tmp)
         page = focus_page(stage, folder, main.select, name)
-        child = page.select.views[name]
         drawing = page.select.doc
         visible = VisibleInk(drawing, page.layout.scale)
-        edges = {edge.dxf.handle for edge in child.edges}
+        edges = {k: {edge.dxf.handle for edge in page.select.views[k].edges} for k in names}
 
         def clear(item, lines, tips):
             return not visible.hits(tips, item)
 
         for spec in targets:
-            if any(spec[k] not in edges for k in ("edge_a", "edge_b") if k in spec):
+            view = spec["view"]
+            parent, child = main.select.views[view], page.select.views[view]
+            if any(spec[k] not in edges[view] for k in ("edge_a", "edge_b") if k in spec):
                 return None
             points, value = support(doc, spec)
             projected, child_value = support(drawing, spec)
@@ -385,7 +391,7 @@ def separate_callouts(stage, main, derived, number):
         if conflicts:
             return None
         info = attach_extra(main.select, stage, folder, page, "focus")
-        info.update(parent=name, moved_from_sheet=info["features"], parent_scale=layout.scale,
+        info.update(parent=name or "orthographic", moved_from_sheet=info["features"], parent_scale=layout.scale,
                     resolved_conflicts=hits)
         for old in targets:
             remove_dimension(doc, old)
@@ -407,7 +413,8 @@ def number_sheets(main, supplement, detail, focus):
         links.append("过轴剖视")
     if focus:
         label = "孔径放大" if "net_ring_gap_mm" in focus else "定形附图"
-        links.append(f"第 {total} 页{VIEW_LABEL[focus['parent']]}{label} {ratio(focus['print_scale'])}")
+        view = "三视图" if focus["parent"] == "orthographic" else VIEW_LABEL[focus["parent"]]
+        links.append(f"第 {total} 页{view}{label} {ratio(focus['print_scale'])}")
     caption(main, "机械零件三视图", 1, total, "另见" + "、".join(links))
 
 

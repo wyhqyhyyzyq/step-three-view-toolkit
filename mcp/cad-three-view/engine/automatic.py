@@ -728,8 +728,11 @@ def build_draft(req, stage, sha, loaded, faces, gear, gear_issue):
                 from assist import finish_placements
 
                 main = Supplement(select, meta, sections + local, prepared[0], prepared[1])
+                # Removing free STEP geometry can shift the dimension lanes.
+                # Reuse the same-view trial with its witness and collision checks.
+                separate = req.get("sldprt") or (supplementary and supplementary["solid_only"])
                 focus = finish_placements(stage, main, page, pending_detail, missing, recovered, crossings,
-                                          imported_derived=prepared[2] if req.get("sldprt") else None)
+                                          imported_derived=prepared[2] if separate else None)
             items, derived_count = save_draft(select, meta, sections + local, stage, *prepared, crossings=crossings)
             extra = save_extra(select, stage, folder, page, crossings=crossings) if page else None
             if pending_detail:
