@@ -14,6 +14,10 @@ from uuid import uuid4
 from review import CHECKS, brief, inspect_job, load_auto, verify_conversion
 
 ENGINE = Path(__file__).resolve().parent / "engine"
+# One wall-clock budget covers conversion, drawing and publication. Reserve
+# 50 s for cancellation cleanup and transport before the client gives up.
+JOB_TIMEOUT = 600
+MCP_TIMEOUT = JOB_TIMEOUT + 50
 
 
 def workspace_path(workspace: Path, value: str) -> Path:
@@ -30,23 +34,28 @@ def source_file(workspace: Path, value: str, extensions: set[str]) -> Path:
     return path
 
 
-def run_job(workspace: Path, operation: str, request: dict, libs=(), *, conversion=None) -> dict:
+def run_job(workspace: Path, operation: str, request: dict, libs=(), *, conversion=None, job=None) -> dict:
     outputs = workspace_path(workspace, "output")
     outputs.mkdir(exist_ok=True)
     target = outputs / f"{operation}-{uuid4().hex[:12]}"
     env = dict(os.environ, PYTHONIOENCODING="utf-8", PYTHONDONTWRITEBYTECODE="1")
     if libs:
         env["PYTHONPATH"] = os.pathsep.join([*libs, *filter(None, [env.get("PYTHONPATH")])])
-    with tempfile.TemporaryDirectory(dir=outputs, prefix=".cad-") as scratch:
+    temporary = job.scratch if job else tempfile.TemporaryDirectory
+    with temporary(dir=outputs, prefix=".cad-") as scratch:
         stage = Path(scratch) / "result"
         stage.mkdir()
+        cmd = [sys.executable, "-B", str(ENGINE / "job.py"), operation, str(stage)]
+        data = json.dumps(request, ensure_ascii=False)
         try:
-            proc = subprocess.run(
-                [sys.executable, "-B", str(ENGINE / "job.py"), operation, str(stage)],
-                cwd=workspace, input=json.dumps(request, ensure_ascii=False), capture_output=True,
-                text=True, encoding="utf-8", errors="replace", env=env, timeout=600, check=False,
-                creationflags=getattr(subprocess, "CREATE_NO_WINDOW", 0),
-            )
+            if job:
+                proc = job.draw(cmd, workspace, env, data, JOB_TIMEOUT, scratch)
+            else:
+                proc = subprocess.run(
+                    cmd, cwd=workspace, input=data, capture_output=True, text=True, encoding="utf-8",
+                    errors="replace", env=env, timeout=JOB_TIMEOUT, check=False,
+                    creationflags=getattr(subprocess, "CREATE_NO_WINDOW", 0),
+                )
         except subprocess.TimeoutExpired as exc:
             raise ValueError("几何任务超时，本次结果未发布。") from exc
         if proc.returncode:
@@ -89,11 +98,18 @@ def run_job(workspace: Path, operation: str, request: dict, libs=(), *, conversi
         )
         # A Windows scanner can briefly hold the just-closed directory. Never rerun
         # the geometry worker, overwrite a previous job or publish a partial tree.
+        if job:
+            job.publish()
         for delay in (0.05, 0.15, 0.4, None):
             if conversion is not None:
                 verify_conversion(workspace, conversion, info["source_sha256"])
+            if job:
+                job.checkpoint()
             try:
                 stage.rename(target)
+                if job:
+                    job.drawing = target
+                    job.checkpoint()
                 break
             except PermissionError as exc:
                 if delay is None or getattr(exc, "winerror", None) not in (5, 32) or target.exists():
@@ -108,7 +124,7 @@ def default_mode() -> str:
                               not (skills / "mechanical-quote-essentials").is_dir()) else "quote"
 
 
-def import_part(workspace: Path, source: Path, libs):
+def part_job(checkpoint):
     """Load the optional importer from this toolkit only, never from the input workspace."""
     import importlib.util
 
@@ -118,12 +134,17 @@ def import_part(workspace: Path, source: Path, libs):
     spec = importlib.util.spec_from_file_location("sldprt_import", script)
     module = importlib.util.module_from_spec(spec)
     spec.loader.exec_module(module)
+    return module.PartJob(checkpoint)
+
+
+def import_part(workspace: Path, source: Path, libs, *, job):
     folder = workspace_path(workspace, "output") / f"import-{uuid4().hex[:12]}"
-    folder.mkdir(parents=True)
-    path, data = module.convert_sldprt(source, folder, libs)
-    report = Path(data["report"])
+    path, data = job.convert(source, folder, libs)
+    published = folder / "conversion"
+    report = path.with_name("report.json")
     if (data.get("accepted") is not True or source != Path(data["source"])
-            or path != Path(data["step"]) or path.suffix.lower() not in {".stp", ".step"}
+            or path != folder / ".pending/part.step"
+            or published / path.name != Path(data["step"]) or published / report.name != Path(data["report"])
             or any(p.resolve() != p or not p.is_relative_to(folder) for p in (path, report))):
         raise ValueError("转换结果不属于本次任务。")
     raw = report.read_bytes()
@@ -132,14 +153,13 @@ def import_part(workspace: Path, source: Path, libs):
     origin = data["stages"]["source"]
     conversion = {
         "source": source.relative_to(workspace).as_posix(), "source_sha256": data["source_sha256"],
-        "step": path.relative_to(workspace).as_posix(), "step_sha256": data["step_sha256"],
-        "report": report.relative_to(workspace).as_posix(),
+        "step": Path(data["step"]).relative_to(workspace).as_posix(), "step_sha256": data["step_sha256"],
+        "report": Path(data["report"]).relative_to(workspace).as_posix(),
         "report_sha256": hashlib.sha256(raw).hexdigest(),
         "configurations": origin["configurations"], "xt_length_unit": origin["xt_length_unit"],
         "accepted": True, "warnings": data["warnings"], "review_required": True,
         "manual_review_required": True, "status": "review_required",
     }
-    verify_conversion(workspace, conversion, data["step_sha256"])
     return path, conversion
 
 
@@ -167,7 +187,8 @@ def validate_gear(data):
             data.pop(name, None)
 
 
-def step(workspace: Path, source: str, mode, front, right, libs=(), *, gear=None, assist=False) -> dict:
+def step(workspace: Path, source: str, mode, front, right, libs=(), *, gear=None, assist=False,
+         checkpoint=lambda: None) -> dict:
     part = Path(source).suffix.lower() == ".sldprt"
     if part and (mode != "professional" or
                  not (ENGINE.parents[2] / ".agents/skills/gbt-precision-drawing/SKILL.md").is_file()):
@@ -181,12 +202,26 @@ def step(workspace: Path, source: str, mode, front, right, libs=(), *, gear=None
         raise ValueError("固定视向时请同时给出 front 和 right。")
     if mode not in ("quote", "professional"):
         raise ValueError("请选择 quote 或 professional。")
-    conversion = None
+    request = {"mode": mode, "front": front, "right": right, "gear": gear, "assist": assist}
     if part:
-        path, conversion = import_part(workspace, path, libs)
-    result = run_job(workspace, "auto", {
-        "source": str(path), "mode": mode, "front": front, "right": right, "gear": gear, "assist": assist
-    }, libs, conversion=conversion)
+        deadline = time.monotonic() + JOB_TIMEOUT
+
+        def check():
+            checkpoint()
+            if time.monotonic() >= deadline:
+                raise ValueError("SLDPRT 转换和出图总时限已到，本次结果未发布。")
+
+        job = part_job(check)
+        try:
+            path, conversion = import_part(workspace, path, libs, job=job)
+            request.update(source=str(path), sldprt=True)
+            result = run_job(workspace, "auto", request, libs, conversion=conversion, job=job)
+            job.checkpoint()
+        except BaseException:
+            job.rollback()
+            raise
+    else:
+        result = run_job(workspace, "auto", dict(request, source=str(path)), libs)
     return brief(result) if assist else result
 
 

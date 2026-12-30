@@ -1,11 +1,12 @@
 """Entry isolation and drawing provenance tests, independent of external CAD fixtures."""
 import hashlib
+import json
 import subprocess
 import sys
 import unittest
 from pathlib import Path
 from tempfile import TemporaryDirectory
-from unittest.mock import patch
+from unittest.mock import ANY, patch
 
 import project
 from review import inspect_job
@@ -50,7 +51,7 @@ class EntryTests(unittest.TestCase):
             for assist in (False, True):
                 with self.assertRaisesRegex(ValueError, "conversion blocked"):
                     project.step(self.root, self.source.name, "professional", None, None, ["libs"], assist=assist)
-                importer.assert_called_with(self.root, self.source, ["libs"])
+                importer.assert_called_with(self.root, self.source, ["libs"], job=ANY)
             job.assert_not_called()
 
     @unittest.skipUnless((ROOT / ".agents/skills/gbt-precision-drawing").is_dir(), "professional only")
@@ -60,11 +61,21 @@ class EntryTests(unittest.TestCase):
         step = self.root / "part.step"
         save(box(23, 15, 25.4 / 3), step)
         report = self.root / "conversion.json"
-        report.write_text("{}", encoding="utf-8")
-        conversion = {"warnings": ["conversion warning"]}
-        for key, file in (("source", self.source), ("step", step), ("report", report)):
+        conversion = dict(warnings=["conversion warning"], accepted=True, review_required=True,
+                          manual_review_required=True, status="review_required")
+        for key, file in (("source", self.source), ("step", step)):
             conversion[key] = file.name
             conversion[key + "_sha256"] = hashlib.sha256(file.read_bytes()).hexdigest()
+        origin = dict(configurations=[dict(id=0, name="Default", active=True, stamp=1)], xt_length_unit="m")
+        digest = conversion["step_sha256"]
+        stages = dict(source=dict(**origin, accepted=True, sha256=conversion["source_sha256"]),
+                      native=dict(ok=True, sha256=digest), independent=dict(ok=True, sha256=digest),
+                      geometry=dict(accepted=True, left=dict(valid=True, sha256=digest),
+                                    right=dict(valid=True, sha256=digest)))
+        data = dict(conversion, source=str(self.source), step=str(step), report=str(report),
+                    stages=stages, selected_stage="native")
+        report.write_text(json.dumps(data), encoding="utf-8")
+        conversion.update(origin, report=report.name, report_sha256=hashlib.sha256(report.read_bytes()).hexdigest())
         with patch("project.import_part", return_value=(step, conversion)):
             result = project.step(self.root, self.source.name, "professional", None, None, assist=True)
             self.assertEqual(result["conversion"], conversion)

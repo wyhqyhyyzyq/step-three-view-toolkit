@@ -3,6 +3,8 @@ import hashlib
 import json
 import math
 import os
+import shutil
+import signal
 import subprocess
 import sys
 import tempfile
@@ -44,13 +46,20 @@ def _dependencies():
 
 
 @contextmanager
-def _limit(child):
+def _limit(child, *, drawing=False):
     """No file is opened by the parsers until the parent releases the stdin gate."""
     if os.name != "nt":
-        import resource
-        resource.prlimit(child.pid, resource.RLIMIT_AS, (MEMORY, MEMORY))
-        resource.prlimit(child.pid, resource.RLIMIT_FSIZE, (STEP_LIMIT, STEP_LIMIT))
-        yield
+        try:
+            if not drawing:
+                import resource
+                resource.prlimit(child.pid, resource.RLIMIT_AS, (MEMORY, MEMORY))
+                resource.prlimit(child.pid, resource.RLIMIT_FSIZE, (STEP_LIMIT, STEP_LIMIT))
+            yield
+        finally:
+            try:
+                os.killpg(child.pid, signal.SIGKILL)
+            except ProcessLookupError:
+                pass
         return
 
     import ctypes as c
@@ -75,31 +84,68 @@ def _limit(child):
         limits = Extended()
         # Allow the Windows venv launcher and its Python child.
         # KILL_ON_JOB_CLOSE | PROCESS_MEMORY | ACTIVE_PROCESS
-        limits.basic.flags, limits.basic.processes, limits.process_memory = 0x2108, 2, MEMORY
+        limits.basic.flags = 0x2000
+        if not drawing:
+            limits.basic.flags, limits.basic.processes, limits.process_memory = 0x2108, 2, MEMORY
         if not kernel.SetInformationJobObject(w.HANDLE(job), 9, c.byref(limits), c.sizeof(limits)):
             raise c.WinError(c.get_last_error())
         if not kernel.AssignProcessToJobObject(w.HANDLE(job), w.HANDLE(int(child._handle))):
             raise c.WinError(c.get_last_error())
-        yield
+        try:
+            yield
+        finally:
+            # Waiting for the venv launcher alone can leave the Python child
+            # holding a directory open. Join all members before cleaning files.
+            kernel.TerminateJobObject(w.HANDLE(job), 1)
+            counts = (w.DWORD * 12)()
+            end = time.monotonic() + 5
+            while kernel.QueryInformationJobObject(w.HANDLE(job), 1, c.byref(counts), c.sizeof(counts), None):
+                if not counts[10] or time.monotonic() >= end:
+                    break
+                time.sleep(0.01)
     finally:
         kernel.CloseHandle(w.HANDLE(job))
 
 
-def _run(stage, scratch, node, libs):
+def _worker(cmd, cwd, env, data, timeout, checkpoint, *, drawing=False):
+    # Keep stdout/stderr off pipes so the deadline also covers a blocked descendant.
+    with (tempfile.TemporaryFile(dir=env["TEMP"]) as log,
+          subprocess.Popen(cmd, cwd=cwd, env=env, stdin=subprocess.PIPE,
+                           stdout=log if drawing else subprocess.DEVNULL, stderr=subprocess.STDOUT,
+                           start_new_session=os.name != "nt",
+                           creationflags=getattr(subprocess, "CREATE_NO_WINDOW", 0)) as p):
+        try:
+            with _limit(p, drawing=drawing):
+                end = time.monotonic() + timeout
+                checkpoint()
+                p.stdin.write(data)
+                p.stdin.close()
+                while True:
+                    checkpoint()
+                    left = end - time.monotonic()
+                    if left <= 0:
+                        raise subprocess.TimeoutExpired(cmd, timeout)
+                    try:
+                        p.wait(timeout=min(0.08, left))
+                        break
+                    except subprocess.TimeoutExpired:
+                        pass
+        finally:
+            if p.poll() is None:
+                p.kill()
+                p.wait()
+        checkpoint()
+        log.seek(0)
+        return subprocess.CompletedProcess(cmd, p.returncode, "", log.read().decode("utf-8", "replace"))
+
+
+def _run(stage, scratch, node, libs, checkpoint):
     cmd = ([str(node), "--max-old-space-size=1024", str(HERE / "native.js")] if stage == "native"
            else [sys.executable, "-I", "-B", "-X", "utf8", str(HERE / "sldprt_worker.py"), stage,
                  *(libs if stage == "geometry" else ())])
     env = {k: os.environ[k] for k in ("SystemRoot", "WINDIR", "PATH", "LANG") if k in os.environ}
     env.update(USERPROFILE=str(scratch), HOME=str(scratch), TEMP=str(scratch), TMP=str(scratch), TMPDIR=str(scratch), OPENBLAS_NUM_THREADS="1")
-    with subprocess.Popen(cmd, cwd=scratch, env=env, stdin=subprocess.PIPE, stdout=subprocess.DEVNULL,
-                          stderr=subprocess.DEVNULL, creationflags=getattr(subprocess, "CREATE_NO_WINDOW", 0)) as p:
-        try:
-            with _limit(p):
-                p.communicate(b"1", timeout=TIMEOUT[stage])
-        finally:
-            if p.poll() is None:
-                p.kill()
-                p.wait()
+    p = _worker(cmd, scratch, env, b"1", TIMEOUT[stage], checkpoint)
     if p.returncode:
         raise ValueError(f"子进程退出 {p.returncode}，请检查依赖、内存和文件完整性。")
     result = scratch / (stage + ".json")
@@ -110,16 +156,18 @@ def _run(stage, scratch, node, libs):
     return data
 
 
-def _stage(report, stage, scratch, node, libs):
+def _stage(report, stage, scratch, node, libs, checkpoint):
     start = time.monotonic()
+    timed_out = False
     try:
-        data = _run(stage, scratch, node, libs)
+        data = _run(stage, scratch, node, libs, checkpoint)
         if stage in {"native", "independent"} and data.get("ok"):
             path = scratch / (stage + ".step")
             if not 0 < path.stat().st_size <= STEP_LIMIT:
                 raise ValueError(f"输出为空或大于 256 MiB。")
             data["sha256"] = _sha(path)
     except subprocess.TimeoutExpired:
+        timed_out = True
         data = {"error": f"超时（{TIMEOUT[stage]} s）。"}
     except (OSError, ValueError, RuntimeError) as exc:
         data = {"error": str(exc)}
@@ -130,6 +178,8 @@ def _stage(report, stage, scratch, node, libs):
     report["warnings"].extend(data.get("warnings", []))
     if data.get("error"):
         report["warnings"].append(f"{stage} {data['error']} {data.get('message', '')}".rstrip())
+    if timed_out:
+        raise ValueError("转换阶段超时，已终止本次任务。")
     return data
 
 
@@ -183,9 +233,69 @@ def _snapshot(source, target):
     return hashlib.sha256(data).hexdigest()
 
 
-def convert_sldprt(source: Path, output_dir: Path, libs=()) -> tuple[Path, dict]:
+def _remove(path):
+    # Windows may still be releasing handles after TerminateJobObject.
+    for delay in (0.05, 0.15, 0.4, 1, None):
+        try:
+            shutil.rmtree(path)
+            return
+        except OSError as exc:
+            if delay is None or getattr(exc, "winerror", None) not in (5, 32, 145):
+                raise
+            time.sleep(delay)
+
+
+@contextmanager
+def _scratch(dir, prefix):
+    path = tempfile.mkdtemp(dir=dir, prefix=prefix)
+    try:
+        yield path
+    finally:
+        _remove(path)
+
+
+class PartJob:
+    """Keep a verified STEP provisional until its drawing can be committed."""
+
+    scratch = staticmethod(_scratch)
+
+    def __init__(self, checkpoint):
+        self.checkpoint = checkpoint
+        self.folder = self.drawing = None
+
+    def convert(self, source, folder, libs):
+        self.checkpoint()
+        folder.mkdir(parents=True)
+        self.folder = folder
+        try:
+            return convert_sldprt(source, folder, libs, job=self)
+        except ValueError:
+            # An ordinary rejection retains just the diagnostic, never a STEP.
+            if (folder / "conversion/report.json").is_file():
+                self.folder = None
+            raise
+
+    def draw(self, cmd, cwd, env, data, timeout, scratch):
+        self.checkpoint()
+        env.update(TEMP=scratch, TMP=scratch, TMPDIR=scratch)
+        return _worker(cmd, cwd, env, data.encode("utf-8"), timeout, self.checkpoint, drawing=True)
+
+    def publish(self):
+        self.checkpoint()
+        if self.folder:
+            (self.folder / ".pending").rename(self.folder / "conversion")
+
+    def rollback(self):
+        if self.drawing:
+            _remove(self.drawing)
+        if self.folder:
+            _remove(self.folder)
+
+
+def convert_sldprt(source: Path, output_dir: Path, libs=(), *, job=None) -> tuple[Path, dict]:
     """Publish the verified STEP and report together. A rejection publishes only a report."""
     source = Path(source).absolute()
+    checkpoint = job.checkpoint if job else lambda: None
     parent = Path(output_dir).resolve(strict=True)
     final = parent / "conversion"
     if final.exists() or final.is_symlink():
@@ -195,7 +305,7 @@ def convert_sldprt(source: Path, output_dir: Path, libs=()) -> tuple[Path, dict]
                   review_required=True, status="rejected", stages={}, warnings=[],
                   converters={"solidworks-converters": "8dabea05ec22a614c14e3f9930206e3d8ef44bc3",
                               "sldprt2step": "fa954124f4f126e0c465c8f96454978ac80b812e"})
-    with tempfile.TemporaryDirectory(dir=parent, prefix=".part-") as tmp:
+    with _scratch(dir=parent, prefix=".part-") as tmp:
         scratch = Path(tmp)
         dest = scratch / "deliver"
         dest.mkdir()
@@ -203,14 +313,14 @@ def convert_sldprt(source: Path, output_dir: Path, libs=()) -> tuple[Path, dict]
             snap = scratch / "input.sldprt"
             report["source_sha256"] = _snapshot(source, snap)
             node = _dependencies()
-            src = _stage(report, "source", scratch, node, libs)
+            src = _stage(report, "source", scratch, node, libs, checkpoint)
             if not src.get("accepted") or src.get("sha256") != report["source_sha256"]:
                 raise ValueError("无法确认源件配置和实体范围。")
             for name in ("independent", "native"):
-                _stage(report, name, scratch, node, libs)
+                _stage(report, name, scratch, node, libs, checkpoint)
             if not any(report["stages"][name].get("ok") for name in ("independent", "native")):
                 raise ValueError("两路均无可回读的 STEP。")
-            _stage(report, "geometry", scratch, node, libs)
+            _stage(report, "geometry", scratch, node, libs, checkpoint)
             _verify(report["stages"])
             # Only after both solid reconstructions agree. Retain the native face
             # count where possible so periodic seam edges do not become extra
@@ -235,7 +345,10 @@ def convert_sldprt(source: Path, output_dir: Path, libs=()) -> tuple[Path, dict]
             report["warnings"].extend([str(exc), REQUEST_STEP])
         with (dest / path.name).open("x", encoding="utf-8") as stream:
             json.dump(report, stream, ensure_ascii=False, allow_nan=False, indent=2)
+        checkpoint()
+        if job and report["accepted"]:
+            final = parent / ".pending"
         dest.rename(final)
     if not report["accepted"]:
         raise ValueError(f"SLDPRT 拒收。{report['warnings'][0]} {REQUEST_STEP} 核查报告 {path}")
-    return Path(report["step"]), report
+    return final / "part.step", report
