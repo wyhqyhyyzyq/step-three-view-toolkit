@@ -8,12 +8,21 @@ Generate first-angle front, top and left-side views from STEP/STP solids, with s
 
 ## Changes since v3.0.1
 
-### Highlights
+### Highlights (`v3.0.2`)
 
-1. **Expanded Professional with offline SLDPRT import:** Professional now reads supported single-configuration `.SLDPRT` parts through two local converters, cross-checks solids, volumes, holes, and slots, and generates first-angle drawings without SolidWorks (Node.js 18+ required for this path only); Quoting retains its STEP/STP workflow.
-2. **Improved layout conflict handling and traceability:** When SLDPRT annotations collide, eligible diameter, radius, and slot dimensions can move to a same-view supplementary sheet with DXF readback, withholding output if any detected conflict remains; MCP cancellation/timeout cleanup and source/report/STEP hash checks are enforced.
-3. **Fixed missing retained-solid edges in sections:** Pocket and gear sections now project visible opening edges and true intersection curves of the remaining solid and verify each DXF on readback.
-4. **Tightened single-solid overall size and datum measurements:** For single-solid STEP files without extra faces, isolated points and wires outside the solid are excluded and reported before measuring; across 18 public STEP fixtures, standard Professional dimensions rose from 455 to 461 while leader crossings fell from 28 to 23 pairs.
+1. **Offline SLDPRT import**: Professional reads supported single-configuration `.SLDPRT` parts directly without SolidWorks
+2. **Conflict split to same-view sheet**: Colliding SLDPRT dimensions move to a same-view extra sheet with DXF readback; unresolved conflicts block delivery
+3. **Complete section rim edges**: Pocket and gear sections now project visible opening edges and true intersection curves of the remaining solid
+4. **Solid-only overall measurements**: Single-solid `STEP` files without extra faces exclude stray points and wires before measuring
+5. **Complete bilingual docs**: `SLDPRT.md`, User Guide, Release notes, and both edition guides now match in Chinese and English
+
+Core improvements in `v3.0.2` over `v3.0.1`:
+
+- **Dual-converter cross-check**: Two local converters verify solids, volume, area, and holes/slots (`12` of `21` public parts passed, `9` safely stopped)
+- **Zero-conflict SLDPRT layout**: `CTC03` / `FTC08` / `FTC09` retained `259` dimensions and resolved `24` layout conflicts
+- **Public STEP gains**: Across 18 `STEP` fixtures, dimensions rose `455 → 461`, axial bores `97 → 99`, and leader crossings fell `28 → 23` pairs
+- **Cancellation & hash guards**: `MCP` cancellation/timeouts clean temporary drafts; review checks enforce source, report, and `STEP` SHA-256 hashes
+- **Solid-only span fixes**: `CTC01` `1170.00×650.00 → 800.00×450.00`, `CTC03` `550.21×419.10 → 485.44×302.96`, `FTC06` `106.68 → 97.79` mm
 
 ---
 

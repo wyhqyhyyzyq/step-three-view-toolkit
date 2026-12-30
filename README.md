@@ -10,12 +10,37 @@ Generate first-angle front, top and left-side views from STEP/STP solids, with s
 
 ## v3.0.2 相比 v3.0.1 改了什么 · Changes since v3.0.1
 
-### 本版更新要点 · Highlights
+### 本版核心更新（`v3.0.2`）
 
-1. **扩展了专业版离线导入 SLDPRT 能力**：专业版现可直接读取支持的单配置 `.SLDPRT` 零件，经两套本地转换器交叉核对实体、体积与孔槽后自动生成第一角三视图（无需安装 SolidWorks，仅此入口需 Node.js 18+）；报价版继续保持 STEP/STP 流程。<br>**Expanded Professional with offline SLDPRT import:** Professional now reads supported single-configuration `.SLDPRT` parts through two local converters, cross-checks solids, volumes, holes, and slots, and drafts first-angle views without SolidWorks (Node.js 18+ required for this path only); Quoting keeps its STEP/STP workflow.
-2. **优化并修复了标注冲突处理与来源追踪**：SLDPRT 稿件发生引线或箭头冲突时，可将符合条件的直径、半径、槽尺寸移至同向附页并重读 DXF 核验，仍有冲突则阻断交付；同时修复 MCP 取消/超时残留并强制校验原件、转换报告与 STEP 哈希。<br>**Improved layout conflict handling and traceability:** Colliding eligible diameter, radius, and slot dimensions on SLDPRT drafts can move to a same-view supplementary sheet with DXF readback, withholding output if conflicts remain; MCP cancellation/timeout cleanup and source/report/STEP hash checks are enforced.
-3. **修复并补全了剖视保留实体轮廓**：修复部分型腔补页与齿轮剖视只画切面材料的问题，投影剖切后保留实体的可见孔口边与真实相贯线，并重开 DXF 核对。<br>**Fixed missing retained-solid edges in sections:** Pocket and gear sections now project visible rim edges and true intersection curves of the remaining solid and verify each DXF on readback.
-4. **修复并收严了单实体外形与基准测量**：单实体且无附加面的 STEP 排除实体外独立点线后再测外形与定位（并报告排除数量），避免辅助线框拉偏总尺寸；18 件公开 STEP 常规模式实绘尺寸由 455 增至 461，引线交叉由 28 对降至 23 对。<br>**Tightened single-solid overall size and datum measurements:** For single-solid STEP files without extra faces, isolated points and wires are excluded and reported before measuring; across 18 public STEP fixtures, standard Professional dimensions rose from 455 to 461 while leader crossings fell from 28 to 23 pairs.
+1. **离线导入 SLDPRT**：专业版支持直接读取单配置 `.SLDPRT` 零件，无需安装 SolidWorks
+2. **标注冲突自动分流**：SLDPRT 标注冲突可移至同向附页并重读 DXF，未消除则阻断交付
+3. **补全剖视可见轮廓**：型腔补页与齿轮剖视恢复保留实体的孔口边与真实相贯线
+4. **收严单实体外形测量**：单实体无附加面 `STEP` 自动排除外部独立点线，防止总尺寸测偏
+5. **补齐中英双语文档**：`SLDPRT.md`、`使用指南`、Release 与两版说明同步跟进中英对照
+
+`v3.0.2` 在 `v3.0.1` 基础上的核心改进：
+
+- **双路转换交叉核验**：两套本地转换器核对实体、体积、面积与孔槽，21 件公开样件 `12` 件通过、`9` 件安全拦截
+- **排布冲突清零验证**：`CTC03` / `FTC08` / `FTC09` 共保留 `259` 项尺寸、消除 `24` 处标注冲突
+- **公开样件实测提升**：18 件 `STEP` 常规模式尺寸 `455 → 461`，过轴孔 `97 → 99`，引线交叉 `28 → 23` 对
+- **取消与哈希防呆**：`MCP` 取消/超时自动清理临时稿，审图强制校验原件、转换报告与 `STEP` 哈希
+- **单实体外形纠偏**：`CTC01` `1170.00×650.00 → 800.00×450.00`，`CTC03` `550.21×419.10 → 485.44×302.96`，`FTC06` `106.68 → 97.79` mm
+
+### Highlights (`v3.0.2`)
+
+1. **Offline SLDPRT import**: Professional reads supported single-configuration `.SLDPRT` parts directly without SolidWorks
+2. **Conflict split to same-view sheet**: Colliding SLDPRT dimensions move to a same-view extra sheet with DXF readback; unresolved conflicts block delivery
+3. **Complete section rim edges**: Pocket and gear sections now project visible opening edges and true intersection curves of the remaining solid
+4. **Solid-only overall measurements**: Single-solid `STEP` files without extra faces exclude stray points and wires before measuring
+5. **Complete bilingual docs**: `SLDPRT.md`, User Guide, Release notes, and both edition guides now match in Chinese and English
+
+Core improvements in `v3.0.2` over `v3.0.1`:
+
+- **Dual-converter cross-check**: Two local converters verify solids, volume, area, and holes/slots (`12` of `21` public parts passed, `9` safely stopped)
+- **Zero-conflict SLDPRT layout**: `CTC03` / `FTC08` / `FTC09` retained `259` dimensions and resolved `24` layout conflicts
+- **Public STEP gains**: Across 18 `STEP` fixtures, dimensions rose `455 → 461`, axial bores `97 → 99`, and leader crossings fell `28 → 23` pairs
+- **Cancellation & hash guards**: `MCP` cancellation/timeouts clean temporary drafts; review checks enforce source, report, and `STEP` SHA-256 hashes
+- **Solid-only span fixes**: `CTC01` `1170.00×650.00 → 800.00×450.00`, `CTC03` `550.21×419.10 → 485.44×302.96`, `FTC06` `106.68 → 97.79` mm
 
 ---
 
