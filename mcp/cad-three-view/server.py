@@ -81,7 +81,7 @@ def cad_auto_three_view(
     gear: GearSpec | None = None,
     assist: bool = False,
 ) -> dict:
-    """自动第一角审图稿。assist=True 自动补排、补过轴附图并只返回核查摘要。gear 仅用已确认参数。partial 有缺项，所有状态均需审图。"""
+    """自动第一角审图稿。接受 STEP/STP。SLDPRT 仅限专业版 professional，先核对 conversion 报告。assist=True 自动补排、补过轴附图并只返回核查摘要。gear 仅用已确认参数。partial 有缺项，所有状态均需审图。"""
     data = GearSpec.model_validate(gear).model_dump(exclude_none=True) if gear is not None else None
     return step(WORKSPACE, source, mode or default_mode(), front, right, LIBS, gear=data, assist=assist)
 

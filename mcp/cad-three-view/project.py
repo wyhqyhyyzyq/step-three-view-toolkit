@@ -11,7 +11,7 @@ import time
 from pathlib import Path
 from uuid import uuid4
 
-from review import CHECKS, brief, inspect_job, load_auto
+from review import CHECKS, brief, inspect_job, load_auto, verify_conversion
 
 ENGINE = Path(__file__).resolve().parent / "engine"
 
@@ -30,7 +30,7 @@ def source_file(workspace: Path, value: str, extensions: set[str]) -> Path:
     return path
 
 
-def run_job(workspace: Path, operation: str, request: dict, libs=()) -> dict:
+def run_job(workspace: Path, operation: str, request: dict, libs=(), *, conversion=None) -> dict:
     outputs = workspace_path(workspace, "output")
     outputs.mkdir(exist_ok=True)
     target = outputs / f"{operation}-{uuid4().hex[:12]}"
@@ -71,7 +71,14 @@ def run_job(workspace: Path, operation: str, request: dict, libs=()) -> dict:
                 required.add("dimensions.json" if page == "sheet" else f"{page}_dimensions.json")
             if not all((stage / name).is_file() and (stage / name).stat().st_size for name in required):
                 raise ValueError("自动任务文件不完整，本次结果未发布。")
-            info["review_sha256"] = hashlib.sha256((stage / "review.json").read_bytes()).hexdigest()
+            review_file = stage / "review.json"
+            if conversion is not None:
+                report = json.loads(review_file.read_bytes())
+                info["conversion"] = report["conversion"] = conversion
+                info["warnings"] = report["warnings"] = [*info["warnings"], *conversion["warnings"]]
+                review_file.write_text(json.dumps(report, ensure_ascii=False, indent="\t", allow_nan=False),
+                                       encoding="utf-8", newline="\n")
+            info["review_sha256"] = hashlib.sha256(review_file.read_bytes()).hexdigest()
             if operation == "section":
                 load_auto(workspace, request["job"])
         info["job"] = target.relative_to(workspace).as_posix()
@@ -83,6 +90,8 @@ def run_job(workspace: Path, operation: str, request: dict, libs=()) -> dict:
         # A Windows scanner can briefly hold the just-closed directory. Never rerun
         # the geometry worker, overwrite a previous job or publish a partial tree.
         for delay in (0.05, 0.15, 0.4, None):
+            if conversion is not None:
+                verify_conversion(workspace, conversion, info["source_sha256"])
             try:
                 stage.rename(target)
                 break
@@ -97,6 +106,41 @@ def default_mode() -> str:
     skills = ENGINE.parents[2] / ".agents" / "skills"
     return "professional" if ((skills / "gbt-precision-drawing").is_dir() and
                               not (skills / "mechanical-quote-essentials").is_dir()) else "quote"
+
+
+def import_part(workspace: Path, source: Path, libs):
+    """Load the optional importer from this toolkit only, never from the input workspace."""
+    import importlib.util
+
+    script = ENGINE.parents[2] / "extras/sldprt/sldprt_import.py"
+    if not script.is_file() or script.resolve() != script:
+        raise ValueError("缺少专业版 SLDPRT 转换器，请核对安装包。")
+    spec = importlib.util.spec_from_file_location("sldprt_import", script)
+    module = importlib.util.module_from_spec(spec)
+    spec.loader.exec_module(module)
+    folder = workspace_path(workspace, "output") / f"import-{uuid4().hex[:12]}"
+    folder.mkdir(parents=True)
+    path, data = module.convert_sldprt(source, folder, libs)
+    report = Path(data["report"])
+    if (data.get("accepted") is not True or source != Path(data["source"])
+            or path != Path(data["step"]) or path.suffix.lower() not in {".stp", ".step"}
+            or any(p.resolve() != p or not p.is_relative_to(folder) for p in (path, report))):
+        raise ValueError("转换结果不属于本次任务。")
+    raw = report.read_bytes()
+    if json.loads(raw) != data:
+        raise ValueError("转换报告与本次结果不一致。")
+    origin = data["stages"]["source"]
+    conversion = {
+        "source": source.relative_to(workspace).as_posix(), "source_sha256": data["source_sha256"],
+        "step": path.relative_to(workspace).as_posix(), "step_sha256": data["step_sha256"],
+        "report": report.relative_to(workspace).as_posix(),
+        "report_sha256": hashlib.sha256(raw).hexdigest(),
+        "configurations": origin["configurations"], "xt_length_unit": origin["xt_length_unit"],
+        "accepted": True, "warnings": data["warnings"], "review_required": True,
+        "manual_review_required": True, "status": "review_required",
+    }
+    verify_conversion(workspace, conversion, data["step_sha256"])
+    return path, conversion
 
 
 def validate_gear(data):
@@ -124,7 +168,11 @@ def validate_gear(data):
 
 
 def step(workspace: Path, source: str, mode, front, right, libs=(), *, gear=None, assist=False) -> dict:
-    path = source_file(workspace, source, {".step", ".stp"})
+    part = Path(source).suffix.lower() == ".sldprt"
+    if part and (mode != "professional" or
+                 not (ENGINE.parents[2] / ".agents/skills/gbt-precision-drawing/SKILL.md").is_file()):
+        raise ValueError("SLDPRT 仅限专业版 --auto professional 自动出图。报价版请提供 STEP/STP。")
+    path = source_file(workspace, source, {".sldprt"} if part else {".step", ".stp"})
     if mode is None:
         return run_job(workspace, "projection", {
             "source": str(path), "front": front or (0, -1, 0), "right": right or (1, 0, 0)
@@ -133,9 +181,12 @@ def step(workspace: Path, source: str, mode, front, right, libs=(), *, gear=None
         raise ValueError("固定视向时请同时给出 front 和 right。")
     if mode not in ("quote", "professional"):
         raise ValueError("请选择 quote 或 professional。")
+    conversion = None
+    if part:
+        path, conversion = import_part(workspace, path, libs)
     result = run_job(workspace, "auto", {
         "source": str(path), "mode": mode, "front": front, "right": right, "gear": gear, "assist": assist
-    }, libs)
+    }, libs, conversion=conversion)
     return brief(result) if assist else result
 
 
@@ -152,7 +203,7 @@ def hole_section(workspace, source, job, hole, libs=()):
 
 def main():
     parser = argparse.ArgumentParser(description="从工作区内的 STEP/STP 生成第一角 A3 三视底图或自动标注稿")
-    parser.add_argument("source", help="相对工作区的 STEP/STP 路径")
+    parser.add_argument("source", help="相对工作区的 STEP/STP 路径。SLDPRT 仅限专业版 --auto professional")
     parser.add_argument("--workspace", type=Path, default=Path.cwd())
     parser.add_argument("--auto", nargs="?", choices=["quote", "professional"], const=default_mode(),
                         help="自动选视向、选尺寸和排版，省略模式时采用本包默认用途")
