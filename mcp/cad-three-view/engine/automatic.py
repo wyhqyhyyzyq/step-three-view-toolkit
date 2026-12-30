@@ -10,7 +10,7 @@ import ezdxf
 import gear_drawing
 import gear_geometry
 import project_step
-from annotation import create, verify
+from annotation import TOL, create, display_mm, verify
 from compact import aligned_plan, connect_centers, symmetry_plan, verify_derived
 from cut_regions import verify_hatches
 from ezdxf.math import Vec3
@@ -47,7 +47,7 @@ from recognition import (
 )
 from section_choice import measured_counterbores
 from section_visibility import simplify, verify_visibility
-from sections import additional_cuts, draw_sections, mark_local_bores, plan_sections
+from sections import additional_cuts, depth_label, draw_sections, mark_local_bores, plan_sections
 from selection import Selection, View, alternatives, hole_center
 from thread_views import drawing_shape, has_side_view, thread_marks, verify_threads
 from witness_choices import axial_planes, check_curve_spans
@@ -106,7 +106,45 @@ class Supplement:
             and spec["feature"].startswith(("holes/", "slots/", "fillets/"))
         )
 
+    def place_seat(self, spec):
+        """Retry a blocked counterbore on another through-axis member of the same group."""
+        doc = self.select.doc
+        j = int(spec["kind"] == "vertical")
+        for section in self.sections:
+            axis = Vec3(section["screen_right" if j else "screen_up"])
+            for proof in section["bores"]:
+                if proof["hole"] not in spec["sources"] or len(proof["parts"]) != 2:
+                    continue
+                seat, bore = proof["parts"]
+                a, b = map(Vec3, seat["ends_3d"])
+                depth = a.distance(b)
+                diameter = seat["diameter_mm"]
+                if (diameter <= bore["diameter_mm"] or abs(abs((b - a).dot(axis)) - depth) > TOL
+                        or abs(diameter - spec["expected_mm"]) > TOL or abs(depth - spec["depth_mm"]) > TOL
+                        or display_mm(diameter) != display_mm(spec["expected_mm"])
+                        or display_mm(depth) != display_mm(spec["depth_mm"])):
+                    continue
+                # Use the opening end, away from the narrower bore, on both walls.
+                c, d = map(Vec3, bore["ends_3d"])
+                side = 1 if (a.lerp(b) - c.lerp(d)).dot(axis) > 0 else -1
+                target = dict(spec, view="section_" + section["id"][0], sides=[side, -side],
+                              cylinder_face=seat["cylinder_face"], witness_id=proof["hole"])
+                for key, handle in zip("ab", seat["walls"], strict=True):
+                    wall = doc.entitydb[handle].dxf
+                    target["edge_" + key] = handle
+                    target["point_" + key] = "start" if side * (wall.start[1 - j] - wall.end[1 - j]) > 0 else "end"
+                if not depth_label(doc, target, depth, True):
+                    return False
+                item = self.layout.place(doc, target, refine=True)
+                if item:
+                    verify(doc, item)
+                    self.items.append(item)
+                    return True
+        return False
+
     def place(self, spec):
+        if spec.get("true_diameter") and spec.get("counterbore") and spec.get("count", 1) > 1:
+            return self.place_seat(spec)
         if not self.accepts(spec):
             return False
         choices = (spec, *alternatives(spec, self.select.views))
