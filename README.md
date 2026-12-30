@@ -1,59 +1,85 @@
-# STEP / STP 转三视图
+# STEP / STP 转三视图 · Three-View Drawings from STEP Models
 
-**简体中文** · [English](README.en.md)
+**中英对照** · [English only](README.en.md)
 
 **v3.0.1 · Windows · Python 3.12**　从 STEP 实体生成第一角三视图、剖视与断面，输出可编辑的 DXF、A3 PDF、PNG 和逐项核查记录。安装依赖后可在本地离线出图，无需 AI、API 密钥或桌面 CAD。
 
-## v3.0.1 相比 v3.0.0 改了什么
+Generate front, top, and left-side views of STEP/STP solids using first-angle projection. Add sectional views and cross sections as needed. The toolkit outputs editable DXF drawings, A3 PDFs, PNG previews, and a report detailing each geometry check. After setup, it runs offline without AI, an API key, or a desktop CAD application.
+
+## v3.0.1 相比 v3.0.0 改了什么<br>Changes from v3.0.0 to v3.0.1
 
 v3.0.0 遇到小数尺寸、投影重合或交叉孔时，有些特征会漏标或重复标注。v3.0.1 回到实体面核对尺寸，逐页重读 DXF 检查交叉和遮挡。**自动稿仍需工程师核对孔壁、定位基准、尺寸链与模型动态关联。**
 
-| 核对项 | v3.0.0 | v3.0.1 |
-| --- | --- | --- |
-| 凸台、槽和矩形腔 | 特征数据截断后可能匹配不到真实边 | 用特征数据找候选，再量取实体上的边和面。重合凸台须分别核实端圆、位置和直段高度，满足条件才合标数量 |
-| 交叉孔 | 剖面画出了孔，核查记录仍可能写成未剖 | 逐孔记录剖切证据，核对孔壁后才省略重复虚线。相贯出口跨度存疑时保留原线和告警 |
-| 齿轮 | 疑似齿轮投影或标注失败时可能中断出图 | 自动识别失败可退回普通三视图并说明原因。指定齿轮参数时仍严格报错 |
-| 尺寸排布 | 报告中的 `passed` 无法说明实际是否有交叉 | 回读引线交叉、线性尺寸线交叉、箭头遮挡和轮廓穿箭头，列出图页及对象。密集同心圆可外置直径尺寸，必要时转到放大附页 |
-| 助手协作 | 从完整结果中逐项查找 | 可选 `-Assist` 试排、补剖并返回摘要，按特征号查尺寸或单独补剖。MCP 工具从 5 个增至 7 个 |
+Version 3.0.0 could omit or duplicate dimensions when measurements included decimals, features overlapped in projection, or holes intersected. Version 3.0.1 checks dimensions against the solid’s faces and reopens each DXF sheet to find crossings and overlaps.
 
-## 同一件 D906 散热板，为什么主图少了一项
+**An engineer still needs to verify hole walls, locating datums, dimension chains, and whether dimensions update when the model changes.**
+
+| 核对项<br>Area | v3.0.0 | v3.0.1 |
+| --- | --- | --- |
+| 凸台、槽和矩形腔<br>Bosses, slots, and rectangular pockets | 特征数据截断后可能匹配不到真实边<br>Truncated feature data could prevent a match with the actual edge. | 用特征数据找候选，再量取实体上的边和面。重合凸台须分别核实端圆、位置和直段高度，满足条件才合标数量<br>The toolkit uses feature data to find candidates, then measures the solid’s edges and faces. Before grouping overlapping bosses in one callout, it checks each boss’s circular end, position, and the height of its straight section. |
+| 交叉孔<br>Intersecting holes | 剖面画出了孔，核查记录仍可能写成未剖<br>The report could list a hole as unsectioned even when a section showed it. | 逐孔记录剖切证据，核对孔壁后才省略重复虚线。相贯出口跨度存疑时保留原线和告警<br>The toolkit records each cut and verifies the hole walls before removing redundant hidden lines. If the opening width is uncertain, it keeps the lines and the warning. |
+| 齿轮<br>Gears | 疑似齿轮投影或标注失败时可能中断出图<br>Projection or dimensioning errors could halt drawing generation for a suspected gear. | 自动识别失败可退回普通三视图并说明原因。指定齿轮参数时仍严格报错<br>If automatic gear recognition fails, the toolkit can revert to standard views and report why. Failures still raise an error when you specify gear parameters. |
+| 尺寸排布<br>Dimension layout | 报告中的 `passed` 无法说明实际是否有交叉<br>A `passed` result could still hide line crossings. | 回读引线交叉、线性尺寸线交叉、箭头遮挡和轮廓穿箭头，列出图页及对象。密集同心圆可外置直径尺寸，必要时转到放大附页<br>The DXF checks identify the sheets and objects involved in leader crossings, linear dimension line crossings, and arrowhead overlaps with dimensions or outlines. Crowded diameter dimensions can move outside concentric circles or onto an enlarged detail sheet. |
+| 助手协作<br>Assistant integration | 从完整结果中逐项查找<br>Finding one item required searching the full output. | 可选 `-Assist` 试排、补剖并返回摘要，按特征号查尺寸或单独补剖。MCP 工具从 5 个增至 7 个<br>With `-Assist`, the toolkit tries to place missing dimensions and add sections, then returns a summary. Look up dimensions by feature ID or request a section for one hole. The MCP server now offers seven tools, up from five. |
+
+## 同一件 D906 散热板，为什么主图少了一项<br>Why the D906 main sheet has one fewer dimension
 
 看主图右上方的左视图。原来 6.35 mm 的尺寸界线穿过 4.27 mm 纵向定位的箭头。新版把这项定位移到补页左下角，直接从底边标到孔心。两页仍有 26 项尺寸，主图打印的虚线从 99 条减到 87 条。A—A、B—B 各有一处箭头遮挡，报告已标出。
 
-| v3.0.0 | v3.0.1 默认模式 |
-| --- | --- |
-| [![v3.0.0 D906 主图](docs/v3.0.0/D906.png)](docs/v3.0.0/D906.png) | [![v3.0.1 D906 主图](docs/v3.0.1/D906.png)](docs/v3.0.1/D906.png) |
-| [![v3.0.0 D906 补页](docs/v3.0.0/D906-extra.png)](docs/v3.0.0/D906-extra.png) | [![v3.0.1 D906 补页](docs/v3.0.1/D906-extra.png)](docs/v3.0.1/D906-extra.png) |
+On the D906 heat sink plate drawing, look at the left-side view in the upper right of the main sheet. In v3.0.0, the extension line for the 6.35 mm dimension crossed the arrowhead of the 4.27 mm vertical dimension. In v3.0.1, the 4.27 mm dimension appears at the lower left of the supplementary sheet, measured directly from the bottom edge to the hole center.
 
-## 18 件公开样件实测
+Both versions show 26 dimensions across the two sheets. The number of hidden lines printed on the main sheet fell from 99 to 87. The report flags one remaining arrowhead overlap in each of sections A–A and B–B.
+
+| v3.0.0 | v3.0.1 默认模式<br>v3.0.1 default mode |
+| --- | --- |
+| [![v3.0.0 D906 主图 · D906 main sheet in v3.0.0](docs/v3.0.0/D906.png)](docs/v3.0.0/D906.png) | [![v3.0.1 D906 主图 · D906 main sheet in v3.0.1](docs/v3.0.1/D906.png)](docs/v3.0.1/D906.png) |
+| [![v3.0.0 D906 补页 · D906 supplementary sheet in v3.0.0](docs/v3.0.0/D906-extra.png)](docs/v3.0.0/D906-extra.png) | [![v3.0.1 D906 补页 · D906 supplementary sheet in v3.0.1](docs/v3.0.1/D906-extra.png)](docs/v3.0.1/D906-extra.png) |
+
+## 18 件公开样件实测 · Results for 18 public STEP models
 
 沿用同一批 STEP，按全部图页计数。旧版也用新版检查器重新读了 DXF。
 
-| 核对项 | v3.0.0 | v3.0.1 默认 | v3.0.1 辅助 |
+All runs used the same 18 STEP files. The totals cover every sheet. The v3.0.1 checker evaluated the DXF files from both versions.
+
+| 核对项<br>Metric | v3.0.0 | v3.0.1 默认<br>v3.0.1 default | v3.0.1 辅助<br>v3.0.1 with `-Assist` |
 | --- | ---: | ---: | ---: |
-| 可编辑尺寸 | 444 | 455 | 463 |
-| 已识别但没排入的尺寸 | 3 | 2 | 0 |
-| 剖视已过轴核实的孔 | 96 | 97 | 135 |
-| 引线交叉对数，含尺寸界线 | 76 | 28 | 28 |
-| 尺寸间箭头遮挡对数 | 48 | 24 | 24 |
-| 轮廓与箭头冲突对数 | 71 | 37 | 37 |
+| 可编辑尺寸<br>Editable dimensions | 444 | 455 | 463 |
+| 已识别但没排入的尺寸<br>Dimensions identified but not placed | 3 | 2 | 0 |
+| 剖视已过轴核实的孔<br>Holes verified in sections through their axes | 96 | 97 | 135 |
+| 引线交叉对数，含尺寸界线<br>Leader crossings, including crossings with extension lines (pairs) | 76 | 28 | 28 |
+| 尺寸间箭头遮挡对数<br>Arrowhead overlaps between dimensions (pairs) | 48 | 24 | 24 |
+| 轮廓与箭头冲突对数<br>Outline and arrowhead conflicts (pairs) | 71 | 37 | 37 |
 
 辅助模式仍有 189 个孔需要核查。两种模式均为 16 件部分标注、2 件仅投影。新增附页和图面检查需要时间，整套出图未必更快。
 
+With `-Assist`, 189 holes still needed review. Both v3.0.1 modes produced partially dimensioned drawings for 16 models and views without dimensions for the other two. Extra sheets and checks can increase total processing time.
+
 [更新记录及历版对照](docs/更新记录.md) · [回测与代码审查](docs/回测与代码审查.md) · [齿轮与特征](docs/圆柱齿轮与特征标注.md) · [使用指南](docs/使用指南.md)
 
-## 选择下载包
+**Further reading in Chinese**
 
-| 用途 | 常规压缩 | 同内容高压缩 |
+[Release history](docs/更新记录.md) · [Regression tests and code review](docs/回测与代码审查.md) · [Cylindrical gears and feature dimensions](docs/圆柱齿轮与特征标注.md) · [User guide](docs/使用指南.md)
+
+## 选择下载包 · Choose a download
+
+| 用途<br>Edition and use case | 常规压缩<br>ZIP | 同内容高压缩<br>tar.xz (higher compression) |
 | --- | --- | --- |
-| [报价版](报价三视图/README.md) · 净体积、孔槽和工序判断 | [报价版 ZIP](https://github.com/wyhqyhyyzyq/step-three-view-toolkit/releases/download/v3.0.1/step-three-view-quote.zip) | [报价版 tar.xz](https://github.com/wyhqyhyyzyq/step-three-view-toolkit/releases/download/v3.0.1/step-three-view-quote.tar.xz) |
-| [专业版](专业三视图/README.md) · 设计依据、图样和关联检查 | [专业版 ZIP](https://github.com/wyhqyhyyzyq/step-three-view-toolkit/releases/download/v3.0.1/step-three-view-professional.zip) | [专业版 tar.xz](https://github.com/wyhqyhyyzyq/step-three-view-toolkit/releases/download/v3.0.1/step-three-view-professional.tar.xz) |
+| [报价版](报价三视图/README.md) · 净体积、孔槽和工序判断<br>[Quoting](报价三视图/README.md) · Check net volume, holes, and slots to plan machining operations and estimate costs. | [报价版 ZIP · Quoting ZIP](https://github.com/wyhqyhyyzyq/step-three-view-toolkit/releases/download/v3.0.1/step-three-view-quote.zip) | [报价版 tar.xz · Quoting tar.xz](https://github.com/wyhqyhyyzyq/step-three-view-toolkit/releases/download/v3.0.1/step-three-view-quote.tar.xz) |
+| [专业版](专业三视图/README.md) · 设计依据、图样和关联检查<br>[Professional](专业三视图/README.md) · Review design requirements, drawings, and dimension associativity. | [专业版 ZIP · Professional ZIP](https://github.com/wyhqyhyyzyq/step-three-view-toolkit/releases/download/v3.0.1/step-three-view-professional.zip) | [专业版 tar.xz · Professional tar.xz](https://github.com/wyhqyhyyzyq/step-three-view-toolkit/releases/download/v3.0.1/step-three-view-professional.tar.xz) |
 
 两版共用几何引擎。任选一个压缩包，按 [SHA-256 清单](https://github.com/wyhqyhyyzyq/step-three-view-toolkit/releases/download/v3.0.1/step-three-view-SHA256SUMS.txt)核对后解压。首次运行需要 64 位 Python 3.12、`py` 启动器和联网安装依赖。命令行默认使用无 VTK 内核，接入助手时再安装 MCP 依赖。
 
-## 在本地出图
+Both editions use the same geometry engine. The linked edition guides are in Chinese. For each edition, the ZIP and tar.xz archives contain the same files. Choose one archive and verify it against the [SHA-256 checksums](https://github.com/wyhqyhyyzyq/step-three-view-toolkit/releases/download/v3.0.1/step-three-view-SHA256SUMS.txt) before extracting it.
+
+The first run requires 64-bit Python 3.12, the `py` launcher, and an internet connection to install dependencies. The command-line tool uses a geometry kernel without VTK by default. Install the Model Context Protocol (MCP) dependencies only if you plan to connect an assistant.
+
+## 在本地出图 · Generate drawings locally
 
 把模型副本放到工具包的 `input` 目录，在工具包根目录打开 PowerShell 7，替换下方文件名。完整仓库默认报价模式，独立包默认使用对应模式。
+
+Open PowerShell 7 in the toolkit root. Create the `input` folder if needed and place a copy of your model there. Replace `零件.stp` with your file name and keep the script name `三视图.ps1` as shown.
+
+The full repository defaults to `quote`. Each standalone package defaults to its own edition.
 
 ```powershell
 .\三视图.ps1 ".\input\零件.stp"
@@ -61,14 +87,26 @@ v3.0.0 遇到小数尺寸、投影重合或交叉孔时，有些特征会漏标�
 
 如需按专业版要求审图并尝试补排、补剖，运行下面的命令。`-Assist` 也在本地执行。它能减少助手首次读取的信息，额外图页和图面检查可能增加总耗时。
 
+To review the drawing in professional mode and try to add missing dimensions and sections, run the following command.
+
+`-Assist` runs locally and gives the assistant a shorter initial summary. Generating and checking extra sheets can take longer.
+
 ```powershell
 .\三视图.ps1 ".\input\零件.stp" professional -Assist
 ```
 
 打开本次返回的 `sheet.pdf` 和 `review.json`，查看 `draft_state`、`gap_count` 和 `next_action`。按 `sheet_count` 核对全部图页，连同列出的 `supplement.pdf`、`detail.pdf`、`focus.pdf` 一起审查。`projection_only` 表示只有投影，尚须补标。
 
-## 从底图到审图
+Open `sheet.pdf` and `review.json` from the current run. Check `draft_state`, `gap_count`, and `next_action`. Use `sheet_count` to make sure you review every sheet, including any listed `supplement.pdf`, `detail.pdf`, and `focus.pdf` files. If `draft_state` is `projection_only`, you still need to add dimensions to the projected views.
+
+## 从底图到审图 · From model geometry to engineering review
 
 [Quiddity](https://github.com/pzfreo/quiddity) 提供特征，[Draftwright](https://github.com/pzfreo/draftwright) 提供候选尺寸。[Open CASCADE](https://github.com/CadQuery/OCP) 处理投影与真实剖切，[ezdxf](https://github.com/mozman/ezdxf) 写入可编辑尺寸。每次按本次 STEP 的哈希、真实投影边、剖切面和回读值检查标注。没有可靠依据的尺寸留待补核。
 
+[Quiddity](https://github.com/pzfreo/quiddity) identifies features, and [Draftwright](https://github.com/pzfreo/draftwright) proposes dimensions. [Open CASCADE](https://github.com/CadQuery/OCP) computes projections and cuts sections through the solid. [ezdxf](https://github.com/mozman/ezdxf) writes editable dimensions to DXF.
+
+For each run, the toolkit uses the STEP file’s hash to identify the source model. It checks annotations against the projected edges, section planes, and values read back from the drawing. Dimensions without reliable geometric references remain open for review.
+
 两版均生成审图稿。复杂内腔、斜孔、非圆截面管路、局部详图、工艺展开及模型动态关联需另核。公差、材料、粗糙度及工艺要求只采用已确认的设计依据。正式放行须由负责工程师复核。
+
+**Both editions produce drafts for engineering review.** Check complex cavities, angled holes, tubing with noncircular cross sections, detail views, flat patterns, and links to the 3D model separately. Use only confirmed design specifications for tolerances, materials, surface roughness, and process requirements. The responsible engineer must review the drawings before release.
