@@ -55,6 +55,31 @@ class DrawingWitnesses(unittest.TestCase):
         self.assertEqual(scale(71.5 + 0.4e-6, 50, 30), 2)
         self.assertEqual(scale(71.5 + 0.6e-6, 50, 30), 1)
 
+    def test_slot_semicircle_error_in_mm(self):
+        from annotation import TOL, verify_features
+        from selection import Selection
+
+        for radius in (0.5, 9.525, 100):
+            doc = ezdxf.new()
+            model = doc.modelspace()
+            left = model.add_arc((0, 0), radius, 90, 270)
+            right = model.add_arc((20, 0), radius, 270, 90)
+            view = SimpleNamespace(name="front", scale=1, point=Vec2, arcs=[left, right])
+            params = dict(end_lo=(-radius, 0), end_hi=(20 + radius, 0), length=20 + 2 * radius,
+                          width=2 * radius, d_lo=0, d_hi=5)
+            row = {"id": "slots/0", "parameters": params}
+            record = {"slot_ends": [left.dxf.handle, right.dxf.handle]}
+            for factor in (-1.01, -0.99, 0.99, 1.01):
+                left.dxf.start_angle = 90 + math.degrees(factor * TOL / radius)
+                with self.subTest(radius=radius, factor=factor), patch("selection.measured_slot", return_value=row):
+                    selection = Selection(doc, {"front": view}, {})
+                    self.assertEqual(selection.slot(row, []), abs(factor) < 1)
+                    if abs(factor) < 1:
+                        verify_features(doc, record, "vertical", 2 * radius)
+                    else:
+                        with self.assertRaisesRegex(ValueError, "半圆"):
+                            verify_features(doc, record, "vertical", 2 * radius)
+
     def test_intersection_polyline_after_save(self):
         from section_visibility import draw_rear, verify_rear
 

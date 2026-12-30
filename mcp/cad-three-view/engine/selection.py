@@ -2,7 +2,7 @@
 
 from collections import Counter, defaultdict
 
-from annotation import EXTREMA, TOL, display_mm, on_arc, support, witness
+from annotation import EXTREMA, TOL, display_mm, on_arc, slot_semicircle, support, witness
 from compact import group_stations, stations_with_pitch
 from ezdxf.math import Vec2, Vec3
 from machining import bolt_circle, boss, cylinders, measured_slot, outer_diameter, through_step
@@ -560,7 +560,7 @@ class Selection:
                             if Vec2(e.dxf.center).distance(pos) < TOL
                             and abs(e.dxf.radius - r) < TOL
                             and on_arc(e, deg)
-                            and abs((e.dxf.end_angle - e.dxf.start_angle) % 360 - 180) < TOL
+                            and slot_semicircle(e)
                         ),
                         None,
                     )
