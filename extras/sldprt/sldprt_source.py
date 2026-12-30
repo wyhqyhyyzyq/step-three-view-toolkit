@@ -53,30 +53,101 @@ def _modern(raw):
     _check(len(matches) == 1, "SW3D 中央目录缺失或不唯一")
     count, start, end = matches[0]
     offset, total, key = start, 0, raw[7] & 7
-    streams, signatures, spans = {}, set(), []
-    for _ in range(count):
-        n, extra, comment = struct.unpack_from("<HHH", raw, offset + 28)
-        h = 8 + struct.unpack_from("<I", raw, offset + 42)[0]
-        signatures.add((raw[offset:offset + 4], raw[h:h + 4]))
-        name = raw[offset + 46:offset + 46 + n]
+    streams, spans = {}, []
+    signature, local_signature = raw[start:start + 4], None
+
+    def record(p):
+        if p + 46 > end or raw[p:p + 4] != signature:
+            return None
+        n, extra, comment = struct.unpack_from("<HHH", raw, p + 28)
+        h = 8 + struct.unpack_from("<I", raw, p + 42)[0]
+        following = p + 46 + n + extra + comment
+        if (following > end or not 0 < n < 1024 or h + 30 + n > start
+                or (local_signature is not None and raw[h:h + 4] != local_signature)):
+            return None
+        name = raw[p + 46:p + 46 + n]
         crc, packed, size, _, local_extra = struct.unpack_from("<IIIHH", raw, h + 14)
         data = h + 30 + n + local_extra
+        if (data + packed <= start and raw[h + 4:h + 10] == b"\x14\0\x06\0\x08\0"
+                and raw[h + 4:h + 28] == raw[p + 6:p + 30] and raw[h + 30:h + 30 + n] == name):
+            return following, h, name, data, packed, size, crc
+        return None
+
+    for _ in range(count):
+        entry = record(offset)
+        _check(entry, "SW3D 目录与流头不符")
+        offset, h, name, data, packed, size, crc = entry
+        if local_signature is None:
+            local_signature = raw[h:h + 4]
         total += size
-        _check(offset + 46 + n + extra + comment <= end and data + packed <= start and 0 < n < 1024
-               and len(signatures) == 1 and total <= MAX_BYTES
-               and raw[h + 4:h + 10] == b"\x14\0\x06\0\x08\0"
-               and raw[h + 4:h + 28] == raw[offset + 6:offset + 30]
-               and raw[h + 30:h + 30 + n] == name, "SW3D 目录与流头不符或超限")
-        offset += 46 + n + extra + comment
+        _check(total <= MAX_BYTES, "SW3D 流超限")
         spans.append((h, data + packed))
         label = "".join(chr(((x << key) | (x >> (8 - key))) & 255) for x in name)
         _check(label not in streams, "SW3D 存在重名流")
         stream = _inflate(raw[data:data + packed], size, -15)
         _check(zlib.crc32(stream) == crc, "SW3D CRC 校验失败")
         streams[label] = stream
+    # Real padding mimics records. Reject only a record corroborated by its local header.
+    while (offset := raw.find(signature, offset, end)) != -1:
+        _check(record(offset) is None, "SW3D 目录含未计入的有效记录")
+        offset += 1
     spans.sort()
     _check(all(a[1] <= b[0] for a, b in zip(spans, spans[1:])), "SW3D 数据流重叠")
     return streams
+
+
+def _ole_directory(directory, version):
+    # CFB indices refer to physical 128-byte slots, including unused ones.
+    # Only a storage's child changes the owner. Siblings keep the same parent.
+    pending, seen, labels = [(0, None)], set(), set()
+    contents = None
+    while pending:
+        index, owner = pending.pop()
+        pos = index * 128
+        _check(0 <= pos < len(directory) and index not in seen, "OLE 目录引用越界、循环或重复")
+        seen.add(index)
+        n, kind, left, right, child = struct.unpack_from("<HBxiii", directory, pos + 64)
+        _check(4 <= n <= 64 and n % 2 == 0 and directory[pos + n - 2:pos + n] == bytes(2),
+               "OLE 目录名损坏")
+        name = directory[pos:pos + n - 2].decode("utf-16le")
+        label = (owner, name.casefold())
+        _check(label not in labels and not any(c in name for c in "\0/\\"), "OLE 目录重名或路径无效")
+        labels.add(label)
+        if index == 0:
+            _check(kind == 5 and name == "Root Entry" and left == right == -1, "OLE 根目录无效")
+        else:
+            _check(kind in (1, 2), "OLE 根目录不唯一或引用无效")
+            pending.extend((sibling, owner) for sibling in (left, right) if sibling != -1)
+        if kind == 1 and owner == 0 and name == "Contents":
+            contents = index
+        if kind == 2:
+            _check(child == -1, "OLE 流含非法子项")
+            if name == "ModelStamps" or re.fullmatch(r"Config-\d+-Properties", name):
+                _check(owner == 0, "OLE 版本或配置属性流不在根目录")
+            elif name in ("Definition", "CMgrHdr2", "CMgr") or name.startswith("Config-"):
+                _check(owner == contents, "OLE 模型或配置流不在 Contents 存储")
+        elif child != -1:
+            pending.append((child, index))
+        if kind != 1:
+            sector, size = struct.unpack_from("<iI" if version == 3 else "<iQ", directory, pos + 116)
+            yield name, sector, size
+    _check(len(seen) == sum(kind != 0 for kind in directory[66::128]), "OLE 存在从根目录不可达的存储或流")
+
+
+def _ole_chain(data, unit, table, claimed, sector, size=None):
+    # The upstream reader stops silently on a broken chain. Require ENDOFCHAIN
+    # and exclusive ownership for regular and mini sectors, including metadata.
+    payload = bytearray()
+    while sector != -2:
+        _check(0 <= sector < min(len(data) // unit, len(table) // 4) and sector not in claimed,
+               "OLE 扇区链越界、循环、重叠或终止符错误")
+        claimed.add(sector)
+        payload.extend(data[sector * unit:(sector + 1) * unit])
+        sector, = struct.unpack_from("<i", table, 4 * sector)
+    if size is not None:
+        _check(0 <= len(payload) - size < unit, "OLE 流长度与扇区链不一致")
+        del payload[size:]
+    return bytes(payload)
 
 
 def _ole(raw):
@@ -86,35 +157,36 @@ def _ole(raw):
     cutoff, mini_start, mini_count, difat, difat_count = struct.unpack_from("<IiIiI", raw, 56)
     _check((version, shift) in ((3, 9), (4, 12)) and order == 65534 and mini_shift == 6
            and cutoff == 4096 and len(raw) % (1 << shift) == 0, "OLE 文件头无效")
+    unit = 1 << shift
+    data = memoryview(raw)[unit:]
+    directory_count, fat_count, directory_start = struct.unpack_from("<IIi", raw, 40)
     seen = set()
+    _check(fat_count + difat_count <= len(data) // unit, "OLE FAT 数量超限")
+    fat_ids = [i for i in struct.unpack_from("<109i", raw, 76) if i != -1]
     for _ in range(difat_count):
-        _check(0 <= difat < (len(raw) >> shift) - 1 and difat not in seen, "OLE DIFAT 损坏")
+        _check(0 <= difat < len(data) // unit and difat not in seen, "OLE DIFAT 损坏")
         seen.add(difat)
-        difat = struct.unpack_from("<i", raw, ((difat + 2) << shift) - 4)[0]
-    _check(difat in (-2, -1), "OLE DIFAT 终止符无效")
-    ole = OleContainerParser(raw)
-    root, = [e for e in ole.entries if e.type == 5]
-    mini = ole.read_chain(root.start_sector)[:root.size]
-    table = ole.read_chain(mini_start)
-    _check(len(mini) == root.size and len(table) == mini_count << shift, "OLE MiniFAT 不完整")
+        ids = struct.unpack_from(f"<{unit // 4}i", data, difat * unit)
+        fat_ids.extend(i for i in ids[:-1] if i != -1)
+        _check(len(fat_ids) <= fat_count, "OLE FAT 数量超限")
+        difat = ids[-1]
+    _check(difat == -2 or (not difat_count and difat == -1), "OLE DIFAT 终止符无效")
+    _check(len(fat_ids) == len(set(fat_ids)) == fat_count
+           and all(0 <= i < len(data) // unit and i not in seen for i in fat_ids), "OLE FAT 目录错误")
+    seen.update(fat_ids)
+    fat = b"".join(data[i * unit:(i + 1) * unit] for i in fat_ids)
+    regular = data, unit, fat, seen
+    directory = _ole_chain(*regular, directory_start, directory_count * unit if version == 4 else None)
+    records = _ole_directory(directory, version)
+    _, root_sector, root_size = next(records)
+    mini = _ole_chain(*regular, root_sector, root_size)
+    table = _ole_chain(*regular, mini_start, mini_count * unit)
+    small = mini, 64, table, set()
     streams, total = {}, 0
-    for entry in ole.entries:
-        if entry.type != 2:
-            continue
-        total += entry.size
-        _check(total <= MAX_BYTES and entry.name not in streams, "OLE 存在重名流或超限")
-        if entry.size >= cutoff:
-            payload = ole.read_chain(entry.start_sector)
-            _check(0 <= len(payload) - entry.size < (1 << shift), "OLE 流不完整")
-        else:
-            payload = bytearray()
-            i = entry.start_sector
-            while len(payload) < entry.size:
-                _check(0 <= i and i * 64 + 64 <= len(mini), "OLE 微扇区越界")
-                payload += mini[i * 64:i * 64 + 64]
-                i = struct.unpack_from("<i", table, 4 * i)[0]
-            _check(not entry.size or i == -2, "OLE 微扇区未正确终止")
-        streams[entry.name] = bytes(payload[:entry.size])
+    for name, sector, size in records:
+        total += size
+        _check(total <= MAX_BYTES and name not in streams, "OLE 存在重名流或超限")
+        streams[name] = _ole_chain(*(regular if size >= cutoff else small), sector, size)
     return streams
 
 

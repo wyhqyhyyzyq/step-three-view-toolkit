@@ -135,6 +135,55 @@ class SourceTests(unittest.TestCase):
                 self.assertTrue(result["warnings"])
         self.assertEqual(raw, original.read_bytes())
 
+    @unittest.skipUnless(os.environ.get("SLDPRT_CASES"), "external public samples not supplied")
+    def test_ole_directory_and_stream_damage(self):
+        inputs = Path(os.environ["SLDPRT_CASES"])
+        raw = next(p for p in inputs.iterdir() if p.stem == "C10_cube_shell_1mm"
+                   and p.suffix.lower() == ".sldprt").read_bytes()
+        self.assertIn("Config-0-Partition", src._ole(raw))
+        unit = 1 << struct.unpack_from("<H", raw, 30)[0]
+        root = unit * (1 + struct.unpack_from("<I", raw, 48)[0])
+
+        def slot(name):
+            encoded = (name + "\0").encode("utf-16le")
+            return next(i for i in range(root, len(raw), 128) if raw.startswith(encoded, i))
+
+        # Remove all children, create a cycle, reparent the model streams,
+        # break a final FAT marker, or alias two streams' MiniFAT sectors.
+        part = slot("Config-0-Partition")
+        start, size = struct.unpack_from("<II", raw, part + 116)
+        fat = src.OleContainerParser(raw).fat
+        for _ in range((size - 1) // unit):
+            start = fat[start]
+        sector = struct.unpack_from("<I", raw, 76 + 4 * (4 * start // unit))[0]
+        last = (sector + 1) * unit + (4 * start) % unit
+        self.assertEqual(struct.unpack_from("<i", raw, last)[0], -2)
+        renamed = int.from_bytes("Xo".encode("utf-16le"), "little")
+        mini = struct.unpack_from("<i", raw, slot("eModelLic") + 116)[0]
+        for position, value in ((root + 76, -1), (root + 76, 0), (slot("Contents"), renamed),
+                                (last, -1), (slot("OleItems") + 116, mini)):
+            with self.subTest(position=position, value=value), self.assertRaisesRegex(ValueError, "OLE"):
+                data = bytearray(raw)
+                struct.pack_into("<i", data, position, value)
+                src._ole(bytes(data))
+
+    @unittest.skipUnless(os.environ.get("SLDPRT_CASES"), "external public samples not supplied")
+    def test_sw3d_undercount_with_real_padding(self):
+        inputs = Path(os.environ["SLDPRT_CASES"])
+        raw = next(p for p in inputs.iterdir() if p.stem == "FTC11" and p.suffix.lower() == ".sldprt").read_bytes()
+        count = len(src._modern(raw))
+        self.assertEqual(count, 50)
+        end = next(pos for pos in range(len(raw) - 22, 7, -1)
+                   if raw[pos + 4:pos + 12] == struct.pack("<IHH", 0, count, count)
+                   and sum(struct.unpack_from("<II", raw, pos + 12)) + 8 == pos)
+        data = bytearray(raw)
+        struct.pack_into("<HH", data, end + 8, count - 1, count - 1)
+        with self.assertRaisesRegex(ValueError, "SW3D"):
+            src._modern(bytes(data))
+        # Even a directory signature in the padding is not a real record on its own.
+        start = struct.unpack_from("<I", raw, end + 16)[0] + 8
+        self.assertEqual(len(src._modern(raw[:end - 64] + raw[start:start + 4] + raw[end - 60:])), count)
+
 
 if __name__ == "__main__":
     unittest.main()
