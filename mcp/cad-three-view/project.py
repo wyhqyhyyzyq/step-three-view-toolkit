@@ -166,6 +166,7 @@ def import_part(workspace: Path, source: Path, libs, *, job):
         "accepted": True, "warnings": data["warnings"], "review_required": True,
         "manual_review_required": True, "status": "review_required",
     }
+    verify_conversion(workspace, conversion, data["step_sha256"], pending=path.parent)
     return path, conversion
 
 
