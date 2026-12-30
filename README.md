@@ -1,5 +1,7 @@
 # STEP / STP 转三视图
 
+**简体中文** · [English](README.en.md)
+
 **v3.0.1 · Windows · Python 3.12**　从 STEP 实体生成第一角三视图、剖视与断面，输出可编辑的 DXF、A3 PDF、PNG 和逐项核查记录。安装依赖后可在本地离线出图，无需 AI、API 密钥或桌面 CAD。
 
 ## v3.0.1 相比 v3.0.0 改了什么
