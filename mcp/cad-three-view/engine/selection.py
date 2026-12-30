@@ -591,12 +591,19 @@ class Selection:
                 group=group,
                 sources=[fid],
             )
+            # A near-semicircle can still stop short of a width pole. Bind
+            # both references to one real arc, preferring the usual high end.
+            poles = ("west", "east") if j else ("south", "north")
+            width = next(
+                (arc.dxf.handle for arc in reversed(arcs) if all(on_arc(arc, EXTREMA[p]) for p in poles)),
+                None,
+            )
             self.linear(
                 v,
                 fid + " 槽宽",
                 1 - j,
-                (k, ["south", "west"][j]),
-                (k, ["north", "east"][j]),
+                (width, poles[0]) if width else None,
+                (width, poles[1]) if width else None,
                 1,
                 expected=p["width"],
                 parameters=("slot_width.length",),

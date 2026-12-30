@@ -80,6 +80,62 @@ class DrawingWitnesses(unittest.TestCase):
                         with self.assertRaisesRegex(ValueError, "半圆"):
                             verify_features(doc, record, "vertical", 2 * radius)
 
+    def test_slot_width_requires_both_poles_on_one_end(self):
+        from annotation import TOL
+        from selection import Selection
+
+        r = 9.525
+        angle = math.degrees(TOL / r)
+        # Start trim on the low end, start/end trim on the high end, width witness.
+        cases = [(0, 0, 0, 1), (0.99, 0, 0, 1), (0, 0.99, 0, 0), (0, 0, 0.99, 0),
+                 (0.99, 0.99, 0, None), (0.99, 0, 0.99, None), (0, -0.99, 0, 1),
+                 (0, 1.01, 0, "reject"), (0, 0, -1.01, "reject")]
+        for vertical in (False, True):
+            u = Vec2(0, 1) if vertical else Vec2(1, 0)
+            origin = Vec2(100, 100)
+            start = 0 if vertical else 270
+            opposite = (start + 180) % 360
+            params = dict(end_lo=origin - u * r, end_hi=origin + u * (20 + r),
+                          length=20 + 2 * r, width=2 * r, d_lo=0, d_hi=5)
+            row = {"id": "slots/0", "parameters": params}
+            for low, high, end, expected in cases:
+                with self.subTest(vertical=vertical, low=low, high=high, end=end):
+                    doc = ezdxf.new("R2018")
+                    draw_frame(doc, {"sha256": "0" * 64, "net_volume_mm3": 0}, 1, True)
+                    model = doc.modelspace()
+                    arcs = [model.add_arc(origin, r, opposite + low * angle, start),
+                            model.add_arc(origin + 20 * u, r, start + high * angle, opposite - end * angle)]
+                    view = SimpleNamespace(name="front", scale=1, point=Vec2, arcs=arcs)
+                    sel = Selection(doc, {"front": view}, {})
+                    with patch("selection.measured_slot", return_value=row):
+                        self.assertEqual(sel.slot(row, []), expected != "reject")
+                    if expected == "reject":
+                        self.assertFalse(sel.items)
+                        continue
+                    self.assertEqual(sel.items[0]["feature"], "slots/0 槽长")
+                    self.assertEqual(len(sel.located["front"]), 1)
+                    if expected is None:
+                        self.assertEqual(len(sel.items), 1)
+                        self.assertEqual(sel.gaps, ["slots/0 槽宽 缺少可见几何引用"])
+                        continue
+                    width = sel.items[1]
+                    handle = arcs[expected].dxf.handle
+                    self.assertEqual((width["edge_a"], width["edge_b"]), (handle, handle))
+                    width["paper_at_mm"] = [150, 150]
+                    width["dimension_handle"] = create(doc, width, 1).dxf.handle
+                    with TemporaryDirectory() as tmp:
+                        path = Path(tmp) / "slot.dxf"
+                        doc.saveas(path)
+                        saved = ezdxf.readfile(path)
+                    verify(saved, width)
+                    self.assertEqual(width["displayed"], ["19.05"])
+                    # Shift a valid half-turn off one pole without changing its radius or span.
+                    ref = saved.entitydb[handle].dxf
+                    ref.start_angle += 2 * angle
+                    ref.end_angle += 2 * angle
+                    with self.assertRaisesRegex(ValueError, "参考点"):
+                        verify(saved, width)
+
     def test_intersection_polyline_after_save(self):
         from section_visibility import draw_rear, verify_rear
 
