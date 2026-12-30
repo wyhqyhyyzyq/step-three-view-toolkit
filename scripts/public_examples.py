@@ -13,7 +13,7 @@ from zipfile import ZipFile
 ROOT = Path(__file__).resolve().parents[1]
 CASES = json.loads((ROOT / "docs/verification.json").read_text(encoding="utf-8"))["public_cases"]
 # Keep the source manifest and previous release results unchanged.
-EXPECTED = json.loads((ROOT / "docs/v3.0.1/verification.json").read_text(encoding="utf-8"))["public_cases"]
+EXPECTED = json.loads((ROOT / "docs/v3.0.2/verification.json").read_text(encoding="utf-8"))["public_cases"]
 
 
 def checked(data, expected):
@@ -30,7 +30,7 @@ def prepare(name, folder, downloads, inputs):
             request = Request(
                 url,
                 headers={
-                    "User-Agent": "STEP-Three-View-Toolkit/3.0.1 (+https://github.com/wyhqyhyyzyq/step-three-view-toolkit)",
+                    "User-Agent": "STEP-Three-View-Toolkit/3.0.2 (+https://github.com/wyhqyhyyzyq/step-three-view-toolkit)",
                     "Accept": "application/zip,application/octet-stream,*/*",
                 },
             )
@@ -70,6 +70,30 @@ def run(name, root):
     return check_result(name, job)
 
 
+def section_digest(job, report):
+    """Check plotted section geometry as well as the dimensions that refer to it."""
+    import ezdxf
+    from ezdxf.lldxf.tagwriter import TagCollector
+
+    evidence = []
+    for sheet, page in (("sheet", report), ("supplement", report.get("supplement") or {})):
+        cuts = page.get("sections", [])
+        if not cuts:
+            continue
+        doc = ezdxf.readfile(job / f"{sheet}.dxf")
+        for name in ("SECTION", "HATCH"):
+            layer = doc.layers.get(name)
+            if layer.is_off() or layer.is_frozen() or not layer.dxf.plot:
+                return None
+            evidence.append((sheet, name, layer.dxf.lineweight, layer.dxf.linetype))
+        for cut in cuts:
+            evidence.append((cut["id"], cut["kind"], cut["outline"], cut["rear_visible"], cut["hatches"]))
+        for entity in doc.modelspace():
+            if entity.dxf.layer in ("SECTION", "HATCH"):
+                evidence.append([tuple(t) for t in TagCollector.dxftags(entity)])
+    return hashlib.sha256(json.dumps(evidence, separators=(",", ":")).encode()).hexdigest()
+
+
 def check_result(name, job):
     report = json.loads((job / "review.json").read_text(encoding="utf-8"))
     case = CASES[name]
@@ -86,6 +110,7 @@ def check_result(name, job):
     extra_sha = hashlib.sha256(extra.read_bytes()).hexdigest() if extra.is_file() else None
     matches = (
         report["first_angle"]
+        and section_digest(job, report) == expected["section_sha256"]
         and report["solid_count"] == case["solids"]
         and all(report[key] == value for key, value in counts.items())
         and report["leader_crossing_count"] == len(report["leader_crossings"]) == pairs

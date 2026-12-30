@@ -13,12 +13,12 @@ from urllib.parse import quote, unquote, urlsplit
 
 ROOT = Path(__file__).resolve().parents[1]
 DIST = ROOT / "dist"
-BLOB = "https://github.com/wyhqyhyyzyq/step-three-view-toolkit/blob/v3.0.1/"
+BLOB = "https://github.com/wyhqyhyyzyq/step-three-view-toolkit/blob/v3.0.2/"
 INCLUDE = {
     "AGENTS.md", "README.md", "三视图.ps1", "capabilities.yaml", "requirements-vision.txt",
     "docs/使用指南.md", "docs/技能与来源.md", "docs/更新记录.md",
     # Source hashes and current measurements are inputs to scripts/public_examples.py.
-    "docs/verification.json", "docs/v3.0.1/verification.json",
+    "docs/verification.json", "docs/v3.0.2/verification.json",
 }
 EDITIONS = {
     "quote": ("报价三视图", "mechanical-quote-essentials"),

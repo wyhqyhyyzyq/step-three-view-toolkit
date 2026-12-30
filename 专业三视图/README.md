@@ -1,45 +1,63 @@
-# 专业三视图
+# 专业三视图 · Professional drawings
 
-用于工程审图、技术沟通和加工前的图样核对。先核实模型、版本和设计依据，再用三视图、必要的剖视与详图交代结构。专业版同时检查尺寸来源、关联状态和打印后的可读性。
+**v3.0.2 · Windows · Python 3.12**
 
-## v3.0.1 相比 v3.0.0 的变化
+## 从 v3.0.1 升级 · Changes since v3.0.1
 
-v3.0.0 报告中的 `passed` 无法证明图面没有交叉。v3.0.1 逐页检查 DXF 的引线、尺寸线、箭头和可见轮廓。密集同心圆可改用真圆两端的外置直径尺寸或同源放大附页。工程师仍须确认定位基准、真实孔壁、尺寸链和模型动态关联。
+原来需要 STEP/STP 才能出图。现在也可以传入单一配置、能核实实体范围的 `.SLDPRT` 零件。两套转换器在本机分别生成 STEP，程序核对配置、实体数、体积、孔槽与几何边界。核对通过后保留选用的 STEP，再生成第一角三视图、必要的剖面和核查记录。
 
-可选 `-Assist` 会尝试补排、补剖并返回摘要。可按特征号查到尺寸、引用边与待核原因，或为尚未核实的正交孔单独补剖。显式指定齿轮参数后，验证失败会报错。
+Previously you needed STEP/STP. You can now submit a supported `.SLDPRT` part with a single configuration and identifiable solids. Two local converters each produce a STEP file. The toolkit checks the configuration, bodies, volumes, holes, slots and solid boundaries. After these checks pass, it keeps the selected STEP and generates first-angle views, sections where needed and review reports.
 
-[更新记录及历版对照](../docs/更新记录.md) · [安装和自测](../docs/使用指南.md)
+**无需安装 SolidWorks。** 只在导入 SLDPRT 时需要本地 Node.js 18 或以上版本。缺依赖、配置不明确、几何不一致或只有单路转换成功时，程序停止出图。可向供图方索取指定配置的原生导出 STEP。转换无法重建设计历史，也不能证明公差或材料要求。
 
-## 运行方式
+**No SolidWorks installation is required.** Only SLDPRT import needs Node.js 18 or later. If a dependency is missing, the configuration is ambiguous, the geometries disagree or only one conversion succeeds, drafting stops. Ask the designer for a STEP export of the intended configuration. Conversion cannot reconstruct the feature history or establish tolerances or material specifications.
 
-在解压目录的 PowerShell 7 中运行。首次使用会准备依赖，安装后可离线出图。需要辅助模式时，在命令末尾加 `-Assist`。
+v3.0.1 在部分型腔补页和齿轮剖视中漏画了孔口的可见轮廓。本版按剖切后保留的实体补全轮廓，孔内不画剖面线。单实体 STEP 如果另带独立点线且没有附加面，程序会排除这些点线再测外形，报告中会列出数量。请重核旧图的外形和孔槽定位。
+
+Version 3.0.1 omitted visible edges at some openings in pocket and gear sections. This release projects the remaining solid and keeps cut voids free of hatching. If a STEP file contains one solid, extra points or wires and no additional faces, the toolkit excludes those points and wires from the measurements and reports their counts. Recheck overall sizes and feature locations on previous drawings.
+
+[更新记录 · Release notes](../docs/更新记录.md) · [安装和自测 · Setup and tests](../docs/使用指南.md) · [SLDPRT 导入 · Import guide](../专业三视图/SLDPRT.md)
+
+## 在本地出图 · Local workflow
+
+在工具包根目录打开 PowerShell 7，将模型副本放入 `input`。首次运行会检查并安装所需的 Python 依赖。已备好环境后可离线运行。SLDPRT 还需将可信的 `node.exe` 加入 PATH 或将 `CAD_SLDPRT_NODE` 设为它的绝对路径。下面两行按输入格式选一行。
+
+Open PowerShell 7 at the toolkit root and put a copy of the model in `input`. The first run checks and installs Python dependencies. After setup, drafting works offline. For SLDPRT, also put a trusted `node.exe` on PATH or set `CAD_SLDPRT_NODE` to its absolute path. Run the command that matches your file.
 
 ```powershell
 .\三视图.ps1 ".\input\part.stp" professional
+.\三视图.ps1 ".\input\part.SLDPRT" professional
 ```
 
-按 `sheet_count` 核对主图、补页和附页，查看 `review.json` 中的缺项与警告。即使没有排布缺项，也要确认尺寸的落点、方向和数量。
+末尾添加 `-Assist` 可尝试补排尺寸、增加过孔轴的剖视并返回摘要。按特征号追查尺寸、引用边与待核原因。明确指定齿轮参数后，验证失败将报错。
 
-## 可以直接发给助手
+Append `-Assist` to try additional dimension placements and sections through hole axes and return a summary. Use feature IDs to trace dimensions, referenced edges and review items. Explicit gear parameters must pass validation.
 
-> 读取本目录 AGENTS.md，按专业三视图流程处理 input/part.step。用第一角投影，先检查主视方向、基准、孔槽与内腔。按真实几何补齐定形和定位尺寸，必要时增加剖视、辅助视图或局部详图。只采用已有依据的公差与技术要求。提供 PDF、PNG、可编辑 DXF 和逐项核查记录，注明原生关联验证结果和待确认项。
+### 标注挤在一起时 · When dimensions compete for space
 
-## 先准备依据
+导入 SLDPRT 后，如果引线或箭头挡住其他标注，程序会尝试把可分开的直径、半径或槽尺寸移到同一投影视图的附页。它会核对原引用、测量值和新落点，再逐页检查 DXF。仍有检出的冲突时，会保存冲突记录并停止交付这次图纸。
 
-提供 STEP/STP 或按 [SLDPRT 离线导入](../专业三视图/SLDPRT.md)准备原始零件及本地依赖。已有原图、修订记录、基准、图幅、材料或技术要求时，一起提供并注明优先顺序。遇到版本冲突或遮挡，保留两种来源和影响范围。模型无法说明设计公差、材料牌号、热处理或粗糙度时，不自行指定。
+When an imported SLDPRT drawing has a leader or arrow conflict, the toolkit can move eligible diameter, radius or slot dimensions to a supplementary sheet of the same view. It rechecks the source edges, measurements and attachment points, then reads back each DXF. If a detected conflict remains, it saves a conflict report and withholds that drawing.
 
-## 审图顺序
+## 审图顺序 · Drawing review
 
-| 阶段 | 检查要点 | 记录 |
-| --- | --- | --- |
-| 选视向 | 保持三视对正，功能面和关键孔槽便于辨认。斜面需真形时另选辅助视图 | 观察方向、坐标变换和实际比例 |
-| 表达内部结构 | 阶梯孔、交叉孔、内腔或密集虚线用真实剖切解决。标明剖切位置、方向和代号，只在切到材料处填充 | 剖切平面、被切实体、孔口至各级终点 |
-| 核对特征 | 区分内外缘、孔轴、槽端圆心、槽中心和理论交点。检查数量、定位、深度、角度及必要倒角 | 被测对象、视图、基准、定义点与单位 |
-| 补充技术要求 | 对照正式图和明确的适用标准，核对公差带、基准顺序及配合 | 来源文件、版次、视图和依据 |
-| 导出与复核 | 重开 DXF 检查尺寸，渲染 PDF 检查比例、图框和引线。小尺寸外置，数字不得压线 | 原生关联、打印结果、未解决事项 |
+| 检查项 · Check | 需要核实的内容 · What to verify |
+| --- | --- |
+| 原件 · Input | 核对原图、修订号、配置、单位、实体范围和设计基准。导入零件时用 `conversion/report.json` 核实原件、转换件的哈希和警告。<br>Verify the original drawing, revision, configuration, units, bodies and design datums. For imported parts, check source and STEP hashes and warnings in `conversion/report.json`. |
+| 视图 · Views | 检查三视对正、观察方向和实际比例。斜面需要真形时另选辅助视图。<br>Verify alignment, viewing direction and print scale. Use an auxiliary view to show an inclined face in true shape. |
+| 内部结构 · Internal geometry | 剖切通过真实孔轴或型腔，标明位置、方向和代号。只在切到材料处填充。<br>Cut through the actual hole axes or pockets. Check cutting planes, arrows and labels. Hatch only the material cut. |
+| 尺寸 · Dimensions | 区分内外缘、槽中心、槽端圆心和理论交点。核对数量、定位、孔深、角度、倒角及引用边。<br>Distinguish inner and outer edges, slot centers, end-arc centers and theoretical intersections. Check quantities, locations, depths, angles, chamfers and referenced edges. |
+| 技术要求 · Specifications | 按已确认的版本核对基准顺序、公差带和配合。材料、热处理及粗糙度没有依据时留待确认。<br>Check datum order, tolerance zones and fits against the approved revision. Leave undocumented materials, heat treatment and surface finish open for review. |
+| 交付检查 · Output | 按 `review.json` 的 `sheet_count` 逐页检查 DXF 和 PDF，检查文字、箭头、引线、图框及打印清晰度。<br>Use `sheet_count` in `review.json` to check every DXF and PDF sheet. Inspect text, arrows, leaders, borders and print legibility. |
 
-查看[特征与尺寸覆盖](../.agents/skills/gbt-mechanical-dimensioning/references/feature-dimension-coverage.md)、[视图方案](../.agents/skills/gbt-precision-drawing/references/view-plan-checks.md)、[剖视与辅助视图](../.agents/skills/gbt-mechanical-dimensioning/references/native-supplementary-views.md)和[关联检查](../.agents/skills/gbt-mechanical-dimensioning/references/native-association-check.md)。
+[特征与尺寸覆盖 · Dimension coverage](../.agents/skills/gbt-mechanical-dimensioning/references/feature-dimension-coverage.md) · [视图方案 · View planning](../.agents/skills/gbt-precision-drawing/references/view-plan-checks.md) · [剖视与辅助视图 · Sections and auxiliary views](../.agents/skills/gbt-mechanical-dimensioning/references/native-supplementary-views.md) · [关联检查 · Associativity](../.agents/skills/gbt-mechanical-dimensioning/references/native-association-check.md)
 
-## 何时仍需复核
+## 给助手的示例 · Example request
 
-自动模式处理具备真实几何引用的线性、直径、半径与角度尺寸，并按条件增加移出断面。超出自动剖切和放大范围的详图、完整标题栏及模型动态关联，须在具备相应能力的 CAD 环境中补做并验证。缺少证据时保留待复核状态。制造放行由负责工程师确认。
+> 读取本目录 AGENTS.md，按专业三视图流程处理 input/part.step。先检查主视方向、基准、孔槽和内腔，再根据真实几何标注定形和定位尺寸。提供 PDF、PNG、可编辑 DXF 与核查记录，列出未验证的关联和待核项。
+>
+> Read AGENTS.md and process input/part.step in Professional mode. Check the front view, datums, holes, slots and cavities before dimensioning sizes and locations from actual geometry. Provide PDF, PNG, editable DXF and review reports. List unverified associations and open issues.
+
+自动稿需由负责工程师复核。超出自动范围的详图、完整标题栏、原生标注关联和模型更新后的尺寸联动仍需在相应 CAD 环境中补做或验证。
+
+The responsible engineer must review each draft. Complete any additional details and title blocks in CAD, and verify native dimension associations and updates after model changes.

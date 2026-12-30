@@ -1,46 +1,56 @@
-# 报价三视图
+# 报价三视图 · Quoting drawings
 
-用于询价、核料和加工难度判断。将影响材料用量、装夹或工序的几何信息放在一张主图上。交付内容包括三视图和测量记录，价格、费率和采购余量由报价人员另行确认。
+**v3.0.2 · Windows · Python 3.12**
 
-## v3.0.1 相比 v3.0.0 的变化
+## 从 v3.0.1 升级 · Changes since v3.0.1
 
-v3.0.0 可能漏掉带小数的凸台、槽或型腔尺寸。v3.0.1 重新核对实体边和面，按真实孔壁复核交叉孔，并在保存后逐页检查 DXF 的引线和箭头。仍须人工确认计量范围、装夹方向、孔深和工序依据。
+报价版继续从 STEP/STP 生成第一角三视图。本版不包含 SLDPRT 转换器，无需 Node.js。收到原始零件时，先向供图方索取所需配置的 STEP，或使用专业版核验转换。
 
-可选 `-Assist` 会尝试补排尺寸、补做过轴剖视并返回摘要。先读净体积、实体数和待核原因，再按孔、槽或倒角的特征号核对图页和实绘尺寸。
+The Quoting edition continues to produce first-angle views from STEP/STP. It ships without SLDPRT converters and does not require Node.js. If you receive a native part, request the correct STEP configuration or use the Professional edition to check and convert it.
 
-[更新记录及历版对照](../docs/更新记录.md) · [安装和自测](../docs/使用指南.md)
+v3.0.1 在部分型腔补页和齿轮剖视中漏画了孔口的可见轮廓。本版按剖切后保留的实体补全轮廓，孔内不画剖面线。单实体 STEP 如果另带独立点线且没有附加面，程序会排除这些点线再测外形，报告中会列出数量。请重核旧图的外形和孔槽定位。
 
-## 运行方式
+Version 3.0.1 omitted visible edges at some openings in pocket and gear sections. This release projects the remaining solid and keeps cut voids free of hatching. If a STEP file contains one solid, extra points or wires and no additional faces, the toolkit excludes those points and wires from the measurements and reports their counts. Recheck overall sizes and feature locations on previous drawings.
 
-在解压目录的 PowerShell 7 中运行。首次使用会准备依赖，安装后可离线出图。需要辅助模式时，在命令末尾加 `-Assist`。
+[更新记录 · Release notes](../docs/更新记录.md) · [安装和自测 · Setup and tests](../docs/使用指南.md)
+
+## 在本地出图 · Local workflow
+
+把模型副本放入 `input`，在工具包根目录打开 PowerShell 7。首次运行会检查并安装 Python 依赖。安装后可以离线运行。末尾添加 `-Assist` 可尝试补排尺寸、补做过轴剖视并返回摘要。
+
+Put a copy of the model in `input` and open PowerShell 7 at the toolkit root. The first run checks and installs Python dependencies. After setup, drafting works offline. Append `-Assist` to try additional dimension placements and sections through hole axes and return a summary.
 
 ```powershell
 .\三视图.ps1 ".\input\part.stp" quote
 ```
 
-按 `sheet_count` 核对主图、补页和附页，查看 `review.json` 中的缺项与警告。即使没有排布缺项，也要确认尺寸的落点、方向和数量。
+## 报价前核对 · Before estimating
 
-## 可以直接发给助手
+先确认版本、单位、实体数和计量范围。按实际端面和功能基准测量，核对报价表中的单位、内外径及定位。保留原始精度，尺寸和净体积显示两位小数，体积单位为 mm³。主视、俯视与左视同页，内腔、阶梯孔或斜孔按需要增加剖视或真形详图。
 
-> 读取本目录 AGENTS.md，按报价三视图流程处理 input/part.stp。主视、俯视、左视同页，标实际两端面总长、影响报价的孔槽、内外径、壁厚、定位和净体积。管件另核对成形中心线展开长度。保留可编辑尺寸，交付 PDF、PNG、DXF 和核查记录，单列缺少的工艺依据。
+Confirm revision, units, body count and scope. Measure from actual end faces and functional datums. Verify units, inside and outside diameters and locations against the estimate. Keep full precision internally and display dimensions and net volume to two decimals, with volume in mm³. Use front, top and left-side views on one sheet, adding sections or true-shape details for cavities, stepped bores or angled holes as needed.
 
-## 先确定计量对象
-
-1. 确认源文件版本、单位、实体数和计量范围。装配要区分单件、每套用量与总体积。实体相交时单独核查重叠，不能用简单相加代替装配净体积。
-2. 按实际端面和功能基准测量。核对报价表中的数值、单位及内外径含义。保留全精度原值，图上尺寸和体积固定显示两位小数，体积用 mm³。
-3. 在主图布置第一角视图。对影响加工的内腔、阶梯孔或斜孔，补充真实剖面或真形详图。用最少且充分的尺寸交代特征。
-
-| 典型零件 | 主要核对项 |
+| 零件 · Part | 重点核实 · What to check |
 | --- | --- |
-| 回转件 | 两端面长度、内外径、台阶、孔深、接口和槽宽 |
-| 板件 | 外形、板厚、孔槽数量与定位、缺口、折弯方向和关键半径 |
-| 管件、杆件 | 实际端缘跨度、外径与壁厚、各弯曲段、端到端三维中心线长度 `L_c` |
-| 装配件 | 单件规格、重复数量、镜像差异和重叠情况 |
+| 回转件 · Turned parts | 两端面总长、内外径、台阶、孔深、接口、槽宽<br>Overall length between end faces, diameters, shoulders, depths, interfaces and groove widths |
+| 板件 · Plates | 外形、板厚、孔槽数量与定位、缺口、折弯方向、关键半径<br>Outline, thickness, hole and slot counts and positions, notches, bend direction and radii |
+| 管件与杆件 · Tubes and rods | 实际端缘跨度、外径、壁厚、各弯曲段和三维中心线长度 `L_c`<br>End-to-end extent, outside diameter, wall thickness, bends and 3D centerline length `L_c` |
+| 装配件 · Assemblies | 单件规格、每套用量、镜像差异、实体重叠和净体积<br>Part specifications, quantities per set, mirrored parts, overlapping solids and net volume |
 
-弯管应分别记录直段、圆弧和过渡段的中心线长度，并核对合计。生产下料还需要切边、变形和工艺补偿依据。折弯板缺少明确的展开条件时，保留待核项。材料或密度未提供时，只报告可验证的几何量。
+弯管应逐段核对直线、圆弧及过渡段的中心线长度。实际下料还要核实切边、成形变形和工艺补偿。折弯板缺少展开条件时留待确认。未提供材料或密度时只报告几何量，实体相交时单独核对重叠体积。
 
-## 出图前后检查
+Check the centerline length of each straight, arc and transition. Cut length also depends on trimming, forming and process allowances. Flag missing sheet-metal development inputs. Report only geometry if material or density is unknown. Account for overlap before totaling assembly volume.
 
-- 按[报价特征清单](../.agents/skills/mechanical-quote-essentials/references/quote-coverage.md)逐项核对，详细算法见[体积精度](../.agents/skills/gbt-mechanical-dimensioning/references/volume-accuracy.md)和[展开与真长](../.agents/skills/mechanical-quote-essentials/references/unfolding-and-length.md)。
-- 回读 DXF 尺寸的定义点、基准、方向、数值与显示。放大 PDF 检查引线落点和短尺寸避让，确认图上单位、比例和体积。
-- 列出缺失或冲突的依据、未完成的原生关联检查和原始警告。自动模式对可验证的等截面圆管、圆杆直段与圆弧计算中心线长度。复杂过渡、实际下料补偿及未能核实的剖面须另核。
+## 输出与复核 · Review the output
+
+按 `review.json` 中的 `sheet_count` 逐页查看主图和补页。回读 DXF 的定义点、基准、方向、数值与显示。放大 PDF 核对引线、短尺寸、纸面比例和体积。列出未剖孔、缺项、原始警告和未验证的原生关联，交工程师复核工序依据。
+
+Check all sheets listed by `sheet_count` in `review.json`. Reopen the DXF to verify definition points, datums, directions, measurements and displayed values. Zoom into the PDF to check leaders, short dimensions, print scale and volume. Report holes without sections, missing dimensions, original warnings and unverified CAD associations for engineering review.
+
+[报价特征清单 · Feature checklist](../.agents/skills/mechanical-quote-essentials/references/quote-coverage.md) · [体积精度 · Volume accuracy](../.agents/skills/gbt-mechanical-dimensioning/references/volume-accuracy.md) · [展开与真长 · Development and true length](../.agents/skills/mechanical-quote-essentials/references/unfolding-and-length.md)
+
+## 给助手的示例 · Example request
+
+> 读取本目录 AGENTS.md，按报价流程处理 input/part.stp。把三视图放在同一页，标出实际总长、影响报价的孔槽、内外径、壁厚、定位与净体积。管件另核对中心线长度。提供可编辑 DXF 和核查记录，列出缺失的工艺依据。
+>
+> Read AGENTS.md and process input/part.stp for quoting. Keep three views on one sheet and dimension the overall length, relevant holes and slots, diameters, wall thickness and locations. Include net volume and check tube centerline lengths. Provide editable DXF and review reports, listing missing process inputs.
