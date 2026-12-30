@@ -4,6 +4,10 @@
 
 ## 从 v3.0.1 升级 · Changes since v3.0.1
 
+1. **扩展了离线导入 SLDPRT**：支持单一可核实配置的 `.SLDPRT` 零件双路离线转换与交叉核验，通过后自动接续第一角三视图（需 Node.js 18+，无需 SolidWorks）。<br>**Expanded with offline SLDPRT import:** Supports dual-converter local import and cross-checking for single-configuration `.SLDPRT` parts before first-angle drafting (requires Node.js 18+, no SolidWorks).
+2. **修复并补全了剖视轮廓**：型腔补页与齿轮剖视按剖切后保留实体补全孔口可见轮廓线与相贯曲线，孔内留白并重读 DXF。<br>**Fixed section visibility:** Pocket and gear sections now project visible rim edges and intersection curves of the remaining solid, keeping openings unhatched with DXF verification.
+3. **修复并优化了单实体测量与冲突分流**：单实体无附加面的 STEP 排除独立点线后再测外形与定位；SLDPRT 标注冲突可将符合条件的尺寸移至同向附页，未消除冲突则停止交付。<br>**Improved solid measurements and conflict handling:** Single-solid STEP files without extra faces exclude stray points/wires before measuring; colliding SLDPRT dimensions can move to a same-view extra sheet, withholding delivery if conflicts persist.
+
 原来需要 STEP/STP 才能出图。现在也可以传入单一配置、能核实实体范围的 `.SLDPRT` 零件。两套转换器在本机分别生成 STEP，程序核对配置、实体数、体积、孔槽与几何边界。核对通过后保留选用的 STEP，再生成第一角三视图、必要的剖面和核查记录。
 
 Previously you needed STEP/STP. You can now submit a supported `.SLDPRT` part with a single configuration and identifiable solids. Two local converters each produce a STEP file. The toolkit checks the configuration, bodies, volumes, holes, slots and solid boundaries. After these checks pass, it keeps the selected STEP and generates first-angle views, sections where needed and review reports.

@@ -10,6 +10,15 @@ Generate first-angle front, top and left-side views from STEP/STP solids, with s
 
 ## v3.0.2 相比 v3.0.1 改了什么 · Changes since v3.0.1
 
+### 本版更新要点 · Highlights
+
+1. **扩展了专业版离线导入 SLDPRT 能力**：专业版现可直接读取支持的单配置 `.SLDPRT` 零件，经两套本地转换器交叉核对实体、体积与孔槽后自动生成第一角三视图（无需安装 SolidWorks，仅此入口需 Node.js 18+）；报价版继续保持 STEP/STP 流程。<br>**Expanded Professional with offline SLDPRT import:** Professional now reads supported single-configuration `.SLDPRT` parts through two local converters, cross-checks solids, volumes, holes, and slots, and drafts first-angle views without SolidWorks (Node.js 18+ required for this path only); Quoting keeps its STEP/STP workflow.
+2. **优化并修复了标注冲突处理与来源追踪**：SLDPRT 稿件发生引线或箭头冲突时，可将符合条件的直径、半径、槽尺寸移至同向附页并重读 DXF 核验，仍有冲突则阻断交付；同时修复 MCP 取消/超时残留并强制校验原件、转换报告与 STEP 哈希。<br>**Improved layout conflict handling and traceability:** Colliding eligible diameter, radius, and slot dimensions on SLDPRT drafts can move to a same-view supplementary sheet with DXF readback, withholding output if conflicts remain; MCP cancellation/timeout cleanup and source/report/STEP hash checks are enforced.
+3. **修复并补全了剖视保留实体轮廓**：修复部分型腔补页与齿轮剖视只画切面材料的问题，投影剖切后保留实体的可见孔口边与真实相贯线，并重开 DXF 核对。<br>**Fixed missing retained-solid edges in sections:** Pocket and gear sections now project visible rim edges and true intersection curves of the remaining solid and verify each DXF on readback.
+4. **修复并收严了单实体外形与基准测量**：单实体且无附加面的 STEP 排除实体外独立点线后再测外形与定位（并报告排除数量），避免辅助线框拉偏总尺寸；18 件公开 STEP 常规模式实绘尺寸由 455 增至 461，引线交叉由 28 对降至 23 对。<br>**Tightened single-solid overall size and datum measurements:** For single-solid STEP files without extra faces, isolated points and wires are excluded and reported before measuring; across 18 public STEP fixtures, standard Professional dimensions rose from 455 to 461 while leader crossings fell from 28 to 23 pairs.
+
+---
+
 **拿到一个 `.SLDPRT` 零件时**，v3.0.1 需要供图方先导出 STEP。现在可以把原件交给专业版。它用两套转换器分别读取同一份零件，检查配置、实体数量、体积、孔槽和几何差异。通过检查后，程序保留中间 STEP，再运行原有的三视图流程。全程无需安装 SolidWorks。
 
 **With v3.0.1, you needed a STEP export before drafting from a `.SLDPRT` part.** The Professional edition now reads the original part with two converters and checks its configuration, solid count, volume, holes, slots and geometry. After the checks pass, it saves the intermediate STEP and runs the existing drawing workflow. No SolidWorks installation is required.

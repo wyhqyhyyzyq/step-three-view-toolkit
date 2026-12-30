@@ -8,6 +8,15 @@ Generate first-angle front, top and left-side views from STEP/STP solids, with s
 
 ## Changes since v3.0.1
 
+### Highlights
+
+1. **Expanded Professional with offline SLDPRT import:** Professional now reads supported single-configuration `.SLDPRT` parts through two local converters, cross-checks solids, volumes, holes, and slots, and generates first-angle drawings without SolidWorks (Node.js 18+ required for this path only); Quoting retains its STEP/STP workflow.
+2. **Improved layout conflict handling and traceability:** When SLDPRT annotations collide, eligible diameter, radius, and slot dimensions can move to a same-view supplementary sheet with DXF readback, withholding output if any detected conflict remains; MCP cancellation/timeout cleanup and source/report/STEP hash checks are enforced.
+3. **Fixed missing retained-solid edges in sections:** Pocket and gear sections now project visible opening edges and true intersection curves of the remaining solid and verify each DXF on readback.
+4. **Tightened single-solid overall size and datum measurements:** For single-solid STEP files without extra faces, isolated points and wires outside the solid are excluded and reported before measuring; across 18 public STEP fixtures, standard Professional dimensions rose from 455 to 461 while leader crossings fell from 28 to 23 pairs.
+
+---
+
 **With v3.0.1, you needed a STEP export before drafting from a `.SLDPRT` part.** The Professional edition now reads the original part with two converters and checks its configuration, solid count, volume, holes, slots and geometry. After the checks pass, it saves the intermediate STEP and runs the existing drawing workflow. No SolidWorks installation is required.
 
 | Input | v3.0.1 | v3.0.2 |

@@ -4,6 +4,10 @@
 
 ## 从 v3.0.1 升级 · Changes since v3.0.1
 
+1. **保持 STEP/STP 轻量工作流**：报价版不含 SLDPRT 转换器，全程无需 Node.js。<br>**Retained lightweight STEP/STP workflow:** Quoting excludes SLDPRT converters and does not require Node.js.
+2. **修复并补全了剖视轮廓**：型腔补页与齿轮剖视按剖切后保留实体补全孔口可见轮廓线，孔内留白。<br>**Fixed section visibility:** Pocket and gear sections now project visible rim edges of the remaining solid while keeping openings unhatched.
+3. **修复了单实体外接点线测偏问题**：单实体无附加面的 STEP 排除独立点线后再测外形并报告排除数量，旧图使用了辅助几何时请重核外形与定位。<br>**Fixed stray wire/point bias on single solids:** Single-solid STEP files without extra faces exclude isolated points and wires before measuring and report excluded counts; recheck older drawings made from such files.
+
 报价版继续从 STEP/STP 生成第一角三视图。本版不包含 SLDPRT 转换器，无需 Node.js。收到原始零件时，先向供图方索取所需配置的 STEP，或使用专业版核验转换。
 
 The Quoting edition continues to produce first-angle views from STEP/STP. It ships without SLDPRT converters and does not require Node.js. If you receive a native part, request the correct STEP configuration or use the Professional edition to check and convert it.
