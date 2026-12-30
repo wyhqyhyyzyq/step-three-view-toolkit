@@ -42,6 +42,7 @@ def brief(result):
             "job",
             "source",
             "source_sha256",
+            "conversion",
             "mode",
             "draft_state",
             "gap_count",
@@ -87,6 +88,22 @@ def brief(result):
     totals = Counter(map(category, result["coverage_gaps"]))
     out["checks"] = {k: {"count": totals[k], "action": text} for k, text in CHECKS.items() if totals[k]}
     return out
+
+
+def verify_conversion(workspace, conversion, geometry_sha):
+    """Keep the original, conversion report and exact STEP used for projection together."""
+    if not isinstance(conversion, dict) or conversion.get("step_sha256") != geometry_sha:
+        raise ValueError("转换 STEP 与投影几何来源不符。")
+    for key in ("source", "step", "report"):
+        name = conversion.get(key)
+        if not isinstance(name, str) or not name or ":" in name or name.startswith(("/", "\\")):
+            raise ValueError("转换记录缺少文件路径。")
+        path = workspace / name
+        if ".." in path.parts or not path.is_relative_to(workspace) or path.resolve() != path or not path.is_file():
+            raise ValueError(f"原件或转换记录路径无效 {name}。")
+        with path.open("rb") as stream:
+            if hashlib.file_digest(stream, "sha256").hexdigest() != conversion.get(key + "_sha256"):
+                raise ValueError(f"原件或转换文件已变更 {name}，请重新生成。")
 
 
 def load_auto(workspace, job):
@@ -162,6 +179,8 @@ def load_auto(workspace, job):
                 raise ValueError(f"任务文件已变更 {name}，需重新生成。")
     if json.loads(artifact("geometry.json").read_bytes()).get("sha256") != report["source_sha256"]:
         raise ValueError("投影几何与源文件不一致。")
+    if "conversion" in report:
+        verify_conversion(workspace, report["conversion"], report["source_sha256"])
     return path, report, result
 
 
@@ -175,6 +194,8 @@ def inspect_job(workspace, job, feature=None, offset=0, limit=10, check=None):
         k: report[k]
         for k in ("source_sha256", "draft_state", "status", "manual_review_required", "warnings")
     }
+    if "conversion" in report:
+        out["conversion"] = report["conversion"]
 
     def page(rows):
         stop = offset + limit
