@@ -4,12 +4,15 @@ from __future__ import annotations
 import argparse
 import json
 import logging
+from functools import partial
 from pathlib import Path
 from typing import Annotated, Literal
 
+import anyio
 from mcp.server.fastmcp import FastMCP
 from mcp.types import ToolAnnotations
 from project import (
+    JOB_TIMEOUT,
     default_mode,
     hole_section,
     run_job,
@@ -73,7 +76,7 @@ def projection_dir(value: str) -> Path:
 
 
 @server.tool(annotations=WRITE)
-def cad_auto_three_view(
+async def cad_auto_three_view(
     source: str,
     mode: Literal["quote", "professional"] | None = None,
     front: Vector | None = None,
@@ -81,9 +84,23 @@ def cad_auto_three_view(
     gear: GearSpec | None = None,
     assist: bool = False,
 ) -> dict:
-    """自动第一角审图稿。assist=True 自动补排、补过轴附图并只返回核查摘要。gear 仅用已确认参数。partial 有缺项，所有状态均需审图。"""
+    """自动第一角审图稿。接受 STEP/STP。SLDPRT 仅限专业版 professional，先核对 conversion 报告。assist=True 自动补排、补过轴附图并只返回核查摘要。gear 仅用已确认参数。partial 有缺项，所有状态均需审图。"""
     data = GearSpec.model_validate(gear).model_dump(exclude_none=True) if gear is not None else None
-    return step(WORKSPACE, source, mode or default_mode(), front, right, LIBS, gear=data, assist=assist)
+    run = partial(step, WORKSPACE, source, mode or default_mode(), front, right, LIBS, gear=data, assist=assist)
+    if Path(source).suffix.lower() != ".sldprt":
+        return run()
+    # Leave stdio free to dispatch notifications/cancelled. Never abandon
+    # a thread that might still own a worker or publish files after cancellation.
+    try:
+        with anyio.fail_after(JOB_TIMEOUT):
+            try:
+                return await anyio.to_thread.run_sync(partial(run, checkpoint=anyio.from_thread.check_cancelled))
+            finally:
+                # The responder may have sent a cancellation while the worker
+                # was unwinding. Never send a second error/result in that case.
+                await anyio.lowlevel.checkpoint_if_cancelled()
+    except TimeoutError as exc:
+        raise ValueError("SLDPRT 转换和出图总时限已到，本次结果未发布。") from exc
 
 
 @server.tool(annotations=READ)

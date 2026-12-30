@@ -69,6 +69,43 @@ def drawing(stop, scale=1, horizontal=False):
 
 
 class SupplementTests(unittest.TestCase):
+    def test_displaced_seat_uses_only_a_matching_section_member(self):
+        from section_visibility import verify_walls
+
+        page = drawing(240)
+        doc = page.select.doc
+        model = doc.modelspace()
+        doc.layers.new("SECTION")
+        walls = [
+            model.add_line((x, y), (x, z), dxfattribs={"layer": "SECTION"}).dxf.handle
+            for x, y, z in ((310, 170, 182), (326, 182, 170), (313, 150, 170), (323, 170, 150))
+        ]
+        seat = dict(cylinder_face=17, walls=walls[:2], diameter_mm=16, ends_3d=[[318, 170, 0], [318, 182, 0]])
+        bore = dict(cylinder_face=20, walls=walls[2:], diameter_mm=10, ends_3d=[[318, 150, 0], [318, 170, 0]])
+        section = dict(id="C-C", parent="front", kind="section_view", outline=walls, offset_mm=[0, 0],
+                       screen_right=[1, 0, 0], screen_up=[0, 1, 0], normal_toward_viewer=[0, 0, 1],
+                       origin_3d=[0, 0, 0], bores=[dict(hole="holes/1", parts=[seat, bore])])
+        page.sections = [section]
+        page.layout = Layout(doc, 1, {"section_C": (300, 150, 336, 182)})
+        spec = dict(view="section_A", kind="horizontal", feature="holes/0 沉孔直径",
+                    true_diameter=True, counterbore=True, expected_mm=16, depth_mm=12,
+                    witness_id="holes/0", sources=["holes/0", "holes/1"], count=2, cylinder_face=3,
+                    edge_a="BAD1", edge_b="BAD2", point_a="start", point_b="end", sides=[1, -1])
+        for bad in (dict(sources=["holes/0", "holes/2"]), dict(depth_mm=12.001), dict(expected_mm=16.001)):
+            self.assertFalse(page.place({**spec, **bad}))
+        self.assertFalse(page.items)
+        self.assertTrue(page.place(spec))
+        item, = page.items
+        with TemporaryDirectory() as temp:
+            path = Path(temp) / "seat.dxf"
+            doc.saveas(path)
+            saved = ezdxf.readfile(path)
+        verify_walls(saved, section)
+        verify(saved, item)
+        self.assertEqual(item["displayed"], ["2×⌴Ø16.00 ↧ 12.00"])
+        self.assertEqual((item["view"], item["witness_id"], item["cylinder_face"]), ("section_C", "holes/1", 17))
+        self.assertEqual([item["edge_a"], item["edge_b"]], walls[:2])
+
     def replay(self, stop, scale=1, horizontal=False):
         main, extra = (drawing(limit, scale, horizontal) for limit in (202, stop))
         expected = main.select.items.copy()

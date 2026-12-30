@@ -131,7 +131,8 @@ def same_round(a, b):
     )
 
 
-def draw_rear(model, cut, edges, offset, curves):
+def rear_curves(cut, edges):
+    """Plan the noncoincident part of the retained projection before emitting DXF."""
     spans = [(a, b) for _, a, b in edges]
     arcs = []
     for region in cut.regions:
@@ -142,19 +143,49 @@ def draw_rear(model, cut, edges, offset, curves):
                     if kind == "arc":
                         arc.update(start_angle=data[2], end_angle=data[3])
                     arcs.append(arc)
-    handles = []
-    for c in curves:
+    for c in cut.rear:
         if c["type"] == "line":
             for a, b in uncovered(*c["points"], spans):
-                edge = model.add_line(a + offset, b + offset, dxfattribs={"layer": "SECTION"})
-                handles.append(edge.dxf.handle)
+                yield {"type": "line", "points": (a, b)}
                 spans.append((a, b))
         elif not any(same_round(c, other) for other in arcs):
-            edge = draw_curve(model, c, "SECTION")
-            edge.translate(*offset, 0)
-            handles.append(edge.dxf.handle)
+            yield c
             arcs.append(c)
+
+
+def draw_rear(model, curves, offset):
+    handles = []
+    for curve in curves:
+        edge = draw_curve(model, curve, "SECTION")
+        edge.translate(*offset, 0)
+        handles.append(edge.dxf.handle)
     return handles
+
+
+def verify_rear(doc, handles, expected, offset):
+    """Compare saved primitives to the projected spans, including intersection samples."""
+    if len(handles) != len(expected):
+        raise ValueError("剖视后方可见边数量不符。")
+    for handle, curve in zip(handles, expected, strict=True):
+        edge = doc.entitydb.get(handle)
+        kind = curve["type"]
+        if (edge is None or edge.dxftype() != ("LWPOLYLINE" if kind == "polyline" else kind.upper())
+                or edge.dxf.invisible or edge.dxf.linetype.upper() != "BYLAYER"):
+            raise ValueError("剖视后方可见边丢失或线型不符。")
+        if kind == "polyline" and (edge.closed or edge.has_arc):
+            raise ValueError("剖视后方投影折线出现额外闭合边或圆弧。")
+        if "points" in curve:
+            pts = [edge.dxf.start, edge.dxf.end] if kind == "line" else list(edge.vertices())
+            if len(pts) != len(curve["points"]) or any(
+                Vec2(p).distance(q + offset) > TOL for p, q in zip(pts, curve["points"], strict=True)
+            ):
+                raise ValueError("剖视后方可见边与保留实体投影不符。")
+        else:
+            saved = {"type": kind, "center": Vec2(edge.dxf.center) - offset, "radius": edge.dxf.radius}
+            if kind == "arc":
+                saved.update(start_angle=edge.dxf.start_angle, end_angle=edge.dxf.end_angle)
+            if not same_round(curve, saved):
+                raise ValueError("剖视后方可见圆弧与保留实体投影不符。")
 
 
 def side_profile(view, proof):
@@ -310,9 +341,14 @@ def verify_visibility(doc, views, report, sections):
                 if doc.entitydb[h].dxf.layer != expected:
                     raise ValueError(f"投影边 {h} 可见性与核查记录不符。")
     for s in sections:
+        if s["kind"] not in ("section_view", "local_section"):
+            raise ValueError("缺少保留实体投影，不能按完整剖视图验收。")
         verify_walls(doc, s)
+        section_view = views.get("section_" + s["id"][0])
+        if section_view is not None:
+            verify_rear(doc, s["rear_visible"], section_view.rear_curves, section_view.origin)
         for h in s["outline"] + s.get("rear_visible", []):
-            if doc.entitydb[h].dxf.layer != "SECTION":
+            if h not in doc.entitydb or doc.entitydb[h].dxf.layer != "SECTION":
                 raise ValueError("剖视可见轮廓缺失。")
         parent = views[s["parent"]]
         if s["kind"] == "local_section":

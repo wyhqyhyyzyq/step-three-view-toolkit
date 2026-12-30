@@ -104,7 +104,10 @@ def local_cut(shape, faces, select, view, row, size):
     center = offset - view.origin
     interior = Polygon([tuple(pt) for pt in window]).buffer(-5 * TOL)
     try:
-        for c in retained_edges(shape, cut, size):
+        curves = retained_edges(shape, cut, size)
+        if not curves:
+            return None
+        for c in curves:
             if c["type"] != "line":
                 return None
             a, b = c["points"]

@@ -10,7 +10,7 @@ import ezdxf
 import gear_drawing
 import gear_geometry
 import project_step
-from annotation import create, verify
+from annotation import TOL, create, display_mm, verify
 from compact import aligned_plan, connect_centers, symmetry_plan, verify_derived
 from cut_regions import verify_hatches
 from ezdxf.math import Vec3
@@ -47,7 +47,7 @@ from recognition import (
 )
 from section_choice import measured_counterbores
 from section_visibility import simplify, verify_visibility
-from sections import additional_cuts, draw_sections, mark_local_bores, plan_sections
+from sections import additional_cuts, depth_label, draw_sections, mark_local_bores, plan_sections
 from selection import Selection, View, alternatives, hole_center
 from thread_views import drawing_shape, has_side_view, thread_marks, verify_threads
 from witness_choices import axial_planes, check_curve_spans
@@ -106,7 +106,45 @@ class Supplement:
             and spec["feature"].startswith(("holes/", "slots/", "fillets/"))
         )
 
+    def place_seat(self, spec):
+        """Retry a blocked counterbore on another through-axis member of the same group."""
+        doc = self.select.doc
+        j = int(spec["kind"] == "vertical")
+        for section in self.sections:
+            axis = Vec3(section["screen_right" if j else "screen_up"])
+            for proof in section["bores"]:
+                if proof["hole"] not in spec["sources"] or len(proof["parts"]) != 2:
+                    continue
+                seat, bore = proof["parts"]
+                a, b = map(Vec3, seat["ends_3d"])
+                depth = a.distance(b)
+                diameter = seat["diameter_mm"]
+                if (diameter <= bore["diameter_mm"] or abs(abs((b - a).dot(axis)) - depth) > TOL
+                        or abs(diameter - spec["expected_mm"]) > TOL or abs(depth - spec["depth_mm"]) > TOL
+                        or display_mm(diameter) != display_mm(spec["expected_mm"])
+                        or display_mm(depth) != display_mm(spec["depth_mm"])):
+                    continue
+                # Use the opening end, away from the narrower bore, on both walls.
+                c, d = map(Vec3, bore["ends_3d"])
+                side = 1 if (a.lerp(b) - c.lerp(d)).dot(axis) > 0 else -1
+                target = dict(spec, view="section_" + section["id"][0], sides=[side, -side],
+                              cylinder_face=seat["cylinder_face"], witness_id=proof["hole"])
+                for key, handle in zip("ab", seat["walls"], strict=True):
+                    wall = doc.entitydb[handle].dxf
+                    target["edge_" + key] = handle
+                    target["point_" + key] = "start" if side * (wall.start[1 - j] - wall.end[1 - j]) > 0 else "end"
+                if not depth_label(doc, target, depth, True):
+                    return False
+                item = self.layout.place(doc, target, refine=True)
+                if item:
+                    verify(doc, item)
+                    self.items.append(item)
+                    return True
+        return False
+
     def place(self, spec):
+        if spec.get("true_diameter") and spec.get("counterbore") and spec.get("count", 1) > 1:
+            return self.place_seat(spec)
         if not self.accepts(spec):
             return False
         choices = (spec, *alternatives(spec, self.select.views))
@@ -642,6 +680,8 @@ def build_draft(req, stage, sha, loaded, faces, gear, gear_issue):
         project(source, stage, dirs, loaded=loaded, raw_threads=True)
         geo = read(stage / "geometry.json")
     geo.update(path=path, choice=choice, thread_conventions=threads)
+    if req.get("sldprt"):
+        geo["source_format"] = "SLDPRT"
     if gear:
         geo["gear"] = gear.data
     write(stage / "geometry.json", geo)
@@ -661,6 +701,9 @@ def build_draft(req, stage, sha, loaded, faces, gear, gear_issue):
     select.threads = threads
     gaps = select.gaps
     notices = [info["warning"] for info in tools.values() if "warning" in info]
+    supplementary = volumes[0].get("supplementary_geometry")
+    if supplementary:
+        notices.append(project_step.supplementary_warning(supplementary))
     gaps.extend(notices)
     if gear_issue:
         gaps.append(gear_issue)
@@ -723,13 +766,23 @@ def build_draft(req, stage, sha, loaded, faces, gear, gear_issue):
                 from assist import finish_placements
 
                 main = Supplement(select, meta, sections + local, prepared[0], prepared[1])
-                focus = finish_placements(stage, main, page, pending_detail, missing, recovered, crossings)
+                # Removing free STEP geometry can shift the dimension lanes.
+                # Reuse the same-view trial with its witness and collision checks.
+                separate = req.get("sldprt") or (supplementary and supplementary["solid_only"])
+                focus = finish_placements(stage, main, page, pending_detail, missing, recovered, crossings,
+                                          imported_derived=prepared[2] if separate else None)
             items, derived_count = save_draft(select, meta, sections + local, stage, *prepared, crossings=crossings)
             extra = save_extra(select, stage, folder, page, crossings=crossings) if page else None
             if pending_detail:
                 from assist import save_detail
 
                 detail = save_detail(select, stage, Path(tmp_detail), pending_detail, crossings)
+    if req.get("sldprt") and crossings:
+        write(stage / "layout_conflicts.json", {
+            "status": "rejected", "source_sha256": sha, "conflicts": crossings, "coverage_gaps": gaps,
+            "manual_review_required": True, "review_required": True, "warnings": [NATIVE_REVIEW, *notices],
+        })
+        raise ValueError("SLDPRT 标注冲突未消除，本次图纸未发布。")
     if single and not path and not gear:
         all_items = items.copy()
         for label, info in (("supplement", extra), ("focus", focus), ("detail", detail)):
@@ -790,6 +843,8 @@ def build_draft(req, stage, sha, loaded, faces, gear, gear_issue):
         "manual_review_required": True,
         "warnings": [NATIVE_REVIEW, *notices],
     }
+    if supplementary:
+        summary["supplementary_geometry"] = supplementary
     if focus or recovered is not None:
         summary["focus_dimension_count"] = focus["dimension_count"] if focus else 0
     if focus:

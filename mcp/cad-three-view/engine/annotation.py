@@ -19,6 +19,14 @@ def on_arc(edge, deg):
     return (deg - start) % 360 <= span + 1e-7 or (start - deg) % 360 < 1e-7
 
 
+def slot_semicircle(edge):
+    """Compare the end of the sweep to a half-turn in model millimetres."""
+    if edge.dxftype() != "ARC" or edge.dxf.radius <= TOL:
+        return False
+    sweep = (edge.dxf.end_angle - edge.dxf.start_angle) % 360
+    return abs(math.radians(sweep - 180)) * edge.dxf.radius <= TOL
+
+
 def witness(edge, which, pair=None):
     kind = edge.dxftype()
     if kind == "LWPOLYLINE" and isinstance(which, str) and which.startswith("vertex:"):
@@ -526,8 +534,7 @@ def verify_features(doc, record, kind, measured):
         for h in record["slot_ends"]:
             arc = doc.entitydb[h]
             if (
-                arc.dxftype() != "ARC"
-                or abs((arc.dxf.end_angle - arc.dxf.start_angle) % 360 - 180) > TOL
+                not slot_semicircle(arc)
                 or abs(arc.dxf.radius * (1 if kind == "radius" else 2) - measured) > TOL
             ):
                 raise ValueError("槽宽与两个端部半圆的投影不符。")

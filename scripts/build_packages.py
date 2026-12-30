@@ -13,16 +13,26 @@ from urllib.parse import quote, unquote, urlsplit
 
 ROOT = Path(__file__).resolve().parents[1]
 DIST = ROOT / "dist"
-BLOB = "https://github.com/wyhqyhyyzyq/step-three-view-toolkit/blob/v3.0.1/"
+BLOB = "https://github.com/wyhqyhyyzyq/step-three-view-toolkit/blob/v3.0.2/"
 INCLUDE = {
     "AGENTS.md", "README.md", "三视图.ps1", "capabilities.yaml", "requirements-vision.txt",
     "docs/使用指南.md", "docs/技能与来源.md", "docs/更新记录.md",
     # Source hashes and current measurements are inputs to scripts/public_examples.py.
-    "docs/verification.json", "docs/v3.0.1/verification.json",
+    "docs/verification.json", "docs/v3.0.2/verification.json",
 }
 EDITIONS = {
     "quote": ("报价三视图", "mechanical-quote-essentials"),
     "professional": ("专业三视图", "gbt-precision-drawing"),
+}
+SLDPRT_DOC = "专业三视图/SLDPRT.md"
+SLDPRT_ROOT = "extras/sldprt/"
+SLDPRT_REQUIRED = {
+    SLDPRT_ROOT + name for name in (
+        "sldprt_import.py", "sldprt_source.py", "sldprt_geometry.py", "sldprt_worker.py",
+        "native.js", "sldprt_vendor/SHA256SUMS", "sldprt_vendor/README.md",
+        "sldprt_vendor/solidworks-converters/LICENSE", "sldprt_vendor/solidworks-converters/NOTICE",
+        "sldprt_vendor/sldprt2step/LICENSE", "sldprt_vendor/sldprt2step/NOTICE",
+    )
 }
 
 
@@ -58,12 +68,17 @@ def package_files(edition, tracked):
     tracked = set(tracked)
     required = INCLUDE | {f"{title}/README.md", f".agents/skills/{skill}/SKILL.md",
                           "mcp/cad-three-view/project.py", "mcp/cad-three-view/requirements-cli.txt"}
+    if edition == "professional":
+        required.update(SLDPRT_REQUIRED, {SLDPRT_DOC})
     if required - tracked:
         raise ValueError(f"缺少应纳入 Git 的文件 {sorted(required - tracked)}")
     files = {}
     for name in sorted(tracked):
-        if name not in INCLUDE and not name.startswith((".agents/skills/", "mcp/cad-three-view/",
-                                                        "extras/", "licenses/", "scripts/")):
+        if name == SLDPRT_DOC or name.startswith(SLDPRT_ROOT):
+            if edition != "professional":
+                continue
+        elif name not in INCLUDE and not name.startswith((".agents/skills/", "mcp/cad-three-view/",
+                                                          "extras/", "licenses/", "scripts/")):
             continue
         if name.startswith(f".agents/skills/{other}/") or name == "scripts/build_packages.py":
             continue
@@ -93,6 +108,12 @@ def package_files(edition, tracked):
     for name, data in files.items():
         if name.endswith(".md"):
             files[name] = document_links(name, data, files, tracked)
+    if edition == "professional":
+        vendor = SLDPRT_ROOT + "sldprt_vendor/"
+        bundled = {name.removeprefix(vendor): data for name, data in files.items()
+                   if name.startswith(vendor) and "/" in name.removeprefix(vendor)}
+        if checksums(bundled) != files[vendor + "SHA256SUMS"]:
+            raise ValueError("专业版 SLDPRT 转换库与固定清单不一致。")
     files["SHA256SUMS.txt"] = checksums(files)
     return files
 

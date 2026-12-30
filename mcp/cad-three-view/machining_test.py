@@ -9,6 +9,7 @@ from types import SimpleNamespace
 from unittest.mock import patch
 
 import ezdxf
+from ezdxf.math import Vec2, Vec3
 from OCP.BRepPrimAPI import BRepPrimAPI_MakeCone
 from OCP.gp import gp_Ax2, gp_Dir, gp_Pnt
 from test_models import box, chamfered_plate, cut, cylinder, four_rows, fuse, rotate, save
@@ -19,7 +20,7 @@ from annotation import create, verify, witness
 from automatic import auto_job, reconcile_features
 from job import detail_scale, draw_frame, read
 from recognition import advise
-from section_visibility import verify_walls
+from section_visibility import uncovered, verify_walls
 from thread_views import verify_threads
 
 
@@ -53,6 +54,106 @@ class DrawingWitnesses(unittest.TestCase):
                 self.assertEqual(scale(100, 164 + delta, 30), expected)
         self.assertEqual(scale(71.5 + 0.4e-6, 50, 30), 2)
         self.assertEqual(scale(71.5 + 0.6e-6, 50, 30), 1)
+
+    def test_slot_semicircle_error_in_mm(self):
+        from annotation import TOL, verify_features
+        from selection import Selection
+
+        for radius in (0.5, 9.525, 100):
+            doc = ezdxf.new()
+            model = doc.modelspace()
+            left = model.add_arc((0, 0), radius, 90, 270)
+            right = model.add_arc((20, 0), radius, 270, 90)
+            view = SimpleNamespace(name="front", scale=1, point=Vec2, arcs=[left, right])
+            params = dict(end_lo=(-radius, 0), end_hi=(20 + radius, 0), length=20 + 2 * radius,
+                          width=2 * radius, d_lo=0, d_hi=5)
+            row = {"id": "slots/0", "parameters": params}
+            record = {"slot_ends": [left.dxf.handle, right.dxf.handle]}
+            for factor in (-1.01, -0.99, 0.99, 1.01):
+                left.dxf.start_angle = 90 + math.degrees(factor * TOL / radius)
+                with self.subTest(radius=radius, factor=factor), patch("selection.measured_slot", return_value=row):
+                    selection = Selection(doc, {"front": view}, {})
+                    self.assertEqual(selection.slot(row, []), abs(factor) < 1)
+                    if abs(factor) < 1:
+                        verify_features(doc, record, "vertical", 2 * radius)
+                    else:
+                        with self.assertRaisesRegex(ValueError, "半圆"):
+                            verify_features(doc, record, "vertical", 2 * radius)
+
+    def test_slot_width_requires_both_poles_on_one_end(self):
+        from annotation import TOL
+        from selection import Selection
+
+        r = 9.525
+        angle = math.degrees(TOL / r)
+        # Start trim on the low end, start/end trim on the high end, width witness.
+        cases = [(0, 0, 0, 1), (0.99, 0, 0, 1), (0, 0.99, 0, 0), (0, 0, 0.99, 0),
+                 (0.99, 0.99, 0, None), (0.99, 0, 0.99, None), (0, -0.99, 0, 1),
+                 (0, 1.01, 0, "reject"), (0, 0, -1.01, "reject")]
+        for vertical in (False, True):
+            u = Vec2(0, 1) if vertical else Vec2(1, 0)
+            origin = Vec2(100, 100)
+            start = 0 if vertical else 270
+            opposite = (start + 180) % 360
+            params = dict(end_lo=origin - u * r, end_hi=origin + u * (20 + r),
+                          length=20 + 2 * r, width=2 * r, d_lo=0, d_hi=5)
+            row = {"id": "slots/0", "parameters": params}
+            for low, high, end, expected in cases:
+                with self.subTest(vertical=vertical, low=low, high=high, end=end):
+                    doc = ezdxf.new("R2018")
+                    draw_frame(doc, {"sha256": "0" * 64, "net_volume_mm3": 0}, 1, True)
+                    model = doc.modelspace()
+                    arcs = [model.add_arc(origin, r, opposite + low * angle, start),
+                            model.add_arc(origin + 20 * u, r, start + high * angle, opposite - end * angle)]
+                    view = SimpleNamespace(name="front", scale=1, point=Vec2, arcs=arcs)
+                    sel = Selection(doc, {"front": view}, {})
+                    with patch("selection.measured_slot", return_value=row):
+                        self.assertEqual(sel.slot(row, []), expected != "reject")
+                    if expected == "reject":
+                        self.assertFalse(sel.items)
+                        continue
+                    self.assertEqual(sel.items[0]["feature"], "slots/0 槽长")
+                    self.assertEqual(len(sel.located["front"]), 1)
+                    if expected is None:
+                        self.assertEqual(len(sel.items), 1)
+                        self.assertEqual(sel.gaps, ["slots/0 槽宽 缺少可见几何引用"])
+                        continue
+                    width = sel.items[1]
+                    handle = arcs[expected].dxf.handle
+                    self.assertEqual((width["edge_a"], width["edge_b"]), (handle, handle))
+                    width["paper_at_mm"] = [150, 150]
+                    width["dimension_handle"] = create(doc, width, 1).dxf.handle
+                    with TemporaryDirectory() as tmp:
+                        path = Path(tmp) / "slot.dxf"
+                        doc.saveas(path)
+                        saved = ezdxf.readfile(path)
+                    verify(saved, width)
+                    self.assertEqual(width["displayed"], ["19.05"])
+                    # Shift a valid half-turn off one pole without changing its radius or span.
+                    ref = saved.entitydb[handle].dxf
+                    ref.start_angle += 2 * angle
+                    ref.end_angle += 2 * angle
+                    with self.assertRaisesRegex(ValueError, "参考点"):
+                        verify(saved, width)
+
+    def test_intersection_polyline_after_save(self):
+        from section_visibility import draw_rear, verify_rear
+
+        doc = ezdxf.new("R2018")
+        offset = Vec2(304, 59)
+        points = [Vec2(13, 32), Vec2(18, 40 - math.sqrt(39)), Vec2(23, 32)]
+        curves = [{"type": "polyline", "points": points}]
+        good, chord, bulge = [draw_rear(doc.modelspace(), curves, offset) for _ in range(3)]
+        doc.entitydb[chord[0]].closed = True
+        doc.entitydb[bulge[0]][0] = (*(points[0] + offset), 0, 0, 0.5)
+        with TemporaryDirectory() as tmp:
+            path = Path(tmp) / "intersection.dxf"
+            doc.saveas(path)
+            saved = ezdxf.readfile(path)
+        verify_rear(saved, good, curves, offset)
+        for name, handles in (("chord", chord), ("bulge", bulge)):
+            with self.subTest(name=name), self.assertRaisesRegex(ValueError, "后方"):
+                verify_rear(saved, handles, curves, offset)
 
     def test_half_angle_and_polyline_extreme_after_save(self):
         doc = ezdxf.new("R2018")
@@ -271,13 +372,142 @@ class MachinedFeatures(unittest.TestCase):
             self.assertEqual(sec["id"] + "/" + bore["hole"] in reasons, simple)
             part, = bore["parts"]
             self.assertEqual(dim["cylinder_face"], part["cylinder_face"])
+            self.assertEqual(sec["kind"], "section_view")
+            self.assertTrue(sec["rear_visible"])
             verify_walls(self.supplement, sec)
+            if not simple:
+                # Ø10 enters along Y and meets the Ø16 cross bore. The far rim
+                # is a curve, not a line joining the two cut walls at Y=32.
+                offset = Vec2(sec["offset_mm"])
+
+                def zy(point):
+                    p = Vec2(point) - offset
+                    return Vec2(*(sec["origin_3d"][i] + p.x * sec["screen_right"][i]
+                                  + p.y * sec["screen_up"][i] for i in (2, 1)))
+
+                rear = [self.supplement.entitydb[h] for h in sec["rear_visible"]]
+                lines = [(zy(e.dxf.start), zy(e.dxf.end)) for e in rear if e.dxftype() == "LINE"]
+                self.assertFalse(uncovered(Vec2(13, 0), Vec2(23, 0), lines))
+                self.assertTrue(uncovered(Vec2(13, 32), Vec2(23, 32), lines))
+                curves = [[zy(p) for p in e.vertices()] for e in rear if e.dxftype() == "LWPOLYLINE"]
+                arc, = [pts for pts in curves if abs(pts[0].y - 32) < 1e-6 and abs(pts[-1].y - 32) < 1e-6]
+                self.assertAlmostEqual(abs(arc[0].x - arc[-1].x), 10)
+                self.assertAlmostEqual(max(v.y for v in arc), 40 - math.sqrt(8**2 - 5**2), places=5)
             edge = self.supplement.entitydb[part["walls"][0]]
             original = edge.dxf.end
             edge.dxf.end = original + (0.1, 0, 0)
             with self.assertRaisesRegex(ValueError, "断面两侧孔壁或孔深"):
                 verify_walls(self.supplement, sec)
             edge.dxf.end = original
+
+    def test_retained_projection_excludes_loose_step_edges(self):
+        from OCP.BRep import BRep_Builder
+        from OCP.BRepBuilderAPI import BRepBuilderAPI_MakeEdge, BRepBuilderAPI_MakeVertex
+        from OCP.STEPControl import STEPControl_Reader
+        from OCP.TopAbs import TopAbs_EDGE, TopAbs_FACE, TopAbs_SOLID
+        from OCP.TopExp import TopExp_Explorer
+        from OCP.TopoDS import TopoDS_Compound
+        from project_step import digest, project_views, projected_curves, read_step, shapes, view_directions
+        from section_visibility import retained_edges
+
+        builder, part = BRep_Builder(), TopoDS_Compound()
+        builder.MakeCompound(part)
+        builder.Add(part, cut(box(30, 20, 10), cylinder(15, 10, -1, 3, 12)))
+        # Behind the plane, above the part. This curve has no supporting face.
+        builder.Add(part, BRepBuilderAPI_MakeEdge(gp_Pnt(15, 18, 12), gp_Pnt(15, 18, 19)).Edge())
+        builder.Add(part, BRepBuilderAPI_MakeVertex(gp_Pnt(80, 60, 50)).Vertex())
+        with TemporaryDirectory() as tmp:
+            path = Path(tmp) / "wire.step"
+            save(part, path)
+            sha = digest(path)
+            reader = STEPControl_Reader()
+            reader.ReadFile(str(path))
+            reader.TransferRoots()
+            raw = reader.OneShape()
+            self.assertTrue(TopExp_Explorer(raw, TopAbs_EDGE, TopAbs_FACE).More())
+            solid, = shapes(raw, TopAbs_SOLID)
+            shape, _, bodies = read_step(path)
+            dirs = view_directions((0, -1, 0), (1, 0, 0))
+            expected = {d: projected_curves(solid, *d) for d in dirs.values()}
+            for workers in (0, 2):
+                with self.subTest(workers=workers):
+                    self.assertEqual(project_views(path, sha, shape, dirs, {}, workers), expected)
+            plane = SimpleNamespace(origin=Vec3(0, 10, 0), x=Vec3(1, 0, 0), y=Vec3(0, 0, 1))
+            self.assertCountEqual(retained_edges(shape, plane, 128), retained_edges(solid, plane, 128))
+            self.assertEqual(digest(path), sha)
+            self.assertEqual(bodies[0]["supplementary_geometry"], {
+                "independent_edges": 1, "isolated_vertices": 1, "extra_faces": 0, "solid_only": True,
+            })
+
+        self.draw(part, "professional")
+        self.assertEqual(self.report["supplementary_geometry"], bodies[0]["supplementary_geometry"])
+        self.assertTrue(any("独立边" in line for line in self.report["coverage_gaps"]))
+        spans = [i["displayed"][0] for i in self.items if i["feature"].startswith("外形 ")]
+        self.assertCountEqual(spans, ["30.00", "20.00", "10.00"])
+
+    def test_step_with_extra_face_or_second_body_is_not_reduced(self):
+        from OCP.BRep import BRep_Builder
+        from OCP.TopAbs import TopAbs_FACE
+        from OCP.TopoDS import TopoDS_Compound
+        from project_step import read_step, shapes
+
+        other = box(3, 4, 5, (40, 0, 0))
+        for extra, count, faces in ((shapes(other, TopAbs_FACE)[0], 1, 7), (other, 2, 12)):
+            builder, part = BRep_Builder(), TopoDS_Compound()
+            builder.MakeCompound(part)
+            builder.Add(part, box(30, 20, 10))
+            builder.Add(part, extra)
+            with TemporaryDirectory() as tmp:
+                path = Path(tmp) / "compound.step"
+                save(part, path)
+                shape, _, bodies = read_step(path)
+            self.assertEqual(len(bodies), count)
+            self.assertEqual(len(shapes(shape, TopAbs_FACE)), faces)
+            if count == 1:
+                self.assertFalse(bodies[0]["supplementary_geometry"]["solid_only"])
+            else:
+                self.assertNotIn("supplementary_geometry", bodies[0])
+
+    def test_reversing_view_removes_slot_back_wall(self):
+        from cut_regions import plane_regions
+        from section_choice import Cut, cut_lines
+        from section_visibility import rear_curves
+        from sections import prepare_cut
+
+        shape = cut(box(30, 20, 10), box(6, 15, 12, (12, -1, -1)))
+        for sign in (1, -1):
+            o, x, y = Vec3(0, 10, 0), Vec3(sign, 0, 0), Vec3(0, 0, 1)
+            loops = plane_regions(shape, o, x, y, 128)
+            self.assertEqual(len(loops), 2)
+            plane = Cut(SimpleNamespace(scale=1), o, x, y, loops)
+            prepare_cut(shape, plane, 128)
+            rear = list(rear_curves(plane, cut_lines(loops)))
+            if sign < 0:
+                self.assertEqual(rear, [])  # The bridge lies entirely in the removed half.
+            else:
+                for z in (0, 10):
+                    self.assertFalse(uncovered(Vec2(12, z), Vec2(18, z), [c["points"] for c in rear]))
+
+    def test_failed_section_projection_is_not_a_removed_section(self):
+        plate = cut(box(60, 36, 12), cylinder(14, 8, -1, 3, 14))
+        for failure in (RuntimeError("HLR"), ValueError("invalid solid"), []):
+            with self.subTest(failure=failure), patch("section_visibility.projected_curves") as project:
+                if isinstance(failure, Exception):
+                    project.side_effect = failure
+                else:
+                    project.return_value = {"visible": failure}
+                with self.assertRaisesRegex(ValueError, "剖切后"):
+                    self.draw(plate, "professional")
+
+    def test_lost_rear_edge_is_not_accepted(self):
+        from sections import draw_rear
+
+        def incomplete(*args):
+            return draw_rear(*args)[:-1]
+
+        plate = cut(box(60, 36, 12), cylinder(14, 8, -1, 3, 14))
+        with patch("sections.draw_rear", side_effect=incomplete), self.assertRaisesRegex(ValueError, "后方"):
+            self.draw(plate, "professional")
 
     def test_fractional_bore_and_oblique_chamfer(self):
         plate = chamfered_plate(80, 60, 12, 4, 4, 7 / 4)

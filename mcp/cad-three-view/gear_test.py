@@ -12,6 +12,7 @@ from unittest.mock import patch
 
 import ezdxf
 from ezdxf.disassemble import recursive_decompose
+from ezdxf.math import Vec2
 from OCP.BRepBuilderAPI import (
     BRepBuilderAPI_MakeEdge,
     BRepBuilderAPI_MakeWire,
@@ -38,6 +39,7 @@ sys.path.insert(0, str(Path(__file__).resolve().parent / "engine"))
 from automatic import auto_job
 from gear_drawing import verify_gear
 from job import read
+from section_visibility import uncovered
 from sections import draw
 
 
@@ -106,6 +108,20 @@ class GearDrawings(unittest.TestCase):
         self.labels = [i["displayed"][0] for i in self.items]
         return self.review.get("gear")
 
+    def check_openings(self, ends, spans):
+        sec = self.review["section"]
+        self.assertEqual(sec["kind"], "section_view")
+        base = Vec2(sec["offset_mm"])
+        lines = []
+        for handle in sec["rear_visible"]:
+            edge = self.file.entitydb[handle]
+            self.assertEqual(edge.dxf.layer, "SECTION")
+            if edge.dxftype() == "LINE":
+                lines.append((Vec2(edge.dxf.start) - base, Vec2(edge.dxf.end) - base))
+        for x in ends:
+            for lo, hi in spans:
+                self.assertFalse(uncovered(Vec2(x, lo), Vec2(x, hi), lines))
+
     def test_external(self):
         g = self.run_part(wheel(), gear={"module_mm": 2})
         self.assertEqual(g["kind"], "external")
@@ -114,6 +130,10 @@ class GearDrawings(unittest.TestCase):
         self.assertAlmostEqual(g["root_diameter_mm"], 43)
         self.assertCountEqual(self.labels, ["Ø52.00", "Ø14.00", "Ø28.00", "12.00", "18.00"])
         self.check_view(g)
+        # The drawing axis can point either way. The hub extends past one tooth face.
+        sec = self.review["section"]
+        ends = [(z - sec["origin_3d"][2]) * sec["screen_right"][2] for z in (0, 18)]
+        self.check_openings(ends, [(-7, 7)])
 
     def test_internal_odd_rotated(self):
         g = self.run_part(rotate(wheel(True, 35)), gear={"module_mm": 2, "teeth": 35})
@@ -132,6 +152,7 @@ class GearDrawings(unittest.TestCase):
             ring = cut(ring, cylinder(42 * math.cos(angle), 42 * math.sin(angle), -1, 2, 14))
         g = self.run_part(ring, gear={"kind": "internal", "module_mm": 2, "pressure_angle_deg": 20})
         self.check_view(g)
+        self.check_openings((0, 12), [(-34, 34), (-44, -40), (40, 44)])
         radius = 36 + rim
         self.assertCountEqual(
             self.labels, ["6×Ø4.00 EQS", "Ø84.00", "30.00°", "Ø68.00", f"Ø{2 * radius:.2f}", "12.00"]
@@ -273,6 +294,18 @@ class GearDrawings(unittest.TestCase):
         self.assertEqual(self.review["draft_state"], "partial")
         self.assertTrue(any("保留原轮廓" in g for g in self.review["coverage_gaps"]))
         self.assertCountEqual(self.labels, ["10.00", "20.00", "30.00"])
+
+    def test_axial_hlr_failure_obeys_design_contract(self):
+        with patch("sections.retained_edges", side_effect=RuntimeError("HLR")):
+            with self.assertRaisesRegex(ValueError, "剖切后"):
+                self.run_part(wheel(), gear={"module_mm": 2})
+            # A second failure on the original solid must also stop publication.
+            with self.assertRaisesRegex(ValueError, "剖切后"):
+                self.run_part(wheel())
+        with patch("gear_drawing.prepare_cut", side_effect=ValueError("剖切后 HLR 失败")):
+            self.assertIsNone(self.run_part(wheel()))
+            self.assertTrue(any("回退普通三视图" in g and "HLR" in g for g in self.review["coverage_gaps"]))
+            self.assertTrue(all(s["kind"] == "section_view" for s in self.review["sections"]))
 
     def test_missing_section_is_a_controlled_error(self):
         with patch("gear_drawing.draw", return_value=None):

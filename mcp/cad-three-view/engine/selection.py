@@ -2,7 +2,7 @@
 
 from collections import Counter, defaultdict
 
-from annotation import EXTREMA, TOL, display_mm, on_arc, support, witness
+from annotation import EXTREMA, TOL, display_mm, on_arc, slot_semicircle, support, witness
 from compact import group_stations, stations_with_pitch
 from ezdxf.math import Vec2, Vec3
 from machining import bolt_circle, boss, cylinders, measured_slot, outer_diameter, through_step
@@ -560,7 +560,7 @@ class Selection:
                             if Vec2(e.dxf.center).distance(pos) < TOL
                             and abs(e.dxf.radius - r) < TOL
                             and on_arc(e, deg)
-                            and abs((e.dxf.end_angle - e.dxf.start_angle) % 360 - 180) < TOL
+                            and slot_semicircle(e)
                         ),
                         None,
                     )
@@ -591,12 +591,19 @@ class Selection:
                 group=group,
                 sources=[fid],
             )
+            # A near-semicircle can still stop short of a width pole. Bind
+            # both references to one real arc, preferring the usual high end.
+            poles = ("west", "east") if j else ("south", "north")
+            width = next(
+                (arc.dxf.handle for arc in reversed(arcs) if all(on_arc(arc, EXTREMA[p]) for p in poles)),
+                None,
+            )
             self.linear(
                 v,
                 fid + " 槽宽",
                 1 - j,
-                (k, ["south", "west"][j]),
-                (k, ["north", "east"][j]),
+                (width, poles[0]) if width else None,
+                (width, poles[1]) if width else None,
                 1,
                 expected=p["width"],
                 parameters=("slot_width.length",),

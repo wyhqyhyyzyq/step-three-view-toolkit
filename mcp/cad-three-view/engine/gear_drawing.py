@@ -11,7 +11,8 @@ from machining import diameter, lines, mark_orbit
 from OCP.GeomAbs import GeomAbs_Cylinder, GeomAbs_Plane
 from project_step import projected_curves
 from section_choice import Cut, pair_in_section
-from sections import draw, fits_section
+from section_visibility import uncovered
+from sections import draw, fits_section, prepare_cut
 from shapely import box, unary_union
 
 
@@ -96,7 +97,11 @@ def section(select, shape, gear, u, normal):
     if error > max(TOL, core.area * 1e-6):
         raise ValueError("齿根内的断面与原模型切面不符。")
     caption_y = 129
-    sec = draw(select.doc, Cut(top, origin, x, u, loops), top.scale, "A", 87, caption_y, 4.5)
+    # Retain the verified root body: its bores, keyway and hub are unchanged.
+    # The tooth band is drawn separately, never hatched or projected as flanks.
+    cut = Cut(top, origin, x, u, loops)
+    prepare_cut(gear.core, cut, size)
+    sec = draw(select.doc, cut, top.scale, "A", 87, caption_y, 4.5)
     if sec is None or Vec3(sec.evidence["normal_toward_viewer"]).distance(normal) > TOL:
         raise ValueError("齿轮轴向剖面超出可用图幅或剖切方向不符。")
     # The unhatched teeth can extend beyond the cut through the core.
@@ -292,10 +297,17 @@ def annotate(select, shape, faces, gear):
     if not roots:
         raise ValueError("轴向剖面未形成两条完整的齿根线。")
     data["root_lines"] = [edge[0] for edge in roots]
+    # On an internal gear a projected end rim can already span the tooth ends.
+    rims = [
+        (Vec2(edge.dxf.start), Vec2(edge.dxf.end))
+        for h in sec.evidence["rear_visible"]
+        if (edge := doc.entitydb[h]).dxftype() == "LINE"
+    ]
     for sign in (-1, 1):
         a, b = Vec2(0, sign * tip), Vec2(width, sign * tip)
         for x in (0, width):
-            line("SECTION", sec.origin + Vec2(x, sign * root), sec.origin + Vec2(x, sign * tip))
+            for p, q in uncovered(sec.origin + Vec2(x, sign * root), sec.origin + Vec2(x, sign * tip), rims):
+                line("SECTION", p, q)
         h = line("SECTION", sec.origin + a, sec.origin + b)
         tooth_edges.append((h, a, b))
     sec.evidence["outline"].extend(m["handle"] for m in evidence if m["layer"] == "SECTION")

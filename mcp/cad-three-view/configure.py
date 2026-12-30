@@ -11,6 +11,8 @@ import tomllib
 from datetime import timedelta
 from pathlib import Path
 
+from project import MCP_TIMEOUT
+
 NAME = "cad-three-view"
 HERE = Path(__file__).resolve().parent
 TOOLS = {
@@ -80,6 +82,8 @@ def setup(root, libraries):
     current = tomllib.loads(raw).get("mcp_servers", {}).get(NAME)
     server_args = ["-B", str(HERE/"server.py"), "--workspace", str(root)]
     if current and current.get("args", [])[:4] == server_args and not libraries:
+        if current.get("tool_timeout_sec", 0) < MCP_TIMEOUT:
+            raise ValueError(f"请将现有配置的 tool_timeout_sec 调整至至少 {MCP_TIMEOUT}，现有配置未改动。")
         args=current["args"][4:]
         extra=[args[i+1] for i,arg in enumerate(args[:-1]) if arg=="--python-libs"]
         if not can_import(current["command"], extra, reject_legacy=True):
@@ -105,7 +109,7 @@ def setup(root, libraries):
     for lib in libraries:
         server_args.extend(["--python-libs",str(lib)])
     settings = {"command":str(executable), "args":server_args, "startup_timeout_sec":90,
-                "tool_timeout_sec":650, "enabled":True}
+                "tool_timeout_sec":MCP_TIMEOUT, "enabled":True}
     if current is not None and current != settings:
         raise ValueError(f"工程已有同名且内容不同的 MCP 配置。现有配置保留在 {config}。")
     info = verify(settings)

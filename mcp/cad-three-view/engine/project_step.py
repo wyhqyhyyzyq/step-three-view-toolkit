@@ -23,7 +23,8 @@ from OCP.HLRAlgo import HLRAlgo_Projector
 from OCP.HLRBRep import HLRBRep_Algo, HLRBRep_HLRToShape
 from OCP.IFSelect import IFSelect_RetDone
 from OCP.STEPControl import STEPControl_Reader
-from OCP.TopAbs import TopAbs_FACE, TopAbs_SHELL, TopAbs_SOLID
+from OCP.TopAbs import TopAbs_EDGE, TopAbs_FACE, TopAbs_SHELL, TopAbs_SOLID, TopAbs_VERTEX
+from OCP.TopExp import TopExp_Explorer
 
 
 def unit(vector):
@@ -43,6 +44,31 @@ def view_directions(front_normal, screen_right):
         raise ValueError("主视方向与图面向右方向必须垂直。")
     up = unit(cross(front, right))
     return {"front": (front, right), "top": (up, right), "left": (tuple(-a for a in right), front)}
+
+
+def supplementary_geometry(shape):
+    """Count topology outside faces and solids without flattening the STEP assembly."""
+    def count(kind, avoid):
+        explorer = TopExp_Explorer(shape, kind, avoid)
+        n = 0
+        while explorer.More():
+            n += 1
+            explorer.Next()
+        return n
+
+    faces = count(TopAbs_FACE, TopAbs_SOLID)
+    edges = count(TopAbs_EDGE, TopAbs_FACE)
+    points = count(TopAbs_VERTEX, TopAbs_EDGE)
+    if faces or edges or points:
+        return {"extra_faces": faces, "independent_edges": edges, "isolated_vertices": points,
+                "solid_only": not faces}
+
+
+def supplementary_warning(data):
+    counts = f"STEP 含独立边 {data['independent_edges']} 条、孤立点 {data['isolated_vertices']} 个"
+    if data["solid_only"]:
+        return counts + "，投影与测量仅使用唯一实体，请复核附加点线的设计意图。"
+    return counts + f"、实体外附面 {data['extra_faces']} 个，保留原几何，请复核附面的用途与外形尺寸。"
 
 
 def read_step(source):
@@ -75,6 +101,13 @@ def read_step(source):
         if not math.isfinite(volume) or volume <= 0:
             raise ValueError("实体体积无效，请复核实体朝向。")
         volumes.append({"volume_mm3": volume, "estimated_relative_integration_error": estimate})
+    if len(solids) == 1 and shape.ShapeType() != TopAbs_SOLID:
+        extra = supplementary_geometry(shape)
+        if extra:
+            volumes[0]["supplementary_geometry"] = extra
+            if extra["solid_only"]:
+                # Use the located subshape, never rebuild or reindex Quiddity's faces.
+                shape = solids[0]
     return shape, units, volumes
 
 
@@ -189,6 +222,8 @@ def project(source, destination, directions, *, loaded=None, probed=None, raw_th
     warnings = ["投影底图需补标零件尺寸、完成图纸排版并复核。DXF 与源 STEP 的动态关联未验证。"]
     if len(volumes) > 1:
         warnings.append("多实体分别列出体积；实体重叠与装配净体积需单独核查。")
+    if extra := volumes[0].get("supplementary_geometry"):
+        warnings.append(supplementary_warning(extra))
     evidence = {"source": source.name, "sha256": source_sha, "source_length_units": source_units,
                 "model_units": "mm", "solid_count": len(volumes), "bodies": volumes,
                 "net_volume_mm3": volumes[0]["volume_mm3"] if len(volumes) == 1 else None,

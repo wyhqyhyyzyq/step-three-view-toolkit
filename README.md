@@ -1,10 +1,162 @@
-# STEP / STP 转三视图 · Three-View Drawings from STEP Models
+# 三视图工具包 · Three-View Drawing Toolkit
 
 **中英对照** · [English only](README.en.md)
 
-**v3.0.1 · Windows · Python 3.12**　从 STEP 实体生成第一角三视图、剖视与断面，输出可编辑的 DXF、A3 PDF、PNG 和逐项核查记录。安装依赖后可在本地离线出图，无需 AI、API 密钥或桌面 CAD。
+**v3.0.2 · Windows · Python 3.12**
 
-Generate front, top, and left-side views of STEP/STP solids using first-angle projection. Add sectional views and cross sections as needed. The toolkit outputs editable DXF drawings, A3 PDFs, PNG previews, and a report detailing each geometry check. After setup, it runs offline without AI, an API key, or a desktop CAD application.
+从 STEP/STP 实体生成第一角主视图、俯视图和左视图，按结构补充剖视或详图。输出可编辑 DXF、A3 PDF、PNG 和核查记录。专业版还可直接从支持的 SLDPRT 零件开始。安装依赖后可在本机离线运行，无需 AI、API 密钥或桌面 CAD。
+
+Generate first-angle front, top and left-side views from STEP/STP solids, with sections or details where needed. Outputs include editable DXF, A3 PDF, PNG previews and review reports. The Professional edition also accepts supported SLDPRT parts. After setup, the toolkit runs offline without AI, an API key or desktop CAD software.
+
+## v3.0.2 相比 v3.0.1 改了什么 · Changes since v3.0.1
+
+**拿到一个 `.SLDPRT` 零件时**，v3.0.1 需要供图方先导出 STEP。现在可以把原件交给专业版。它用两套转换器分别读取同一份零件，检查配置、实体数量、体积、孔槽和几何差异。通过检查后，程序保留中间 STEP，再运行原有的三视图流程。全程无需安装 SolidWorks。
+
+**With v3.0.1, you needed a STEP export before drafting from a `.SLDPRT` part.** The Professional edition now reads the original part with two converters and checks its configuration, solid count, volume, holes, slots and geometry. After the checks pass, it saves the intermediate STEP and runs the existing drawing workflow. No SolidWorks installation is required.
+
+| 输入 · Input | v3.0.1 | v3.0.2 |
+| --- | --- | --- |
+| STEP / STP | 报价版与专业版<br>Both editions | 两版沿用原流程，无需 Node.js<br>Both editions keep the existing workflow. Node.js is not required. |
+| SLDPRT | 先另存 STEP<br>Export STEP first | 仅专业版自动出图，另需 Node.js<br>Professional automatic drawings only. Node.js is required. |
+| 多配置或存疑的 SLDPRT<br>Ambiguous or multi-configuration SLDPRT | 需提供 STEP<br>STEP required | 停止出图并说明原因，请提供指定配置的 STEP<br>Stops with a reason. Supply a STEP export of the intended configuration. |
+
+通过转换检查仍须核实版本、关键尺寸和图面。程序不读取装配体或工程图格式，不回写 SLDPRT，也不重建草图约束或特征树。
+
+After conversion, verify the revision, critical measurements and drawing layout. The importer does not accept SLDASM or SLDDRW files, write SLDPRT files or reconstruct sketch constraints and feature history.
+
+### 标注挤在一起时 · When dimensions compete for space
+
+导入 SLDPRT 后，如果引线或箭头挡住其他标注，程序会尝试把可分开的直径、半径或槽尺寸移到同一投影视图的附页。它会核对原引用、测量值和新落点，再逐页检查 DXF。仍有检出的冲突时，会保存冲突记录并停止交付这次图纸。
+
+When an imported SLDPRT drawing has a leader or arrow conflict, the toolkit can move eligible diameter, radius or slot dimensions to a supplementary sheet of the same view. It rechecks the source edges, measurements and attachment points, then reads back each DXF. If a detected conflict remains, it saves a conflict report and withholds that drawing.
+
+例如 FTC09 的槽宽 9.53 mm、4×R3.18 和 2×Ø8.00 移到同向附图后，原有 4 处冲突消失。常规稿仍保留 60 项尺寸，辅助稿保留 61 项。常规稿还有 45 项待核，仍标记为 `partial`。
+
+For FTC09, moving the 9.53 mm slot width, 4×R3.18 and 2×Ø8.00 to a separate sheet of the same view resolved all four detected conflicts. The standard and assisted drawings retained 60 and 61 dimensions respectively. The standard drawing remains `partial` with 45 review items.
+
+### 孔口为什么要连线 · What closes a hole in section
+
+[孔槽板](docs/v3.0.2/plate.png)的 A–A 和 B–B 分别切过一排通孔。每个孔上下两端都有可见轮廓线，孔内留白。v3.0.1 已经能画对这块板，但部分型腔补页和齿轮剖视仍只画出了切到的材料。v3.0.2 把剖切后保留实体的可见边一起投影，直孔按真实边缘连线，相贯孔按实际交线绘制。投影或 DXF 回读失败时，不能把缺线的断面当作完整剖视交付。
+
+On the [slotted plate](docs/v3.0.2/plate.png), sections A–A and B–B each pass through a row of holes. Both ends have visible edges and each opening stays clear. Version 3.0.1 already handled this plate, but some pocket and gear sections showed only the cut material. Version 3.0.2 also projects visible edges of the remaining solid. Intersecting bores retain their true intersection curves. A failed projection or DXF check cannot pass as a complete section view.
+
+[D906 主图](docs/v3.0.1/D906.png)的 A–A 在左上小孔外侧约 0.45 mm，切到的是材料，所以这里有剖面线。[补页 C–C](docs/v3.0.1/D906-extra.png)通过孔轴，孔内留白。两张图在本版复测中与 v3.0.1 一致，主图仍有两处箭头遮挡待核。
+
+In the [D906 main view](docs/v3.0.1/D906.png), A–A misses the upper-left bore wall by about 0.45 mm and cuts solid material. [C–C on the second sheet](docs/v3.0.1/D906-extra.png) goes through the bore axis and shows the opening without hatching. Both images matched v3.0.1 in this test. Two arrowhead overlaps on the main sheet still require review.
+
+### 单实体零件的外形与定位 · Overall sizes and datums
+
+有些 STEP 在实体之外还存了辅助线或孤立点。对只有一个实体且没有附加面的零件，两版现在都按实体测量、投影和定位，并报告排除的点线。**如果旧稿使用了这类文件，请重核外形与孔槽位置。** 下表只列受影响的外形尺寸，单位为 mm。
+
+Some STEP files include wire geometry or isolated points outside the part. For a single solid without extra faces, both editions now use the solid for measurements, projections and datums and report the excluded geometry. **Recheck overall sizes and hole and slot locations on older drawings made from such files.** The table shows only the affected dimensions in mm.
+
+| 样件 · Part | v3.0.1 含辅助几何 · Including extra geometry | v3.0.2 实体 · Solid |
+| --- | ---: | ---: |
+| CTC01 | 1170.00 × 650.00 | 800.00 × 450.00 |
+| CTC03 | 550.21 × 419.10 | 485.44 × 302.96 |
+| FTC06 | 106.68 | 97.79 |
+
+在同一批 18 件公开 STEP 上，专业版常规模式保留了原有标注，新增 6 项尺寸（455 → 461）。剖视中确认通过孔轴的孔从 97 个增至 99 个，引线交叉从 28 对减至 23 对。仍有 2 项尺寸未排入，相关图纸需要复核。
+
+On the same 18 public STEP files, Professional in standard mode retained the existing annotations and added six dimensions (455 → 461). Sections passed through the axes of 99 bores, up from 97. Leader crossings fell from 28 pairs to 23. Two dimensions still could not be placed. The affected drawings need review.
+
+## 同一零件，两种输入 · One part, two inputs
+
+下图来自 [NIST 公开样件](https://www.nist.gov/ctl/smart-connected-systems-division/smart-connected-manufacturing-systems-group/mbe-pmi-0) FTC11。左图由 v3.0.1 读取参考 STEP，右图由 v3.0.2 专业版直接读取 SLDPRT。两张图都标出了外径 Ø63.00、内径 Ø32.00 和厚度 3.00 mm。净体积按两位小数显示，均为 5129.39 mm³。
+
+The drawings use [NIST sample FTC11](https://www.nist.gov/ctl/smart-connected-systems-division/smart-connected-manufacturing-systems-group/mbe-pmi-0). On the left, v3.0.1 reads the reference STEP. On the right, v3.0.2 Professional reads the SLDPRT part directly. Both drawings show an outside diameter of 63.00 mm, a 32.00 mm bore and a thickness of 3.00 mm. Both volumes round to 5129.39 mm³.
+
+| v3.0.1 · STEP | v3.0.2 · SLDPRT |
+| --- | --- |
+| [![FTC11 参考件 · STEP reference](docs/v3.0.2/FTC11-step.png)](docs/v3.0.2/FTC11-step.png) | [![FTC11 原始零件 · SLDPRT part](docs/v3.0.2/FTC11-sldprt.png)](docs/v3.0.2/FTC11-sldprt.png) |
+
+另用 v3.0.2 重跑左图的同一个 STEP 文件，输出的 PNG 与 v3.0.1 逐字节一致。
+
+We also ran v3.0.2 on the exact STEP file shown on the left. Its PNG was byte-for-byte identical to the v3.0.1 output.
+
+这两张图仍是 `partial` 审图稿。尺寸 1.93 mm 处于舍入边界，仍需核实凸台轮廓和两个直径的轴截面。
+
+Both drawings remain `partial` drafts. The 1.93 mm measurement is at a rounding boundary. Review the boss profile and the axial sections for both diameters.
+
+**转换检查与审图分开统计。** 在 21 个不同的公开 SLDPRT 文件中，12 个通过导入检查，9 个被拦截。常规模式下，4 件可送审，7 件有缺项，1 件为双实体仅投影。例如 FTC07 的两套转换结果长宽高相近，净体积却相差 955.48 mm³。专业版停止出图并保留报告。样本结果仅代表这批文件，不能推算其他零件的成功率。
+
+**Conversion and drawing review are separate checks.** Of 21 distinct public SLDPRT files, 12 passed the import checks and 9 were rejected. In standard mode, 4 drafts were ready for review, 7 had gaps and one two-solid part received projections only. For FTC07, the two conversions produced similar overall dimensions but differed in volume by 955.48 mm³. The toolkit stopped before drafting and kept the diagnostic report. These results describe this sample set only.
+
+[逐件记录 · Per-part results](docs/v3.0.2/results.md) · [更新记录 · Release history](docs/更新记录.md) · [专业版导入说明 · Import guide](专业三视图/SLDPRT.md)
+
+## 选择下载包 · Choose a download
+
+| 用途<br>Edition and use case | 常规压缩<br>ZIP | 同内容高压缩<br>tar.xz (higher compression) |
+| --- | --- | --- |
+| [报价版](报价三视图/README.md) · 净体积、孔槽和工序判断<br>[Quoting](报价三视图/README.md) · Check net volume, holes, and slots to plan machining operations and estimate costs. | [报价版 ZIP · Quoting ZIP](https://github.com/wyhqyhyyzyq/step-three-view-toolkit/releases/download/v3.0.2/step-three-view-quote.zip) | [报价版 tar.xz · Quoting tar.xz](https://github.com/wyhqyhyyzyq/step-three-view-toolkit/releases/download/v3.0.2/step-three-view-quote.tar.xz) |
+| [专业版](专业三视图/README.md) · SLDPRT 导入、图样和关联检查<br>[Professional](专业三视图/README.md) · Import supported SLDPRT parts and review drawings and associativity. | [专业版 ZIP · Professional ZIP](https://github.com/wyhqyhyyzyq/step-three-view-toolkit/releases/download/v3.0.2/step-three-view-professional.zip) | [专业版 tar.xz · Professional tar.xz](https://github.com/wyhqyhyyzyq/step-three-view-toolkit/releases/download/v3.0.2/step-three-view-professional.tar.xz) |
+
+两版共用几何引擎，均含双语快速入门。任选一个压缩包，按 [SHA-256 清单](https://github.com/wyhqyhyyzyq/step-three-view-toolkit/releases/download/v3.0.2/step-three-view-SHA256SUMS.txt)核对后解压。推荐用 PowerShell 7，首次运行需 64 位 Python 3.12 和 `py` 启动器。可联网安装依赖，也可预先准备离线环境。命令行默认使用无 VTK 内核，接入助手时再安装 MCP 依赖。
+
+Both editions use the same geometry engine. Each edition includes a bilingual quick start. For each edition, the ZIP and tar.xz archives contain the same files. Choose one archive and verify it against the [SHA-256 checksums](https://github.com/wyhqyhyyzyq/step-three-view-toolkit/releases/download/v3.0.2/step-three-view-SHA256SUMS.txt) before extracting it.
+
+Use PowerShell 7, 64-bit Python 3.12 and the `py` launcher. Install dependencies online on the first run or prepare an offline environment in advance. The command-line tool uses a geometry kernel without VTK by default. Install the Model Context Protocol (MCP) dependencies only if you plan to connect an assistant.
+
+## 在本地出图 · Generate drawings locally
+
+把模型副本放到工具包的 `input` 目录，在工具包根目录打开 PowerShell 7，替换下方文件名。完整仓库默认报价模式，独立包默认使用对应模式。
+
+Open PowerShell 7 in the toolkit root. Create the `input` folder if needed and place a copy of your model there. Replace `零件.stp` with your file name and keep the script name `三视图.ps1` as shown.
+
+The full repository defaults to `quote`. Each standalone package defaults to its own edition.
+
+```powershell
+.\三视图.ps1 ".\input\零件.stp"
+```
+
+如需按专业版要求审图并尝试补排、补剖，运行下面的命令。`-Assist` 也在本地执行。它能减少助手首次读取的信息，额外图页和图面检查可能增加总耗时。
+
+To review the drawing in professional mode and try to add missing dimensions and sections, run the following command.
+
+`-Assist` runs locally and gives the assistant a shorter initial summary. Generating and checking extra sheets can take longer.
+
+```powershell
+.\三视图.ps1 ".\input\零件.stp" professional -Assist
+```
+
+打开本次返回的 `sheet.pdf` 和 `review.json`，查看 `draft_state`、`gap_count` 和 `next_action`。按 `sheet_count` 核对全部图页，连同列出的 `supplement.pdf`、`detail.pdf`、`focus.pdf` 一起审查。`projection_only` 表示只有投影，尚须补标。
+
+Open `sheet.pdf` and `review.json` from the current run. Check `draft_state`, `gap_count`, and `next_action`. Use `sheet_count` to make sure you review every sheet, including any listed `supplement.pdf`, `detail.pdf`, and `focus.pdf` files. If `draft_state` is `projection_only`, you still need to add dimensions to the projected views.
+
+### 专业版 SLDPRT 导入 · Professional SLDPRT import
+
+仅此入口需要本机 Node.js 18 或更高版本。将可信的 `node.exe` 放入 PATH，或将 `CAD_SLDPRT_NODE` 设为它的绝对路径。两套转换库已随专业版提供。将模型副本放入 `input`，在工具包根目录打开 PowerShell 7。
+
+Only this import path requires Node.js 18 or later. Put a trusted `node.exe` on PATH or set `CAD_SLDPRT_NODE` to its absolute path. Both converters ship with the Professional edition. Place a copy of the part in `input` and open PowerShell 7 at the toolkit root.
+
+```powershell
+.\三视图.ps1 ".\input\part.SLDPRT" professional
+```
+
+查看本次 `output/import-*/conversion/report.json`。通过后保留 `part.step`，并在本次 `review.json` 中查阅出图结果。核验失败时请按报告处理，保留原件，勿复用上次的图纸。
+
+Read the current run’s `output/import-*/conversion/report.json`. On success, keep `part.step` and check the drawing results in the current `review.json`. If verification fails, follow the report, keep the original file and discard any earlier drawing as evidence for this run.
+
+## 从底图到审图 · From model geometry to engineering review
+
+[Quiddity](https://github.com/pzfreo/quiddity) 提供特征，[Draftwright](https://github.com/pzfreo/draftwright) 提供候选尺寸。[Open CASCADE](https://github.com/CadQuery/OCP) 处理投影与真实剖切，[ezdxf](https://github.com/mozman/ezdxf) 写入可编辑尺寸。每次按本次 STEP 的哈希、真实投影边、剖切面和回读值检查标注。没有可靠依据的尺寸留待补核。
+
+[Quiddity](https://github.com/pzfreo/quiddity) identifies features, and [Draftwright](https://github.com/pzfreo/draftwright) proposes dimensions. [Open CASCADE](https://github.com/CadQuery/OCP) computes projections and cuts sections through the solid. [ezdxf](https://github.com/mozman/ezdxf) writes editable dimensions to DXF.
+
+For each run, the toolkit uses the STEP file’s hash to identify the source model. It checks annotations against the projected edges, section planes, and values read back from the drawing. Dimensions without reliable geometric references remain open for review.
+
+两版均生成审图稿。复杂内腔、斜孔、非圆截面管路、局部详图、工艺展开及模型动态关联需另核。公差、材料、粗糙度及工艺要求只采用已确认的设计依据。正式放行须由负责工程师复核。
+
+**Both editions produce drafts for engineering review.** Check complex cavities, angled holes, tubing with noncircular cross sections, detail views, flat patterns, and links to the 3D model separately. Use only confirmed design specifications for tolerances, materials, surface roughness, and process requirements. The responsible engineer must review the drawings before release.
+
+[更新记录及历版对照](docs/更新记录.md) · [回测与代码审查](docs/回测与代码审查.md) · [齿轮与特征](docs/圆柱齿轮与特征标注.md) · [使用指南](docs/使用指南.md)
+
+**Further reading in Chinese**
+
+[Release history](docs/更新记录.md) · [Regression tests and code review](docs/回测与代码审查.md) · [Cylindrical gears and feature dimensions](docs/圆柱齿轮与特征标注.md) · [User guide](docs/使用指南.md)
+
+<details>
+<summary>历史对照 · v3.0.1 vs v3.0.0</summary>
 
 ## v3.0.1 相比 v3.0.0 改了什么<br>Changes from v3.0.0 to v3.0.1
 
@@ -35,7 +187,7 @@ Both versions show 26 dimensions across the two sheets. The number of hidden lin
 | [![v3.0.0 D906 主图 · D906 main sheet in v3.0.0](docs/v3.0.0/D906.png)](docs/v3.0.0/D906.png) | [![v3.0.1 D906 主图 · D906 main sheet in v3.0.1](docs/v3.0.1/D906.png)](docs/v3.0.1/D906.png) |
 | [![v3.0.0 D906 补页 · D906 supplementary sheet in v3.0.0](docs/v3.0.0/D906-extra.png)](docs/v3.0.0/D906-extra.png) | [![v3.0.1 D906 补页 · D906 supplementary sheet in v3.0.1](docs/v3.0.1/D906-extra.png)](docs/v3.0.1/D906-extra.png) |
 
-## 18 件公开样件实测 · Results for 18 public STEP models
+## v3.0.0 与 v3.0.1 的 18 件历史实测 · Historical STEP results for v3.0.0 and v3.0.1
 
 沿用同一批 STEP，按全部图页计数。旧版也用新版检查器重新读了 DXF。
 
@@ -54,59 +206,4 @@ All runs used the same 18 STEP files. The totals cover every sheet. The v3.0.1 c
 
 With `-Assist`, 189 holes still needed review. Both v3.0.1 modes produced partially dimensioned drawings for 16 models and views without dimensions for the other two. Extra sheets and checks can increase total processing time.
 
-[更新记录及历版对照](docs/更新记录.md) · [回测与代码审查](docs/回测与代码审查.md) · [齿轮与特征](docs/圆柱齿轮与特征标注.md) · [使用指南](docs/使用指南.md)
-
-**Further reading in Chinese**
-
-[Release history](docs/更新记录.md) · [Regression tests and code review](docs/回测与代码审查.md) · [Cylindrical gears and feature dimensions](docs/圆柱齿轮与特征标注.md) · [User guide](docs/使用指南.md)
-
-## 选择下载包 · Choose a download
-
-| 用途<br>Edition and use case | 常规压缩<br>ZIP | 同内容高压缩<br>tar.xz (higher compression) |
-| --- | --- | --- |
-| [报价版](报价三视图/README.md) · 净体积、孔槽和工序判断<br>[Quoting](报价三视图/README.md) · Check net volume, holes, and slots to plan machining operations and estimate costs. | [报价版 ZIP · Quoting ZIP](https://github.com/wyhqyhyyzyq/step-three-view-toolkit/releases/download/v3.0.1/step-three-view-quote.zip) | [报价版 tar.xz · Quoting tar.xz](https://github.com/wyhqyhyyzyq/step-three-view-toolkit/releases/download/v3.0.1/step-three-view-quote.tar.xz) |
-| [专业版](专业三视图/README.md) · 设计依据、图样和关联检查<br>[Professional](专业三视图/README.md) · Review design requirements, drawings, and dimension associativity. | [专业版 ZIP · Professional ZIP](https://github.com/wyhqyhyyzyq/step-three-view-toolkit/releases/download/v3.0.1/step-three-view-professional.zip) | [专业版 tar.xz · Professional tar.xz](https://github.com/wyhqyhyyzyq/step-three-view-toolkit/releases/download/v3.0.1/step-three-view-professional.tar.xz) |
-
-两版共用几何引擎。任选一个压缩包，按 [SHA-256 清单](https://github.com/wyhqyhyyzyq/step-three-view-toolkit/releases/download/v3.0.1/step-three-view-SHA256SUMS.txt)核对后解压。首次运行需要 64 位 Python 3.12、`py` 启动器和联网安装依赖。命令行默认使用无 VTK 内核，接入助手时再安装 MCP 依赖。
-
-Both editions use the same geometry engine. The linked edition guides are in Chinese. For each edition, the ZIP and tar.xz archives contain the same files. Choose one archive and verify it against the [SHA-256 checksums](https://github.com/wyhqyhyyzyq/step-three-view-toolkit/releases/download/v3.0.1/step-three-view-SHA256SUMS.txt) before extracting it.
-
-The first run requires 64-bit Python 3.12, the `py` launcher, and an internet connection to install dependencies. The command-line tool uses a geometry kernel without VTK by default. Install the Model Context Protocol (MCP) dependencies only if you plan to connect an assistant.
-
-## 在本地出图 · Generate drawings locally
-
-把模型副本放到工具包的 `input` 目录，在工具包根目录打开 PowerShell 7，替换下方文件名。完整仓库默认报价模式，独立包默认使用对应模式。
-
-Open PowerShell 7 in the toolkit root. Create the `input` folder if needed and place a copy of your model there. Replace `零件.stp` with your file name and keep the script name `三视图.ps1` as shown.
-
-The full repository defaults to `quote`. Each standalone package defaults to its own edition.
-
-```powershell
-.\三视图.ps1 ".\input\零件.stp"
-```
-
-如需按专业版要求审图并尝试补排、补剖，运行下面的命令。`-Assist` 也在本地执行。它能减少助手首次读取的信息，额外图页和图面检查可能增加总耗时。
-
-To review the drawing in professional mode and try to add missing dimensions and sections, run the following command.
-
-`-Assist` runs locally and gives the assistant a shorter initial summary. Generating and checking extra sheets can take longer.
-
-```powershell
-.\三视图.ps1 ".\input\零件.stp" professional -Assist
-```
-
-打开本次返回的 `sheet.pdf` 和 `review.json`，查看 `draft_state`、`gap_count` 和 `next_action`。按 `sheet_count` 核对全部图页，连同列出的 `supplement.pdf`、`detail.pdf`、`focus.pdf` 一起审查。`projection_only` 表示只有投影，尚须补标。
-
-Open `sheet.pdf` and `review.json` from the current run. Check `draft_state`, `gap_count`, and `next_action`. Use `sheet_count` to make sure you review every sheet, including any listed `supplement.pdf`, `detail.pdf`, and `focus.pdf` files. If `draft_state` is `projection_only`, you still need to add dimensions to the projected views.
-
-## 从底图到审图 · From model geometry to engineering review
-
-[Quiddity](https://github.com/pzfreo/quiddity) 提供特征，[Draftwright](https://github.com/pzfreo/draftwright) 提供候选尺寸。[Open CASCADE](https://github.com/CadQuery/OCP) 处理投影与真实剖切，[ezdxf](https://github.com/mozman/ezdxf) 写入可编辑尺寸。每次按本次 STEP 的哈希、真实投影边、剖切面和回读值检查标注。没有可靠依据的尺寸留待补核。
-
-[Quiddity](https://github.com/pzfreo/quiddity) identifies features, and [Draftwright](https://github.com/pzfreo/draftwright) proposes dimensions. [Open CASCADE](https://github.com/CadQuery/OCP) computes projections and cuts sections through the solid. [ezdxf](https://github.com/mozman/ezdxf) writes editable dimensions to DXF.
-
-For each run, the toolkit uses the STEP file’s hash to identify the source model. It checks annotations against the projected edges, section planes, and values read back from the drawing. Dimensions without reliable geometric references remain open for review.
-
-两版均生成审图稿。复杂内腔、斜孔、非圆截面管路、局部详图、工艺展开及模型动态关联需另核。公差、材料、粗糙度及工艺要求只采用已确认的设计依据。正式放行须由负责工程师复核。
-
-**Both editions produce drafts for engineering review.** Check complex cavities, angled holes, tubing with noncircular cross sections, detail views, flat patterns, and links to the 3D model separately. Use only confirmed design specifications for tolerances, materials, surface roughness, and process requirements. The responsible engineer must review the drawings before release.
+</details>
