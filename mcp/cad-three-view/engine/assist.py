@@ -325,6 +325,74 @@ def move_ring_pair(stage, main, group, number):
         return info
 
 
+def separate_callouts(stage, main, derived, number):
+    """Use the same projection on a clean sheet when local routing still leaves collisions."""
+    from annotation import support, verify
+    from placement import Layout, VisibleInk, remove_dimension
+
+    doc, layout = main.select.doc, main.layout
+    # Collision evidence needs the actual rendered text of every participant.
+    for item in main.items:
+        verify(doc, item)
+    hits = Layout(doc, layout.scale, layout.limits).check_saved(doc, main.items)
+    if not hits:
+        return None
+    required = {name for rule in derived for name in rule["depends"]}
+    blocked = {handle for hit in hits for handle in hit["handles"]}
+    targets = [d for d in main.items if d["dimension_handle"] in blocked
+               and d["view"] in VIEW_LABEL and d["feature"] not in required and not d.get("axes")
+               and (d["kind"] in ("diameter", "radius") or d.get("slot_ends"))]
+    handles = {d["dimension_handle"] for d in targets}
+    if len({d["view"] for d in targets}) != 1 or any(handles.isdisjoint(h["handles"]) for h in hits):
+        return None
+
+    name = targets[0]["view"]
+    parent = main.select.views[name]
+    with TemporaryDirectory(dir=stage) as tmp:
+        folder = Path(tmp)
+        page = focus_page(stage, folder, main.select, name)
+        child = page.select.views[name]
+        drawing = page.select.doc
+        visible = VisibleInk(drawing, page.layout.scale)
+        edges = {edge.dxf.handle for edge in child.edges}
+
+        def clear(item, lines, tips):
+            return not visible.hits(tips, item)
+
+        for spec in targets:
+            if any(spec[k] not in edges for k in ("edge_a", "edge_b") if k in spec):
+                return None
+            points, value = support(doc, spec)
+            projected, child_value = support(drawing, spec)
+            if abs(value - child_value) > 1e-8:
+                return None
+            if any((a - parent.origin).distance(b - child.origin) > 1e-8
+                   for a, b in zip(points, projected, strict=True)):
+                return None
+            item = page.layout.place(drawing, spec, refine=True, accept=clear)
+            if not item:
+                return None
+            verify(drawing, item)
+            if item["displayed"] != spec["displayed"]:
+                return None
+            page.items.append(item)
+
+        # Only transfer once the entire group survived DXF readback and rendering.
+        focus_caption(page, main, number, "定形尺寸核查附图")
+        conflicts = []
+        save_draft(page.select, page.meta, [], folder, page.layout, page.items, [],
+                   crossings=conflicts, sheet="focus")
+        if conflicts:
+            return None
+        info = attach_extra(main.select, stage, folder, page, "focus")
+        info.update(parent=name, moved_from_sheet=info["features"], parent_scale=layout.scale,
+                    resolved_conflicts=hits)
+        for old in targets:
+            remove_dimension(doc, old)
+            main.items.remove(old)
+        return info
+
+
 def number_sheets(main, supplement, detail, focus):
     if not (detail or focus):
         return
@@ -338,12 +406,12 @@ def number_sheets(main, supplement, detail, focus):
         caption(detail, "过轴剖视核查附图", 2 + int(bool(supplement)), total, "与主图合用")
         links.append("过轴剖视")
     if focus:
-        label = "孔径放大" if focus.get("moved_from_sheet") else "定形附图"
+        label = "孔径放大" if "net_ring_gap_mm" in focus else "定形附图"
         links.append(f"第 {total} 页{VIEW_LABEL[focus['parent']]}{label} {ratio(focus['print_scale'])}")
     caption(main, "机械零件三视图", 1, total, "另见" + "、".join(links))
 
 
-def finish_placements(stage, main, supplement, pending, missing, recovered, crossings):
+def finish_placements(stage, main, supplement, pending, missing, recovered, crossings, *, imported_derived=None):
     """Use measured sections first. Consider remaining unsectioned hole groups only."""
     from circle_layout import blocked_groups, minimum_gap, replace_group
 
@@ -368,5 +436,7 @@ def finish_placements(stage, main, supplement, pending, missing, recovered, cros
                                + " 主图同心圈印线粘连，未取得成组可辨放大图，保留原标注待核")
         else:
             replace_group(select.doc, layout, items, group)
+    if imported_derived is not None and not focus:
+        focus = separate_callouts(stage, main, imported_derived, number)
     number_sheets(main, supplement, detail, focus)
     return focus

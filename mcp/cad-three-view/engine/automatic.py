@@ -642,6 +642,8 @@ def build_draft(req, stage, sha, loaded, faces, gear, gear_issue):
         project(source, stage, dirs, loaded=loaded, raw_threads=True)
         geo = read(stage / "geometry.json")
     geo.update(path=path, choice=choice, thread_conventions=threads)
+    if req.get("sldprt"):
+        geo["source_format"] = "SLDPRT"
     if gear:
         geo["gear"] = gear.data
     write(stage / "geometry.json", geo)
@@ -723,13 +725,20 @@ def build_draft(req, stage, sha, loaded, faces, gear, gear_issue):
                 from assist import finish_placements
 
                 main = Supplement(select, meta, sections + local, prepared[0], prepared[1])
-                focus = finish_placements(stage, main, page, pending_detail, missing, recovered, crossings)
+                focus = finish_placements(stage, main, page, pending_detail, missing, recovered, crossings,
+                                          imported_derived=prepared[2] if req.get("sldprt") else None)
             items, derived_count = save_draft(select, meta, sections + local, stage, *prepared, crossings=crossings)
             extra = save_extra(select, stage, folder, page, crossings=crossings) if page else None
             if pending_detail:
                 from assist import save_detail
 
                 detail = save_detail(select, stage, Path(tmp_detail), pending_detail, crossings)
+    if req.get("sldprt") and crossings:
+        write(stage / "layout_conflicts.json", {
+            "status": "rejected", "source_sha256": sha, "conflicts": crossings, "coverage_gaps": gaps,
+            "manual_review_required": True, "review_required": True, "warnings": [NATIVE_REVIEW, *notices],
+        })
+        raise ValueError("SLDPRT 标注冲突未消除，本次图纸未发布。")
     if single and not path and not gear:
         all_items = items.copy()
         for label, info in (("supplement", extra), ("focus", focus), ("detail", detail)):

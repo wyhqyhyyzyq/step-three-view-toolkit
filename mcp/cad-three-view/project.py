@@ -59,6 +59,12 @@ def run_job(workspace: Path, operation: str, request: dict, libs=(), *, conversi
         except subprocess.TimeoutExpired as exc:
             raise ValueError("几何任务超时，本次结果未发布。") from exc
         if proc.returncode:
+            conflict = stage / "layout_conflicts.json"
+            if job and conflict.is_file():
+                job.checkpoint()
+                evidence = outputs / f"layout-{target.name}.json"
+                conflict.rename(evidence)
+                raise ValueError(f"SLDPRT 标注冲突未消除，本次图纸未发布。核查记录 {evidence}")
             lines = (proc.stderr or proc.stdout).strip().splitlines()
             raise ValueError(lines[-1] if lines else f"几何进程退出码 {proc.returncode}")
         info = json.loads((stage / "result.json").read_text(encoding="utf-8"))
