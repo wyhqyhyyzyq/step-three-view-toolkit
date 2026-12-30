@@ -172,6 +172,8 @@ def verify_rear(doc, handles, expected, offset):
         if (edge is None or edge.dxftype() != ("LWPOLYLINE" if kind == "polyline" else kind.upper())
                 or edge.dxf.invisible or edge.dxf.linetype.upper() != "BYLAYER"):
             raise ValueError("剖视后方可见边丢失或线型不符。")
+        if kind == "polyline" and (edge.closed or edge.has_arc):
+            raise ValueError("剖视后方投影折线出现额外闭合边或圆弧。")
         if "points" in curve:
             pts = [edge.dxf.start, edge.dxf.end] if kind == "line" else list(edge.vertices())
             if len(pts) != len(curve["points"]) or any(

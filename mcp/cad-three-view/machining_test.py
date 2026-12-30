@@ -55,6 +55,25 @@ class DrawingWitnesses(unittest.TestCase):
         self.assertEqual(scale(71.5 + 0.4e-6, 50, 30), 2)
         self.assertEqual(scale(71.5 + 0.6e-6, 50, 30), 1)
 
+    def test_intersection_polyline_after_save(self):
+        from section_visibility import draw_rear, verify_rear
+
+        doc = ezdxf.new("R2018")
+        offset = Vec2(304, 59)
+        points = [Vec2(13, 32), Vec2(18, 40 - math.sqrt(39)), Vec2(23, 32)]
+        curves = [{"type": "polyline", "points": points}]
+        good, chord, bulge = [draw_rear(doc.modelspace(), curves, offset) for _ in range(3)]
+        doc.entitydb[chord[0]].closed = True
+        doc.entitydb[bulge[0]][0] = (*(points[0] + offset), 0, 0, 0.5)
+        with TemporaryDirectory() as tmp:
+            path = Path(tmp) / "intersection.dxf"
+            doc.saveas(path)
+            saved = ezdxf.readfile(path)
+        verify_rear(saved, good, curves, offset)
+        for name, handles in (("chord", chord), ("bulge", bulge)):
+            with self.subTest(name=name), self.assertRaisesRegex(ValueError, "后方"):
+                verify_rear(saved, handles, curves, offset)
+
     def test_half_angle_and_polyline_extreme_after_save(self):
         doc = ezdxf.new("R2018")
         draw_frame(doc, {"sha256": "0" * 64, "net_volume_mm3": 0}, 1, True)
