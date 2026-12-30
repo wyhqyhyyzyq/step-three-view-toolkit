@@ -23,7 +23,7 @@ from section_choice import (
     slot_proofs,
     source_walls,
 )
-from section_visibility import bore_proofs, draw_rear, retained_edges
+from section_visibility import bore_proofs, draw_rear, rear_curves, retained_edges
 from witness_choices import section_details
 
 
@@ -35,7 +35,21 @@ def fits_section(lo, hi, scale, caption_y):
     )
 
 
+def prepare_cut(shape, cut, size):
+    """Project only shortlisted planes. The retained solid determines the sheet envelope."""
+    if cut.rear is None:
+        try:
+            cut.rear = tuple(retained_edges(shape, cut, size))
+        except (RuntimeError, ValueError) as exc:
+            raise ValueError(f"剖切后可见轮廓投影失败。{exc}") from exc
+    if not cut.rear:
+        raise ValueError("剖切后未取得可见轮廓。")
+    cut.height = cut.bounds().size.y * cut.parent.scale
+
+
 def draw(doc, cut, scale, letter, cy, caption_y, lettering):
+    if not cut.rear:
+        raise ValueError("剖切后未核实保留实体，不能绘制剖视图。")
     parent, loops, o, x, y = cut.parent, cut.regions, cut.origin, cut.x, cut.y
     m = doc.modelspace()
     for name, w in (("SECTION", 50), ("CUT", 50), ("HATCH", 25)):
@@ -46,7 +60,8 @@ def draw(doc, cut, scale, letter, cy, caption_y, lettering):
     if not fits_section(lo + offset, hi + offset, scale, caption_y):
         return None
     hatches, edges, outline = material(m, loops, offset, scale)
-    rear = draw_rear(m, cut, edges, offset, cut.rear or ())
+    expected = tuple(rear_curves(cut, edges))
+    rear = draw_rear(m, expected, offset)
 
     def caption(text, point):
         return m.add_text(
@@ -78,6 +93,7 @@ def draw(doc, cut, scale, letter, cy, caption_y, lettering):
     p, q = lo + offset, hi + offset
     result = SimpleNamespace(
         name="section_" + letter,
+        rear_curves=expected,
         lo=p,
         hi=q,
         origin=offset,
@@ -86,7 +102,7 @@ def draw(doc, cut, scale, letter, cy, caption_y, lettering):
     )
     result.evidence = {
         "id": f"{letter}-{letter}",
-        "kind": "section_view" if cut.rear else "removed_section",
+        "kind": "section_view",
         "caption": label.dxf.handle,
         "cut_marks": marks,
         "vertical": vertical,
@@ -414,11 +430,7 @@ def plan_sections(select, shape, faces, axial, old, holes, path):
     size = 4 * max((v.hi - v.lo).magnitude for v in select.views.values())
 
     def prepare(cut):
-        try:
-            cut.rear = tuple(retained_edges(shape, cut, size))
-        except (RuntimeError, ValueError):
-            cut.rear = ()
-        cut.height = cut.bounds().size.y * front.scale
+        prepare_cut(shape, cut, size)
 
     if axial or path:
         parent = select.views["top"]
@@ -529,8 +541,6 @@ def plan_sections(select, shape, faces, axial, old, holes, path):
         ):
             main.extend(more)
             more = []
-    if any(not c.rear for c in main + more):
-        select.gaps.append("剖切后可见轮廓未核实，仅保留移出断面，需补剖视")
     return main, more
 
 
@@ -567,10 +577,10 @@ def additional_cuts(select, shape, faces, missing, pending, *, named=False):
     def prepare(cut):
         if cut.rear is None:
             try:
-                cut.rear = tuple(retained_edges(shape, cut, size))
-            except (RuntimeError, ValueError):
+                prepare_cut(shape, cut, size)
+            except ValueError:
+                # A failed optional plane is never eligible for a section sheet.
                 cut.rear = ()
-            cut.height = cut.bounds().size.y * cut.parent.scale
         return bool(cut.rear)
 
     for parent in views:

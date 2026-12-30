@@ -5,9 +5,9 @@ from cut_regions import plane_regions
 from ezdxf.math import BoundingBox, Vec2, Vec3
 from machining import diameter
 from recognition import HINT_MM, planar_faces
-from section_choice import Cut, pair_in_section
+from section_choice import Cut, cut_lines, pair_in_section
 from section_visibility import prove_bore
-from sections import centerline, depth_label
+from sections import centerline, depth_label, prepare_cut
 
 AXES = (Vec3(1, 0, 0), Vec3(0, 1, 0), Vec3(0, 0, 1))
 
@@ -160,6 +160,7 @@ def pocket_walls(edges, o, x, y, pocket):
 
 def add_pocket_cuts(select, shape, main, extra, pockets):
     """Keep the main page fixed. A second cut must fit with the same parent view."""
+    size = 4 * max((v.hi - v.lo).magnitude for v in select.views.values() if hasattr(v, "geo"))
     # Keep the principal view available to hole locations before considering
     # a less useful parent just because the recogniser listed its walls first.
     for parent in select.views.values():
@@ -171,7 +172,6 @@ def add_pocket_cuts(select, shape, main, extra, pockets):
             _, center, depth_axis, _, _ = pocket
             if abs(z.dot(depth_axis)) < 1 - 1e-9:
                 continue
-            size = (parent.hi - parent.lo).magnitude * 4
             for x, y in ((Vec3(geo["screen_right"]), z), (z, Vec3(geo["screen_up"]))):
                 n = x.cross(y)
                 if len(extra) >= 2 or any(
@@ -182,21 +182,14 @@ def add_pocket_cuts(select, shape, main, extra, pockets):
                 loops = plane_regions(shape, center, x, y, size)
                 if not loops:
                     continue
-                edges = [
-                    ("", *seg[1:])
-                    for region in loops
-                    for ring in [region.rim, *region.voids]
-                    for seg in ring.segments
-                    if seg[0] == "line"
-                ]
-                if not pocket_walls(edges, center, x, y, pocket):
+                if not pocket_walls(cut_lines(loops), center, x, y, pocket):
                     continue
-                pts = [pt for region in loops for pt in region]
-                height = max(p.y for p in pts) - min(p.y for p in pts)
-                width = max(p.x for p in pts) - min(p.x for p in pts)
+                cut = Cut(parent, center, x, y, loops, vertical=(x == z))
+                width, height = cut.bounds().size
                 if width > 143 / parent.scale or height > 135 / parent.scale:
                     continue
-                extra.append(Cut(parent, center, x, y, loops, height=height * parent.scale, vertical=(x == z)))
+                prepare_cut(shape, cut, size)
+                extra.append(cut)
     return extra
 
 
