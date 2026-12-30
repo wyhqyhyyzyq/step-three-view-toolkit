@@ -663,6 +663,9 @@ def build_draft(req, stage, sha, loaded, faces, gear, gear_issue):
     select.threads = threads
     gaps = select.gaps
     notices = [info["warning"] for info in tools.values() if "warning" in info]
+    supplementary = volumes[0].get("supplementary_geometry")
+    if supplementary:
+        notices.append(project_step.supplementary_warning(supplementary))
     gaps.extend(notices)
     if gear_issue:
         gaps.append(gear_issue)
@@ -799,6 +802,8 @@ def build_draft(req, stage, sha, loaded, faces, gear, gear_issue):
         "manual_review_required": True,
         "warnings": [NATIVE_REVIEW, *notices],
     }
+    if supplementary:
+        summary["supplementary_geometry"] = supplementary
     if focus or recovered is not None:
         summary["focus_dimension_count"] = focus["dimension_count"] if focus else 0
     if focus:

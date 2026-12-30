@@ -319,6 +319,74 @@ class MachinedFeatures(unittest.TestCase):
                 verify_walls(self.supplement, sec)
             edge.dxf.end = original
 
+    def test_retained_projection_excludes_loose_step_edges(self):
+        from OCP.BRep import BRep_Builder
+        from OCP.BRepBuilderAPI import BRepBuilderAPI_MakeEdge, BRepBuilderAPI_MakeVertex
+        from OCP.STEPControl import STEPControl_Reader
+        from OCP.TopAbs import TopAbs_EDGE, TopAbs_FACE, TopAbs_SOLID
+        from OCP.TopExp import TopExp_Explorer
+        from OCP.TopoDS import TopoDS_Compound
+        from project_step import digest, project_views, projected_curves, read_step, shapes, view_directions
+        from section_visibility import retained_edges
+
+        builder, part = BRep_Builder(), TopoDS_Compound()
+        builder.MakeCompound(part)
+        builder.Add(part, cut(box(30, 20, 10), cylinder(15, 10, -1, 3, 12)))
+        # Behind the plane, above the part. This curve has no supporting face.
+        builder.Add(part, BRepBuilderAPI_MakeEdge(gp_Pnt(15, 18, 12), gp_Pnt(15, 18, 19)).Edge())
+        builder.Add(part, BRepBuilderAPI_MakeVertex(gp_Pnt(80, 60, 50)).Vertex())
+        with TemporaryDirectory() as tmp:
+            path = Path(tmp) / "wire.step"
+            save(part, path)
+            sha = digest(path)
+            reader = STEPControl_Reader()
+            reader.ReadFile(str(path))
+            reader.TransferRoots()
+            raw = reader.OneShape()
+            self.assertTrue(TopExp_Explorer(raw, TopAbs_EDGE, TopAbs_FACE).More())
+            solid, = shapes(raw, TopAbs_SOLID)
+            shape, _, bodies = read_step(path)
+            dirs = view_directions((0, -1, 0), (1, 0, 0))
+            expected = {d: projected_curves(solid, *d) for d in dirs.values()}
+            for workers in (0, 2):
+                with self.subTest(workers=workers):
+                    self.assertEqual(project_views(path, sha, shape, dirs, {}, workers), expected)
+            plane = SimpleNamespace(origin=Vec3(0, 10, 0), x=Vec3(1, 0, 0), y=Vec3(0, 0, 1))
+            self.assertCountEqual(retained_edges(shape, plane, 128), retained_edges(solid, plane, 128))
+            self.assertEqual(digest(path), sha)
+            self.assertEqual(bodies[0]["supplementary_geometry"], {
+                "independent_edges": 1, "isolated_vertices": 1, "extra_faces": 0, "solid_only": True,
+            })
+
+        self.draw(part, "professional")
+        self.assertEqual(self.report["supplementary_geometry"], bodies[0]["supplementary_geometry"])
+        self.assertTrue(any("独立边" in line for line in self.report["coverage_gaps"]))
+        spans = [i["displayed"][0] for i in self.items if i["feature"].startswith("外形 ")]
+        self.assertCountEqual(spans, ["30.00", "20.00", "10.00"])
+
+    def test_step_with_extra_face_or_second_body_is_not_reduced(self):
+        from OCP.BRep import BRep_Builder
+        from OCP.TopAbs import TopAbs_FACE
+        from OCP.TopoDS import TopoDS_Compound
+        from project_step import read_step, shapes
+
+        other = box(3, 4, 5, (40, 0, 0))
+        for extra, count, faces in ((shapes(other, TopAbs_FACE)[0], 1, 7), (other, 2, 12)):
+            builder, part = BRep_Builder(), TopoDS_Compound()
+            builder.MakeCompound(part)
+            builder.Add(part, box(30, 20, 10))
+            builder.Add(part, extra)
+            with TemporaryDirectory() as tmp:
+                path = Path(tmp) / "compound.step"
+                save(part, path)
+                shape, _, bodies = read_step(path)
+            self.assertEqual(len(bodies), count)
+            self.assertEqual(len(shapes(shape, TopAbs_FACE)), faces)
+            if count == 1:
+                self.assertFalse(bodies[0]["supplementary_geometry"]["solid_only"])
+            else:
+                self.assertNotIn("supplementary_geometry", bodies[0])
+
     def test_reversing_view_removes_slot_back_wall(self):
         from cut_regions import plane_regions
         from section_choice import Cut, cut_lines
