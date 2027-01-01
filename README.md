@@ -1,5 +1,9 @@
 # 三视图工具包 · Three-View Drawing Toolkit
 
+> **V4 零件加工图专业预览版（1.5.15）已另行提供。** 模型主导、28张按需Skill、固定A3/A2底图、真实源与原生图复核；三件九次实测数据及后两件原图详见 [V4 中英双语介绍及对照](docs/v4-preview/README.md)。预发行而非制造批准，原v3.0.2、报价版及原下载路径保留。
+> **V4 Professional Part-drawing Preview (1.5.15)** is available separately. See the [bilingual V4 introduction and matched comparison](docs/v4-preview/README.md). This is a preview, not manufacturing approval. Original v3.0.2, quotation workflow and download links remain unchanged.
+
+
 **中英对照** · [English only](README.en.md)
 
 **v3.0.2 · Windows · Python 3.12**
