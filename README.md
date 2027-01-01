@@ -1,5 +1,15 @@
 # 三视图工具包 · Three-View Drawing Toolkit
 
+## 三个独立版本 · Three standalone editions
+
+| 版本 · Edition | 定位 · Purpose | 独立下载 · Download |
+|---|---|---|
+| **V4 全新专业零件出图版 · 1.5.15**<br>Professional Part-drawing Preview | 模型主导、国标选读、真实几何复核；零件加工图专业预览。<br>Model-led part drawings, GB/T guidance and exact-geometry review. | [ZIP](https://github.com/wyhqyhyyzyq/step-three-view-toolkit/releases/download/v4.0.0-preview.1/step-three-view-v4-part-machining-1.5.15-preview.zip) · [V4 详细介绍](docs/v4-preview/README.md) |
+| **V3.0.2 轻量模型部署版**<br>Lightweight / Offline | 原代码优先离线版，适合轻量模型辅助，也可无需AI运行。<br>Original code-led offline edition; optional lightweight models. | [ZIP](https://github.com/wyhqyhyyzyq/step-three-view-toolkit/releases/download/v3.0.2/step-three-view-professional.zip) · [tar.xz](https://github.com/wyhqyhyyzyq/step-three-view-toolkit/releases/download/v3.0.2/step-three-view-professional.tar.xz) |
+| **V3.0.2 报价图版**<br>Quotation Drawings | 快速生成报价所需视图、关键尺寸及几何计算。<br>Quick quotation views, key dimensions and geometry calculations. | [ZIP](https://github.com/wyhqyhyyzyq/step-three-view-toolkit/releases/download/v3.0.2/step-three-view-quote.zip) · [tar.xz](https://github.com/wyhqyhyyzyq/step-three-view-toolkit/releases/download/v3.0.2/step-three-view-quote.tar.xz) |
+
+V4是专业零件加工图预览版，仍需工程签审；正式装配图另行开发。原V3.0.2及报价图原包不变。 / V4 is a professional part-drawing preview requiring engineering review; formal assembly drawings are separate. The original v3.0.2 packages remain unchanged.
+
 > **V4 零件加工图专业预览版（1.5.15）已另行提供。** 模型主导、28张按需Skill、固定A3/A2底图、真实源与原生图复核；三件九次实测数据及后两件原图详见 [V4 中英双语介绍及对照](docs/v4-preview/README.md)。预发行而非制造批准，原v3.0.2、报价版及原下载路径保留。
 > **V4 Professional Part-drawing Preview (1.5.15)** is available separately. See the [bilingual V4 introduction and matched comparison](docs/v4-preview/README.md). This is a preview, not manufacturing approval. Original v3.0.2, quotation workflow and download links remain unchanged.
 
