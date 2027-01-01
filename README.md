@@ -1,6 +1,110 @@
 # 三视图工具包 · Three-View Drawing Toolkit
 
-## 三个独立版本 · Three standalone editions
+**v4.1.0-preview.1 · 零件加工图专业预览版 · Professional Part Drawings Preview**
+
+## 两组提升 · Two comparisons
+
+### 本版核心更新（V4.1）
+
+1. **按需导入** SLDPRT
+2. **轴测入图** 先导出再插入
+3. **制图经验** 45→49条
+4. **孔槽标注** 区分孔深与沉孔
+5. **阶梯剖视** 合并前核对孔道
+6. **剖面线距** 按纸面比例复核
+7. **实印检查** 核对图符和箭头
+8. **原图输出** 取消二次渲染
+9. **标注修复** 校验外径和槽位
+10. **安装修复** 兼容长路径
+11. **倒角核验** 支持圆锥面
+12. **穿线检查** 复核箭头与孔口
+13. **发布检查** 核对包与文档
+
+### 相比 V4 1.5.15 · QX17 实测
+
+- **深度图符** 0→9处
+- **沉孔图符** 0→5处
+- **可编辑尺寸** 45→48个
+- **直接明确** 46→47项
+- **终印用时** 增加18.8秒
+
+### 相比空白组 · QX17 实测
+
+- **孔槽图符** 0→14处
+- **可编辑尺寸** 45→48个
+- 体积差 0.16→0.00 mm³
+- **几何覆盖** 同为55/55
+- **终印用时** 增加29秒
+
+### Highlights (V4.1)
+
+1. **SLDPRT input**
+2. **Isometric DXF**
+3. **45→49 rules**
+4. **Hole symbols**
+5. **Offset checks**
+6. **Hatch spacing**
+7. **Print checks**
+8. **Direct export**
+9. **Anchor fixes**
+10. **Path fixes**
+11. **Cone checks**
+12. **Line checks**
+13. **ZIP checks**
+
+### Compared with V4 1.5.15 · QX17
+
+- ↧ symbols 0→9
+- ⌴ symbols 0→5
+- Dimensions 45→48
+- Explicit 46→47
+- PDF time +18.8 s
+
+### Compared with the bare model · QX17
+
+- Symbols 0→14
+- Dimensions 45→48
+- ΔV 0.16→0.00 mm³
+- Both cover 55/55
+- PDF time +29 s
+
+[V4.1 预览版下载 · Download preview](https://github.com/wyhqyhyyzyq/step-three-view-toolkit/releases/tag/v4.1.0-preview.1)
+
+> **工程审图预览 · Engineering review only**
+>
+> 下表记录修复前的四组实测。修复后对同件重新核查，未重新计时。所有图纸均需工程人员复核。
+>
+> The table records the original four-way trial. The later QX17 verification was untimed. All drawings require engineering review.
+
+同一张 QX17 试验图上，V4.1 印出了 9 处深度符号和 5 处沉孔符号。四组都能确定 55 项几何信息。V4.1 的终印比 V4 慢 18.80 秒，比空白组慢 29.00 秒。改进集中在标注含义和复核流程。
+
+The QX17 sheet shows nine depth symbols and five counterbore symbols. All four drawings conveyed 55 geometric items. The final V4.1 PDF took 18.80 seconds longer than V4 and 29.00 seconds longer than the bare control. The gains are in annotation clarity and verification.
+
+[V4.1 实测、适用范围与用法 · Results, scope and workflow](docs/v4.1/README.md) · [English](README.en.md)
+
+## 同件对照 · QX17 results
+
+| 核验项 · Metric | V4 1.5.15 | V4.1 改前 · Before | V4.1 改后 · After | 空白组 · Control |
+|---|---:|---:|---:|---:|
+| 直接明确 / 唯一可推 · Explicit / inferred | 46 / 9 | 47 / 8 | 47 / 8 | 48 / 7 |
+| 可确定的几何项 · Items covered | 55/55 | 55/55 | 55/55 | 55/55 |
+| 原生可编辑尺寸 · Editable dimensions | 45 | 45 | 48 | 45 |
+| 深度 / 沉孔图符 · Depth / counterbore symbols | 0 / 0 | 0 / 0 | 9 / 5 | 0 / 0 |
+| 基本视图 / 剖视 · Base / section views | 1 / 4 | 1 / 5 | 3 / 4 | 3 / 4 |
+| 隐藏轮廓 · Hidden outlines | 0 | 0 | 0 | 0 |
+| 剖面线宽 · Hatch stroke (mm) | 0.25 | 0.25 | 0.25 | 0.18 |
+| 剖线法向间距 · Hatch pitch (mm) | 3.75 | 2.54 | 3.65 | 2.69 |
+| 直线穿尺寸箭头 · Arrowhead crossings | 0 | 3 | 2 | 0 |
+| 净体积 · Volume (mm³) | 817092.38 | 817092.38 | 817092.38 | 817092.22 |
+| 首印 · First PDF (s) | 356.7 | 407.8 | 381.5 | 363.4 |
+| 终印 · Final PDF (s) | 820.2 | 854.6 | 839.0 | 810.0 |
+| 含自查 · Including self-checks (s) | 998.7 | 1023.1 | 1030.8 | 894.4 |
+
+---
+
+## 历史版本 · Previous releases
+
+### 历史下载 · Previous downloads
 
 | 版本 · Edition | 定位 · Purpose | 独立下载 · Download |
 |---|---|---|
@@ -14,7 +118,7 @@ V4是专业零件加工图预览版，仍需工程签审；正式装配图另行
 > **V4 Professional Part-drawing Preview (1.5.15)** is available separately. See the [bilingual V4 introduction and matched comparison](docs/v4-preview/README.md). This is a preview, not manufacturing approval. Original v3.0.2, quotation workflow and download links remain unchanged.
 
 
-## 两组提升 · Two comparisons
+## V4 历史对照 · V4 comparisons
 
 ### 相比离线 V3.0.2 · 功能升级
 

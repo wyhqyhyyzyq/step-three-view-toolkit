@@ -1,6 +1,120 @@
 # Three-View Drawing Toolkit
 
-[中英对照 · Bilingual](README.md) · **English**
+[Bilingual edition](README.md) · **English**
+
+**v4.1.0-preview.1 · Professional Part Drawings Preview**
+
+### Highlights (V4.1)
+
+1. **SLDPRT input**
+2. **Isometric DXF**
+3. **45→49 rules**
+4. **Hole symbols**
+5. **Offset checks**
+6. **Hatch spacing**
+7. **Print checks**
+8. **Direct export**
+9. **Anchor fixes**
+10. **Path fixes**
+11. **Cone checks**
+12. **Line checks**
+13. **ZIP checks**
+
+### Compared with V4 1.5.15 · QX17
+
+- ↧ symbols 0→9
+- ⌴ symbols 0→5
+- Dimensions 45→48
+- Explicit 46→47
+- PDF time +18.8 s
+
+### Compared with the bare model · QX17
+
+- Symbols 0→14
+- Dimensions 45→48
+- ΔV 0.16→0.00 mm³
+- Both cover 55/55
+- PDF time +29 s
+
+[Download V4.1 preview](https://github.com/wyhqyhyyzyq/step-three-view-toolkit/releases/tag/v4.1.0-preview.1)
+
+> Earlier four-way trial. A separate, untimed recheck follows. Engineering review required.
+
+The QX17 sheet shows nine depth symbols and five counterbore symbols. All four drawings conveyed 55 geometric items. The final V4.1 PDF took 18.80 seconds longer than V4 and 29.00 seconds longer than the bare control. The gains are in annotation clarity and verification.
+
+## QX17 drawing comparison
+
+|Metric | V4 1.5.15 | V4.1 before | V4.1 after | Control |
+|---|---:|---:|---:|---:|
+|Explicit / inferred | 46 / 9 | 47 / 8 | 47 / 8 | 48 / 7 |
+|Items covered | 55/55 | 55/55 | 55/55 | 55/55 |
+|Editable dimensions | 45 | 45 | 48 | 45 |
+|Depth / counterbore symbols | 0 / 0 | 0 / 0 | 9 / 5 | 0 / 0 |
+|Base / section views | 1 / 4 | 1 / 5 | 3 / 4 | 3 / 4 |
+|Hidden outlines | 0 | 0 | 0 | 0 |
+|Hatch stroke (mm) | 0.25 | 0.25 | 0.25 | 0.18 |
+|Hatch pitch (mm) | 3.75 | 2.54 | 3.65 | 2.69 |
+|Arrowhead crossings | 0 | 3 | 2 | 0 |
+|Volume (mm³) | 817092.38 | 817092.38 | 817092.38 | 817092.22 |
+|First PDF (s) | 356.7 | 407.8 | 381.5 | 363.4 |
+|Final PDF (s) | 820.2 | 854.6 | 839.0 | 810.0 |
+|Including self-checks (s) | 998.7 | 1023.1 | 1030.8 | 894.4 |
+
+## What changed in V4.1
+
+### From a part to a drawing
+
+V4.1 builds on V4’s single-part workflow. STEP and STP files go straight to the geometry engine. Only an identified SLDPRT part activates the dedicated importer. It checks the configuration, units, solid scope and exported geometry. The native route requires Windows and a licensed installation of SOLIDWORKS. The explicitly selected offline route covers supported single-configuration parts. A failed check stops that route without switching backends.
+
+V4 already supported sections and dimension checks. The new `pro_insert_axonometric` tool exports a separate isometric DXF from the same solid, reads it back and places it in the lower-right corner clear of the frame, title block, views and dimensions. The QX17 inset uses a 1:2 scale, with 81 entities checked against the export. All four runs included an isometric view as requested. V4.1 brings the export, placement and verification into the toolkit.
+
+### What the operator sees
+
+Section C-C shows two Ø6.00 mm blind holes with separate depths of ↧12.00 and ↧18.00. The top view gives the slot width of 12.00 mm between its walls and the overall length of 48.00 mm. Section A-A shows the depth of ↧8.00 mm. An intersecting passage has no separate bottom, so its cylindrical wall length is never treated as a blind depth.
+
+The first QX17 DXF contained all 14 symbols. Only ten could be fully verified in the first PDF. After repositioning dimensions and printing again from the DXF, all nine depth symbols and five counterbore symbols were verified in the PDF. The workflow retains the native DXF, its direct PDF and PNG outputs and the independent isometric DXF. Corrections happen in the drawing process before reprinting.
+
+### How the rules guide view selection
+
+The 45 existing rules remain in place. Four new entries cover hole and slot symbols, hatching, offset-section selection and direct output. The workflow reads the relevant entries before selecting views and checks them against the actual solid.
+
+Before combining sections, the workflow checks depths, positions, rear edges and connected passages. The proposed offset on QX17 crossed a rear blind hole and cut through the transverse passage. Four separate sections were retained. Separate geometry tests accepted one two-plane and one three-plane through-hole example. They rejected missing holes, double counting, noncoplanar groups and turns without a solid corridor.
+
+Hatching is checked at print scale. QX17 uses a 45° angle, a 0.25 mm stroke and approximately 3.65 mm perpendicular spacing. The spacing is a design choice for this specific layout. Other fixes address false rejections of outside diameters in axial sections, shared slot datum vertices and mixed-text widths, plus Windows long paths and font-probe encoding.
+
+### Compared with V4 and the bare model
+
+V4.1 keeps front, top and left views on the same A2 sheet. The front bore’s 30.00 mm axis height is directly dimensioned. V4 requires the reader to relate it to the horizontal section. Compared with the bare model, V4.1 supplies the same 14 additional symbols and matches the higher-precision volume calculation. The bare model expressed one more geometric item directly.
+
+All four drawings convey the same 55 items either directly or by unique inference. Three extra editable dimensions do not increase the number of geometric items covered. The final V4.1 PDF took 18.80 seconds longer than V4 and 29.00 seconds longer than the bare control.
+
+### Test scope
+
+The same model received an identical prompt and QX17 STEP file in four separate sessions. Each produced one A2 sheet at a main scale of 1:1. The bare control had general-purpose Python libraries with no project skills, drawing package or templates. The first three sessions ran concurrently. The control was timed separately afterward. One reviewer examined the anonymized originals before checking 55 geometric items. Symbols, line weights, volume and time were assessed separately. This was a single run per configuration on one part.
+
+“Before” denotes the original V4.1 recovery package. “After” denotes the tested V4.1 candidate with 49 rules, before the separate fixes below. The V4 baseline was the public 1.5.15 preview. The table excludes results for other parts from the previous release.
+
+The bare control displayed a volume 0.16 mm³ below the reference. The default integration settings reproduced this difference on the same STEP file. Tighter integration settings converged to 817092.38 mm³.
+
+SLDPRT was excluded from the four-way comparison. In an earlier, separate set of 21 import tests, nine parts passed geometry checks through the native route, twelve through the offline route and eight through both. These checks covered import geometry. The current candidate did not repeat all 21 complete drawings. Configuration and feature intent still need review on both routes.
+
+### Limitations of the original trial
+
+All 14 symbols were verified in the final V4.1 PDF. Full-sheet admission still failed because the validator applied a planar chamfer check to the conical chamfer on the boss. Feature-group and compound-symbol evidence and some line-weight checks were still pending at that point. In section A-A two extension lines cross arrowheads at 4×Ø5.00. In B-B the front counterbore depth extension line crosses the front-left mounting hole. Neither V4 nor the control showed straight lines crossing dimension arrowheads. None of the drawings was approved for production. Regeneration in external CAD, dynamic STEP associations and physical printing remain unverified.
+
+### Separate verification after the fixes
+
+A fresh QX17 drawing retained three basic views, four sections, 48 editable dimensions and 14 depth or counterbore symbols. The chamfer check uses circular rims, axial height, change in radius and projected anchors. Recesses and blind holes require evidence of an actual mouth, annular shoulder or floor.
+
+The earlier PDF reproduced two strokes through arrowheads and one counterbore extension through a corner hole. Moving the bore group diameter to the top view and breaking the extension at the unrelated hole cleared these crossings. The check covered 95 dimension arrows and the shoulder extensions. The validator rejected 15 deliberately incorrect geometry or annotation cases. Separate preview package checks cover file lists, checksums and documentation links.
+
+This untimed check retains the original four-way results. The drawing was admitted for independent review. Slot location, the tangent boundary in C-C, Chinese caption typography and reconstruction from the drawing still require review before any manufacturing decision.
+
+[V4.1 guide and checks](docs/v4.1/README.md) · [V4 1.5.15](https://github.com/wyhqyhyyzyq/step-three-view-toolkit/releases/tag/v4.0.0-preview.1) · [V3.0.2](https://github.com/wyhqyhyyzyq/step-three-view-toolkit/releases/tag/v3.0.2)
+
+---
+
+## Previous offline release
 
 **v3.0.2 · Windows · Python 3.12**
 

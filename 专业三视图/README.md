@@ -1,5 +1,95 @@
 # 专业三视图 · Professional drawings
 
+**v4.1.0-preview.1 · 版本说明 · Version notes**
+
+## 两组提升 · Two comparisons
+
+### 本版核心更新（V4.1）
+
+1. **按需导入** SLDPRT
+2. **轴测入图** 先导出再插入
+3. **制图经验** 45→49条
+4. **孔槽标注** 区分孔深与沉孔
+5. **阶梯剖视** 合并前核对孔道
+6. **剖面线距** 按纸面比例复核
+7. **实印检查** 核对图符和箭头
+8. **原图输出** 取消二次渲染
+9. **标注修复** 校验外径和槽位
+10. **安装修复** 兼容长路径
+11. **倒角核验** 支持圆锥面
+12. **穿线检查** 复核箭头与孔口
+13. **发布检查** 核对包与文档
+
+### 相比 V4 1.5.15 · QX17 实测
+
+- **深度图符** 0→9处
+- **沉孔图符** 0→5处
+- **可编辑尺寸** 45→48个
+- **直接明确** 46→47项
+- **终印用时** 增加18.8秒
+
+### 相比空白组 · QX17 实测
+
+- **孔槽图符** 0→14处
+- **可编辑尺寸** 45→48个
+- 体积差 0.16→0.00 mm³
+- **几何覆盖** 同为55/55
+- **终印用时** 增加29秒
+
+### Highlights (V4.1)
+
+1. **SLDPRT input**
+2. **Isometric DXF**
+3. **45→49 rules**
+4. **Hole symbols**
+5. **Offset checks**
+6. **Hatch spacing**
+7. **Print checks**
+8. **Direct export**
+9. **Anchor fixes**
+10. **Path fixes**
+11. **Cone checks**
+12. **Line checks**
+13. **ZIP checks**
+
+### Compared with V4 1.5.15 · QX17
+
+- ↧ symbols 0→9
+- ⌴ symbols 0→5
+- Dimensions 45→48
+- Explicit 46→47
+- PDF time +18.8 s
+
+### Compared with the bare model · QX17
+
+- Symbols 0→14
+- Dimensions 45→48
+- ΔV 0.16→0.00 mm³
+- Both cover 55/55
+- PDF time +29 s
+
+[V4.1 预览版下载 · Download preview](https://github.com/wyhqyhyyzyq/step-three-view-toolkit/releases/tag/v4.1.0-preview.1)
+
+> **工程审图预览 · Engineering review only**
+>
+> 下表记录修复前的四组实测。修复后对同件重新核查，未重新计时。所有图纸均需工程人员复核。
+>
+> The table records the original four-way trial. The later QX17 verification was untimed. All drawings require engineering review.
+
+同一张 QX17 试验图上，V4.1 印出了 9 处深度符号和 5 处沉孔符号。四组都能确定 55 项几何信息。V4.1 的终印比 V4 慢 18.80 秒，比空白组慢 29.00 秒。改进集中在标注含义和复核流程。
+
+The QX17 sheet shows nine depth symbols and five counterbore symbols. All four drawings conveyed 55 geometric items. The final V4.1 PDF took 18.80 seconds longer than V4 and 29.00 seconds longer than the bare control. The gains are in annotation clarity and verification.
+
+[V4.1 详细介绍与实测 · Full results](../docs/v4.1/README.md)
+
+以上对照仅针对 V4.1 单件加工图流程。下方保留 V3.0.2 离线专业版的说明。
+
+The comparison above applies to the V4.1 single-part workflow. The standalone V3.0.2 offline instructions follow.
+
+---
+
+## V3.0.2 · 原版说明 · Previous edition
+
 **v3.0.2 · Windows · Python 3.12**
 
 ## 从 v3.0.1 升级 · Changes since v3.0.1
