@@ -60,6 +60,16 @@ The QX17 sheet shows nine depth symbols and five counterbore symbols. All four d
 |Final PDF (s) | 820.2 | 854.6 | 839.0 | 810.0 |
 |Including self-checks (s) | 998.7 | 1023.1 | 1030.8 | 894.4 |
 
+### V4.1 crossing checks
+
+On a single PDF sheet, `print_clearance` checks straight strokes through filled arrowheads. For strokes parallel to an arrow, it checks attachment to that dimension. It also matches straight segments of linear and aligned DXF dimensions to the print and checks for crossings through unrelated circular openings, including oblique lines, connected segments and depth extensions.
+
+Using the same expanded checks on all three QX17 drawings, we found five crossings in the original trial and two extension lines crossing holes after the first revision. One extension from the 54.00 mm location dimension crossed a Ø16.00 mm counterbore. After a second adjustment, the checks detected neither type of crossing. The four-way comparison still counts arrowhead crossings only.
+
+These results apply only to the sheets checked. Zoom in on the final print to review hole-centre locations, tangent or obscured outlines, curves, unmatched segments and other annotation types. Check each hole's two ends, entry direction and section walls against the source model.
+
+This round tested explicit offline import on Windows. The native SLDPRT backend, other operating systems and the optional FreeCAD runtime remain untested. The included gear contour test requires `pytest` separately from the main runtime dependencies.
+
 ## What changed in V4.1
 
 ### From a part to a drawing
@@ -106,7 +116,9 @@ All 14 symbols were verified in the final V4.1 PDF. Full-sheet admission still f
 
 A fresh QX17 drawing retained three basic views, four sections, 48 editable dimensions and 14 depth or counterbore symbols. The chamfer check uses circular rims, axial height, change in radius and projected anchors. Recesses and blind holes require evidence of an actual mouth, annular shoulder or floor.
 
-The earlier PDF reproduced two strokes through arrowheads and one counterbore extension through a corner hole. Moving the bore group diameter to the top view and breaking the extension at the unrelated hole cleared these crossings. The check covered 95 dimension arrows and the shoulder extensions. The validator rejected 15 deliberately incorrect geometry or annotation cases. Separate preview package checks cover file lists, checksums and documentation links.
+The expanded checks found two strokes through arrowheads and three dimension extensions through unrelated holes in the original V4.1 trial. After adjusting the starts and breaks of native extension lines, a recheck of all 95 dimension arrows and the linear and aligned dimensions found none of these five crossings. The other three groups were not rescored for hole crossings. The arrowhead row in the table retains its original definition.
+
+The validator rejected the original 15 deliberately incorrect cases. It also compares opening directions, closed floors and coaxial steps on bore segments with the same diameter and span. It accepted three equivalent groups and rejected six dissimilar groups. It detected the defects in all six clearance fixtures, including a stroke parallel to the arrow axis and a jogged extension. Separate preview package checks cover file lists, checksums and documentation links.
 
 This untimed check retains the original four-way results. The drawing was admitted for independent review. Slot location, the tangent boundary in C-C, Chinese caption typography and reconstruction from the drawing still require review before any manufacturing decision.
 

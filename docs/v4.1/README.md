@@ -70,6 +70,26 @@
 
 [V4.1 预览版下载 · Download preview](https://github.com/wyhqyhyyzyq/step-three-view-toolkit/releases/tag/v4.1.0-preview.1)
 
+### V4.1 穿线检查范围
+
+`print_clearance` 在单页 PDF 上检查直线是否穿过实心箭头，平行于箭轴的线也要核对与本尺寸的连接。它还将 DXF 中线性和对齐尺寸的直线段与实印线段匹配，检查斜线、相连的折线和深度尺寸界线是否穿过无关圆孔。
+
+按同一套扩展规则复查 QX17，原试验图检出 5 处干扰，首次修图后仍有 2 处界线穿孔，其中 54.00 mm 定位尺寸的界线穿过了 Ø16.00 mm 沉孔。再次调整界线后，复查未检出这两类干扰。四组试验对照表中的穿线数据仍只统计穿箭头的情况。
+
+单件复查结果仅适用于受检图纸。请放大终印图，逐处核对孔中心定位、相切或遮挡的轮廓、曲线、未匹配的线段及其他标注类型。请根据源模型确认每个孔的两端结构、入口方向和剖切壁归属。
+
+本轮在 Windows 上实测了显式离线导入。未测试原生 SLDPRT 后端、其他操作系统或可选的 FreeCAD 运行时。随附的齿轮轮廓测试另需 `pytest`，主运行依赖未包含它。
+
+### V4.1 crossing checks
+
+On a single PDF sheet, `print_clearance` checks straight strokes through filled arrowheads. For strokes parallel to an arrow, it checks attachment to that dimension. It also matches straight segments of linear and aligned DXF dimensions to the print and checks for crossings through unrelated circular openings, including oblique lines, connected segments and depth extensions.
+
+Using the same expanded checks on all three QX17 drawings, we found five crossings in the original trial and two extension lines crossing holes after the first revision. One extension from the 54.00 mm location dimension crossed a Ø16.00 mm counterbore. After a second adjustment, the checks detected neither type of crossing. The four-way comparison still counts arrowhead crossings only.
+
+These results apply only to the sheets checked. Zoom in on the final print to review hole-centre locations, tangent or obscured outlines, curves, unmatched segments and other annotation types. Check each hole's two ends, entry direction and section walls against the source model.
+
+This round tested explicit offline import on Windows. The native SLDPRT backend, other operating systems and the optional FreeCAD runtime remain untested. The included gear contour test requires `pytest` separately from the main runtime dependencies.
+
 > **工程审图预览 · Engineering review only**
 >
 > 下表记录修复前的四组实测。修复后对同件重新核查，未重新计时。所有图纸均需工程人员复核。
@@ -140,7 +160,9 @@ SLDPRT 未参加四组对照。此前单独测试的 21 件零件中，原生路
 
 同一 QX17 模型重新出图，核对了 3 个基本视图、4 个剖视、48 个可编辑尺寸和 14 处图符。圆锥倒角按真实圆边、轴向高度、半径差和投影落点核验。沉孔和盲孔须能追溯到实际孔口、环形台肩或孔底。
 
-旧图可复现两处直线穿箭头和一处沉孔尺寸界线穿角孔。将孔组直径移到俯视图，沉孔尺寸界线在无关孔口处断开后，复查 95 个尺寸箭头及沉孔界线，未再发现上述穿线。15 个故意改错的几何或标注案例均被拒收。独立预览包另查文件清单、校验值和文档链接。
+按扩展后的规则复查原 V4.1 试验图，共发现 2 处直线穿箭头、3 处尺寸界线穿过无关圆孔。调整原生尺寸界线的起点和断开位置后，复查 95 个尺寸箭头及线性和对齐尺寸，以上 5 处问题均已消除。其他三组未按新增的穿孔规则重评，表中穿箭头一行仍按原口径统计。
+
+原有 15 个改错案例均被拒收。针对等径、等长的孔段，新检查还对比两端开口方向、封闭孔底和同轴台阶。3 组同类孔可合并，6 组异类孔均被拦下。6 份穿线测试图中的问题也全部检出，包括平行于箭身的线和斜向折线。独立预览包另查文件清单、校验值和文档链接。
 
 本次只复核改动涉及的同件图纸，未替换四组原始成绩。程序接受这张图进入独立审查。长圆槽定位、C-C 的相切边界、轴测图中文字和图纸重建仍需复核，不能据此直接加工。
 
@@ -190,7 +212,9 @@ All 14 symbols were verified in the final V4.1 PDF. Full-sheet admission still f
 
 A fresh QX17 drawing retained three basic views, four sections, 48 editable dimensions and 14 depth or counterbore symbols. The chamfer check uses circular rims, axial height, change in radius and projected anchors. Recesses and blind holes require evidence of an actual mouth, annular shoulder or floor.
 
-The earlier PDF reproduced two strokes through arrowheads and one counterbore extension through a corner hole. Moving the bore group diameter to the top view and breaking the extension at the unrelated hole cleared these crossings. The check covered 95 dimension arrows and the shoulder extensions. The validator rejected 15 deliberately incorrect geometry or annotation cases. Separate preview package checks cover file lists, checksums and documentation links.
+The expanded checks found two strokes through arrowheads and three dimension extensions through unrelated holes in the original V4.1 trial. After adjusting the starts and breaks of native extension lines, a recheck of all 95 dimension arrows and the linear and aligned dimensions found none of these five crossings. The other three groups were not rescored for hole crossings. The arrowhead row in the table retains its original definition.
+
+The validator rejected the original 15 deliberately incorrect cases. It also compares opening directions, closed floors and coaxial steps on bore segments with the same diameter and span. It accepted three equivalent groups and rejected six dissimilar groups. It detected the defects in all six clearance fixtures, including a stroke parallel to the arrow axis and a jogged extension. Separate preview package checks cover file lists, checksums and documentation links.
 
 This untimed check retains the original four-way results. The drawing was admitted for independent review. Slot location, the tangent boundary in C-C, Chinese caption typography and reconstruction from the drawing still require review before any manufacturing decision.
 
