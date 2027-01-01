@@ -4,6 +4,262 @@
 > **V4 Professional Part-drawing Preview (1.5.15)** is available separately. See the [bilingual V4 introduction and matched comparison](docs/v4-preview/README.md). This is a preview, not manufacturing approval. Original v3.0.2, quotation workflow and download links remain unchanged.
 
 
+## 两组提升 · Two comparisons
+
+### 相比离线 V3.0.2 · 功能升级
+
+- 模型自主选择视图与比例
+- 28项专项按需选读
+- MCP工具7项扩至34项
+- 全剖按真实几何配准
+- 半剖按对称结构选用
+- 两三段阶梯剖实测
+- 局部剖真材及边界核验
+- 斜剖表达具专项引导
+- 斜视真形及双换面实测
+- 断面孔口后缘专项核验
+- 局放真形及比例核验
+- 断裂总长保真专项引导
+- 旋转剖选型具专项引导
+- 相贯孔轴及真实后缘复核
+- 纵向肋板免剖线核验
+- 对称重复结构等价核验
+- 逐项核验定形与定位
+- 孔槽通盲及深度核验
+- 过轴剖优先标注引导
+- 角度弧绑定真实角顶
+- 直径半径倒角符号复核
+- 单件外直齿轮规范复核
+- 螺纹标准表达专项核验
+- 弹簧规定画法专项引导
+- 原生字形及印刷路径复核
+- 三套预制国标底图直接调取
+- 拒绝伪模板及越框侵题签
+
+原版已有真实剖视、相贯、齿轮、螺纹及尺寸回读；以上是规划、规范和审查升级。斜剖、断裂、旋转剖及弹簧的专项引导不等于通用自动出图已验证。未做与 v3.0.2 同条件精度对照。
+
+### 相比裸模型 · 三件九次实测
+
+- 国标符合48→59项
+- 硬错12→3，减少75%
+- 适用硬项42→51/54
+- 真源充分93→97/97
+- 纯纸充分85→90/97
+- 全源充分零件1→3件
+- 三件线型专项硬错转通过
+- 两件孔径均按过轴剖标注
+- 齿轮分度线及齿根线规范
+- 补读模数、齿数与压力角
+- 一件消除实际尺寸碰线
+- 两件字号字形硬错转通过
+- 一件题签结构转通过
+- 题签实际字距0→3件通过
+- 自检均值131.64→69.06秒
+- 自检平均下降47.54%
+
+同一 GPT-6.2 Astra Ultra，结果属于冻结的 1.5.14-r1。整图平均耗时增加44.14%，固定纸面重建4/6不变，齿轮径向孔标注仍有偏差，三件均未达制造放行。1.5.15 模板另行实测，不混入本组。
+
+### Compared with offline V3.0.2 · Capability upgrades
+
+- Model-led views and scale
+- 28 on-demand skill cards
+- MCP tools grow from 7 to 34
+- Source-aligned full sections
+- Symmetry-guided half sections
+- Verified two/three-step sections
+- Local-section material/boundary checks
+- Oblique-section guidance
+- Verified auxiliary-view true shape
+- Opening rear-edge section checks
+- True-detail shape and scale checks
+- Broken-view true-length guidance
+- Rotated-section selection guidance
+- Intersecting-bore geometry checks
+- Longitudinal rib hatch checks
+- Symmetry and repeat equivalence checks
+- Shape/location obligation checks
+- Through/blind bore and slot depths
+- Through-axis dimension placement
+- Angle arcs tied to actual vertices
+- Diameter, radius and chamfer checks
+- External spur-gear convention checks
+- Thread convention checks
+- Spring representation guidance
+- Native glyph and print-path checks
+- Three pre-built GB sheet templates
+- Reject forged templates and intrusions
+
+The previous version already supported true sections, intersections, gears, threads and dimension readback. These are planning, convention and review upgrades. Oblique sections, broken views, rotated sections and springs retain guidance-only boundaries for general automation. There is no matched v3.0.2 accuracy trial.
+
+### Compared with the bare model · Three parts, nine runs
+
+- Standards passes: 48 to 59
+- Hard errors: 12 to 3 (−75%)
+- Proven hard items: 42 to 51/54
+- Source obligations: 93 to 97/97
+- Paper-only obligations: 85 to 90/97
+- Fully source-backed parts: 1 to 3
+- Line-convention errors cleared on all three
+- Two parts fully use axial-section diameter callouts
+- Correct gear pitch and root lines
+- Recover supplied module, teeth and pressure angle
+- Eliminate actual dimension crossing on one part
+- Typography errors cleared on two parts
+- Title-structure error cleared on one part
+- Title-spacing passes: 0 to 3
+- Recorded checks: 131.64 to 69.06 s
+- Recorded checking time drops 47.54%
+
+Same GPT-6.2 Astra Ultra; results belong to frozen 1.5.14-r1. Mean end-to-end time increased 44.14%; paper-only reconstruction remained 4/6; radial-bore placement still had a deviation; none passed manufacturing approval. Separate 1.5.15 template checks are excluded.
+
+## 采用及引用的国标 · Referenced GB/T standards
+
+以下28个编号来自冻结包：25项带版次；17453、18594仅裸号，4458.2仅装配代码引用，三者版次均由官方登记补全。10609.2及4458.2只作装配范围边界。链接为官方登记。仅核查适用条款或实物专项，不代表全文通读、全部功能实施或国标认证。
+
+### 主要制图规范（已有适用条款或专项证据）
+
+- [GB/T 14689-2008](https://std.samr.gov.cn/gb/search/gbDetailed?id=71F772D7787CD3A7E05397BE0A0AB82A)：图幅、图框与对中符号
+- [GB/T 10609.1-2008](https://openstd.samr.gov.cn/bzgk/std/newGbInfo?hcno=0F8577CB9AB82D5819048A87920CABAB)：标题栏格式与分区
+- [GB/T 14690-1993](https://std.samr.gov.cn/gb/search/gbDetailed?id=71F772D7889FD3A7E05397BE0A0AB82A)：主图及局部比例
+- [GB/T 14691-1993](https://std.samr.gov.cn/gb/search/gbDetailed?id=71F772D788A0D3A7E05397BE0A0AB82A)：制图字体、字高
+- [GB/T 14665-2012](https://openstd.samr.gov.cn/bzgk/std/newGbInfo?hcno=70754D508B84180E47F16754F19E13CE)：CAD字距及制图规则
+- [GB/T 14692-2008](https://openstd.samr.gov.cn/bzgk/std/newGbInfo?hcno=1072044E4F129FBC0423C354C2D6FE51)：第一角投影配置
+- [GB/T 17451-1998](https://std.samr.gov.cn/gb/search/gbDetailed?id=71F772D78FA3D3A7E05397BE0A0AB82A)：基本及特殊视图
+- [GB/T 4458.1-2002](https://std.samr.gov.cn/gb/search/gbDetailed?id=71F772D79F7BD3A7E05397BE0A0AB82A)：机械视图与局放
+- [GB/T 4458.6-2002](https://openstd.samr.gov.cn/bzgk/std/newGbInfo?hcno=98FC4489987C8309C89CC2816AFFCE9C)：全剖、半剖、阶梯剖及断面
+- [GB/T 4457.4-2002](https://std.samr.gov.cn/gb/search/gbDetailed?id=2Z1fGS956m0&mode=p)：机械图线及粗细线组
+- [GB/T 4457.5-2013](https://openstd.samr.gov.cn/bzgk/std/newGbInfo?hcno=7E48457ABE06799AEBFB9E7C8651BF63)：剖面线及材料区域
+- [GB/T 4458.4-2003](https://std.samr.gov.cn/gb/search/gbDetailed?id=71F772D7A185D3A7E05397BE0A0AB82A)：尺寸、角度及标注符号
+- [GB/T 24739-2009](https://openstd.samr.gov.cn/bzgk/std/newGbInfo?hcno=45A11E9DCDDF8AA40E0BA8093005C8B8)：倾斜结构真形真角
+- [GB/T 4459.1-1995](https://std.samr.gov.cn/gb/search/gbDetailed?id=71F772D76290D3A7E05397BE0A0AB82A)：螺纹及紧固件画法
+- [GB/T 4459.2-2003](https://openstd.samr.gov.cn/bzgk/std/newGbInfo?hcno=DB37A333DC65C632DE6538C6DAD74E44)：齿轮线型及啮合画法
+- [GB/T 6443-2025](https://openstd.samr.gov.cn/bzgk/std/newGbInfo?hcno=E5BD97CDEF7D48667688745F3319089A)：单件圆柱齿轮图样数据
+
+### 辅助规范与按需引导（未全场景验证）
+
+- [GB/T 17452-1998](https://openstd.samr.gov.cn/bzgk/std/newGbInfo?hcno=06E5A0FCC09804941A558A9757815E14)：一般剖视和断面
+- [GB/T 17453-2005](https://std.samr.gov.cn/gb/search/gbDetailedCNF?id=71F772D77C21D3A7E05397BE0A0AB82A)：一般剖面区域画法
+- [GB/T 16675.1-2012](https://openstd.samr.gov.cn/bzgk/std/newGbInfo?hcno=518C27563B4CB6F2AD7F962A42768242)：对称等简化画法
+- [GB/T 16675.2-2012](https://openstd.samr.gov.cn/bzgk/std/newGbInfo?hcno=B417261FEA72D7DFA7511F436BCC5344)：简化尺寸及重复合注
+- [GB/T 18594-2001](https://std.samr.gov.cn/gb/search/gbDetailed?id=2UUNpIz1ZwM%3D&mode=p)：CAD数字字母符号字体
+- [GB/T 4459.3-2000](https://openstd.samr.gov.cn/bzgk/std/newGbInfo?hcno=6B91F79092CA8E3E4745C5D0DFD25E1E)：花键规定画法
+- [GB/T 4459.4-2003](https://openstd.samr.gov.cn/bzgk/std/newGbInfo?hcno=3F9A4EB0A1F6C9E483BAC10087F1B4B8)：弹簧规定画法
+- [GB/T 4459.5-1999](https://openstd.samr.gov.cn/bzgk/std/newGbInfo?hcno=32597378C7CB20302B983687DA7EE5CB)：中心孔规定画法
+- [GB/T 15754-2025](https://openstd.samr.gov.cn/bzgk/std/newGbInfo?hcno=C23AF6AF93CAE3BD30F1895AE521399A)：圆锥尺寸与公差
+- [GB/T 4458.5-2003](https://std.samr.gov.cn/gb/search/gbDetailed?id=71F772D7A186D3A7E05397BE0A0AB82A)：仅保留已批准公差表达
+- [GB/T 10609.2-2009](https://std.samr.gov.cn/gb/search/gbDetailed?id=71F772D7D331D3A7E05397BE0A0AB82A)：装配明细栏边界
+- [GB/T 4458.2-2003](https://std.samr.gov.cn/gb/search/gbDetailed?id=71F772D7A184D3A7E05397BE0A0AB82A)：装配序号与编排边界
+
+齿轮规定画法与单件制造图数据分开。装配明细/序号只作为范围预留，不代表正式装配图能力；自动公差新增模块仍暂停。
+
+### Core drawing standards (selected clause or task evidence)
+
+- [GB/T 14689-2008](https://std.samr.gov.cn/gb/search/gbDetailed?id=71F772D7787CD3A7E05397BE0A0AB82A)：Paper sizes, frames and centering marks
+- [GB/T 10609.1-2008](https://openstd.samr.gov.cn/bzgk/std/newGbInfo?hcno=0F8577CB9AB82D5819048A87920CABAB)：Title-block layout and fields
+- [GB/T 14690-1993](https://std.samr.gov.cn/gb/search/gbDetailed?id=71F772D7889FD3A7E05397BE0A0AB82A)：Main and detail scales
+- [GB/T 14691-1993](https://std.samr.gov.cn/gb/search/gbDetailed?id=71F772D788A0D3A7E05397BE0A0AB82A)：Lettering and character height
+- [GB/T 14665-2012](https://openstd.samr.gov.cn/bzgk/std/newGbInfo?hcno=70754D508B84180E47F16754F19E13CE)：CAD typography and drawing rules
+- [GB/T 14692-2008](https://openstd.samr.gov.cn/bzgk/std/newGbInfo?hcno=1072044E4F129FBC0423C354C2D6FE51)：First-angle projection layout
+- [GB/T 17451-1998](https://std.samr.gov.cn/gb/search/gbDetailed?id=71F772D78FA3D3A7E05397BE0A0AB82A)：Basic and special views
+- [GB/T 4458.1-2002](https://std.samr.gov.cn/gb/search/gbDetailed?id=71F772D79F7BD3A7E05397BE0A0AB82A)：Mechanical views and details
+- [GB/T 4458.6-2002](https://openstd.samr.gov.cn/bzgk/std/newGbInfo?hcno=98FC4489987C8309C89CC2816AFFCE9C)：Full, half, offset and cross-sections
+- [GB/T 4457.4-2002](https://std.samr.gov.cn/gb/search/gbDetailed?id=2Z1fGS956m0&mode=p)：Mechanical line types and widths
+- [GB/T 4457.5-2013](https://openstd.samr.gov.cn/bzgk/std/newGbInfo?hcno=7E48457ABE06799AEBFB9E7C8651BF63)：Section hatching and material regions
+- [GB/T 4458.4-2003](https://std.samr.gov.cn/gb/search/gbDetailed?id=71F772D7A185D3A7E05397BE0A0AB82A)：Dimension, angle and annotation symbols
+- [GB/T 24739-2009](https://openstd.samr.gov.cn/bzgk/std/newGbInfo?hcno=45A11E9DCDDF8AA40E0BA8093005C8B8)：True shape and angles of inclined features
+- [GB/T 4459.1-1995](https://std.samr.gov.cn/gb/search/gbDetailed?id=71F772D76290D3A7E05397BE0A0AB82A)：Thread and fastener representation
+- [GB/T 4459.2-2003](https://openstd.samr.gov.cn/bzgk/std/newGbInfo?hcno=DB37A333DC65C632DE6538C6DAD74E44)：Gear line conventions and meshing views
+- [GB/T 6443-2025](https://openstd.samr.gov.cn/bzgk/std/newGbInfo?hcno=E5BD97CDEF7D48667688745F3319089A)：Individual cylindrical gear drawing data
+
+### Supporting references (not fully validated across all cases)
+
+- [GB/T 17452-1998](https://openstd.samr.gov.cn/bzgk/std/newGbInfo?hcno=06E5A0FCC09804941A558A9757815E14)：General sectional views
+- [GB/T 17453-2005](https://std.samr.gov.cn/gb/search/gbDetailedCNF?id=71F772D77C21D3A7E05397BE0A0AB82A)：General section-area representation
+- [GB/T 16675.1-2012](https://openstd.samr.gov.cn/bzgk/std/newGbInfo?hcno=518C27563B4CB6F2AD7F962A42768242)：Simplified drawing representation
+- [GB/T 16675.2-2012](https://openstd.samr.gov.cn/bzgk/std/newGbInfo?hcno=B417261FEA72D7DFA7511F436BCC5344)：Simplified and repeated dimensions
+- [GB/T 18594-2001](https://std.samr.gov.cn/gb/search/gbDetailed?id=2UUNpIz1ZwM%3D&mode=p)：CAD Latin letters, digits and symbols
+- [GB/T 4459.3-2000](https://openstd.samr.gov.cn/bzgk/std/newGbInfo?hcno=6B91F79092CA8E3E4745C5D0DFD25E1E)：Spline representation
+- [GB/T 4459.4-2003](https://openstd.samr.gov.cn/bzgk/std/newGbInfo?hcno=3F9A4EB0A1F6C9E483BAC10087F1B4B8)：Spring representation
+- [GB/T 4459.5-1999](https://openstd.samr.gov.cn/bzgk/std/newGbInfo?hcno=32597378C7CB20302B983687DA7EE5CB)：Centre-hole representation
+- [GB/T 15754-2025](https://openstd.samr.gov.cn/bzgk/std/newGbInfo?hcno=C23AF6AF93CAE3BD30F1895AE521399A)：Cone dimensioning and tolerances
+- [GB/T 4458.5-2003](https://std.samr.gov.cn/gb/search/gbDetailed?id=71F772D7A186D3A7E05397BE0A0AB82A)：Approved tolerances and fits only
+- [GB/T 10609.2-2009](https://std.samr.gov.cn/gb/search/gbDetailed?id=71F772D7D331D3A7E05397BE0A0AB82A)：Assembly parts-list scope only
+- [GB/T 4458.2-2003](https://std.samr.gov.cn/gb/search/gbDetailed?id=71F772D7A184D3A7E05397BE0A0AB82A)：Assembly numbering/layout scope only
+
+These 28 references come from the frozen package: 25 include editions; 17453 and 18594 appear without editions, and 4458.2 appears only in the assembly-scope code. Official records complete those three editions; 10609.2 and 4458.2 are assembly scope only. Links point to official registrations. Selected clauses or specific task evidence do not establish full-text coverage, implementation of every requirement, or standards certification. Gear representation is separate from standalone manufacturing data; assembly references define scope only, and automated tolerance expansion remains deferred.
+
+## 引用的工具与插件 · Referenced tools and plugins
+
+### 主运行依赖（独立安装，沿用锁定版本）
+
+- [cadquery-ocp-novtk 8.0.1.2.0](https://pypi.org/project/cadquery-ocp-novtk/8.0.1.2.0/)：真实三维测量与剖切（Apache-2.0 + LGPL-2.1/OCCT exception）
+- [ezdxf 1.4.4](https://pypi.org/project/ezdxf/1.4.4/)：原生DXF及尺寸对象（MIT）
+- [PyMuPDF 1.27.2.3](https://pypi.org/project/PyMuPDF/1.27.2.3/)：PDF实印矢量核验（AGPL-3.0 / commercial）
+- [Pillow 13.0.0](https://pypi.org/project/Pillow/13.0.0/)：图像及像素诊断（MIT-CMU）
+- [Quiddity 0.7.5](https://pypi.org/project/quiddity/0.7.5/)：源特征与PMI候选读取（Apache-2.0）
+- [Draftwright 0.6.1](https://pypi.org/project/draftwright/0.6.1/)：几何制图候选方案（AGPL-3.0-only）
+- [Shapely 2.2.0](https://pypi.org/project/shapely/2.2.0/)：轮廓及纸面碰撞计算（BSD-3-Clause）
+- [packaging 26.4](https://pypi.org/project/packaging/26.4/)：依赖版本核验（Apache-2.0 OR BSD-2-Clause）
+- [MCP SDK 1.30.0](https://pypi.org/project/mcp/1.30.0/)：主工具通信接口（MIT）
+- [Pydantic 2.13.4](https://pypi.org/project/pydantic/2.13.4/)：输入数据验证（MIT）
+- [pydantic-settings 2.14.2](https://pypi.org/project/pydantic-settings/2.14.2/)：配置校验（MIT）
+
+### 随包互补插件（适用时调用）
+
+- [rectpack 0.2.2](https://pypi.org/project/rectpack/0.2.2/)：关联视图排版候选（Apache-2.0）
+- [cad-operations-skill 2.18.1](https://github.com/XiaoGuai23/cad-operations-skill/tree/f1b715db541213be2c9c14cb0ebcd70e7264097b)：齿轮剖面只读复核（MIT）
+- [mcpFreeCAD 0.0.6](https://github.com/tspspi/mcpFreeCAD/tree/245d3e40472309e19660bae553d124776b906d88)：受限原生CAD诊断桥（Custom BSD-style attribution）
+- [MCP SDK 2.4.1](https://pypi.org/project/mcp/2.4.1/)：独立FreeCAD桥通信（MIT）
+
+rectpack 原始源包、齿轮只读源子集及mcpFreeCAD原轮包/独立依赖轮包均实际纳入。FreeCAD桥不默认启动；齿轮插件只提示，不能签审。上游齿轮插件固定提交f1b715d，80条删线反例检出76条。
+
+### 外部选装（本体不随包）
+
+- [FreeCAD 1.0.0](https://github.com/FreeCAD/FreeCAD/tree/1.0.0)：独立真实剖切复核（LGPL-2+; component-specific licences）
+- [python-flint 0.8.0](https://pypi.org/project/python-flint/0.8.0/)：临界数值区间复核（MIT wrapper）
+- [FLINT 3.3.1](https://flintlib.org/doc/introduction.html)：独立高精度数值计算（LGPL-3+）
+- [GMP 6.3.0](https://gmplib.org/)：FLINT底层整数运算（LGPL-3/GPL-2 dual）
+- [MPFR 4.2.2](https://www.mpfr.org/)：FLINT底层浮点运算（LGPL-3+）
+
+FreeCAD 1.0.0 Linux受限剖切实测；另备26.3官方[独立安装资产](https://github.com/FreeCAD/FreeCAD/releases/tag/26.3)，尚未验证其完整制图。FLINT默认关闭并隔离安装，数值结果不改变原源；不能将未触发的插件归因为盲测增益。Analysis Situs、CGAL未并入。字体需合法自备，本项目34项MCP/28张Skill不是34个外部插件。
+
+### Main runtime dependencies (separate installation)
+
+- [cadquery-ocp-novtk 8.0.1.2.0](https://pypi.org/project/cadquery-ocp-novtk/8.0.1.2.0/)：Exact 3D geometry and sections（Apache-2.0 + LGPL-2.1/OCCT exception）
+- [ezdxf 1.4.4](https://pypi.org/project/ezdxf/1.4.4/)：Native DXF and dimension objects（MIT）
+- [PyMuPDF 1.27.2.3](https://pypi.org/project/PyMuPDF/1.27.2.3/)：Printed PDF vector verification（AGPL-3.0 / commercial）
+- [Pillow 13.0.0](https://pypi.org/project/Pillow/13.0.0/)：Image and pixel diagnostics（MIT-CMU）
+- [Quiddity 0.7.5](https://pypi.org/project/quiddity/0.7.5/)：Source features and PMI candidates（Apache-2.0）
+- [Draftwright 0.6.1](https://pypi.org/project/draftwright/0.6.1/)：Drafting-plan candidates（AGPL-3.0-only）
+- [Shapely 2.2.0](https://pypi.org/project/shapely/2.2.0/)：Contour and paper collision geometry（BSD-3-Clause）
+- [packaging 26.4](https://pypi.org/project/packaging/26.4/)：Dependency version checks（Apache-2.0 OR BSD-2-Clause）
+- [MCP SDK 1.30.0](https://pypi.org/project/mcp/1.30.0/)：Main tool protocol（MIT）
+- [Pydantic 2.13.4](https://pypi.org/project/pydantic/2.13.4/)：Input-data validation（MIT）
+- [pydantic-settings 2.14.2](https://pypi.org/project/pydantic-settings/2.14.2/)：Settings validation（MIT）
+
+### Bundled complements (conditional use)
+
+- [rectpack 0.2.2](https://pypi.org/project/rectpack/0.2.2/)：Related-view layout candidates（Apache-2.0）
+- [cad-operations-skill 2.18.1](https://github.com/XiaoGuai23/cad-operations-skill/tree/f1b715db541213be2c9c14cb0ebcd70e7264097b)：Read-only gear-section review（MIT）
+- [mcpFreeCAD 0.0.6](https://github.com/tspspi/mcpFreeCAD/tree/245d3e40472309e19660bae553d124776b906d88)：Guarded native CAD diagnostic bridge（Custom BSD-style attribution）
+- [MCP SDK 2.4.1](https://pypi.org/project/mcp/2.4.1/)：Isolated FreeCAD bridge protocol（MIT）
+
+The original rectpack sdist, limited read-only gear checker and mcpFreeCAD wheel/wheelhouse are actually bundled. The FreeCAD bridge does not start by default. The gear checker alerts but does not approve drawings; fixed upstream commit f1b715d reported 76 of 80 deleted-line controls.
+
+### External optional runtimes (not distributed in the package)
+
+- [FreeCAD 1.0.0](https://github.com/FreeCAD/FreeCAD/tree/1.0.0)：Independent genuine-section checks（LGPL-2+; component-specific licences）
+- [python-flint 0.8.0](https://pypi.org/project/python-flint/0.8.0/)：Borderline interval arithmetic checks（MIT wrapper）
+- [FLINT 3.3.1](https://flintlib.org/doc/introduction.html)：Independent high-precision arithmetic（LGPL-3+）
+- [GMP 6.3.0](https://gmplib.org/)：FLINT integer arithmetic dependency（LGPL-3/GPL-2 dual）
+- [MPFR 4.2.2](https://www.mpfr.org/)：FLINT floating-point dependency（LGPL-3+）
+
+FreeCAD 1.0.0 Linux was verified in restricted section tests. Official [26.3 installation assets](https://github.com/FreeCAD/FreeCAD/releases/tag/26.3) are separate and not validated for end-to-end drafting. FLINT is off by default, installs in isolation, and cannot be credited for drawing gains when not invoked. Analysis Situs and CGAL are not included. Fonts must be legally supplied; 34 MCP tools/28 skills are project capabilities, not 34 third-party plugins. Original v3.0.2 skill attributions and inherited licence notices are preserved, not asserted as additional loaded V4 plugins.
+
+This product includes software developed by Thomas Spielauer.
+
+---
+
 **中英对照** · [English only](README.en.md)
 
 **v3.0.2 · Windows · Python 3.12**
