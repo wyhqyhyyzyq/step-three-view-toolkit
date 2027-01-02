@@ -1,0 +1,43 @@
+{
+  "id": "H20",
+  "title": "4Pi-SMS Main Rail Carrier V2（导轨安装支承）",
+  "source_kind": "original public authored CAD packet, not a manufactured sample measurement",
+  "license_id": "GPL-3.0",
+  "attribution": "4Pi-SMS consortium",
+  "source": {
+    "group": "microscope",
+    "repo": "4Pi-SMS-consortium/CAD-files",
+    "revision": "7f1fbb618037502a6aa6b5e9ba2922f3e03fb45e",
+    "source_path": "STEP/FAB-CAM006 - Main Rail Carrier - V2.stp",
+    "raw_url": "https://raw.githubusercontent.com/4Pi-SMS-consortium/CAD-files/7f1fbb618037502a6aa6b5e9ba2922f3e03fb45e/STEP/FAB-CAM006%20-%20Main%20Rail%20Carrier%20-%20V2.stp",
+    "local": "downloaded/microscope/railcarrier.stp",
+    "sha256": "194b90b28d4faa6eda36efe0b2907e0492756ebc4f460d33d45aa918b39bf4c6",
+    "size": 61913
+  },
+  "license": {
+    "group": "microscope",
+    "repo": "4Pi-SMS-consortium/CAD-files",
+    "revision": "7f1fbb618037502a6aa6b5e9ba2922f3e03fb45e",
+    "source_path": "LICENSE",
+    "raw_url": "https://raw.githubusercontent.com/4Pi-SMS-consortium/CAD-files/7f1fbb618037502a6aa6b5e9ba2922f3e03fb45e/LICENSE",
+    "local": "downloaded/microscope/LICENSE.txt",
+    "sha256": "3972dc9744f6499f0f9b2dbf76696f2ae7ad8af9b23dde66d6af86c9dfb36986",
+    "size": 35149
+  },
+  "author_readme": {
+    "group": "microscope",
+    "repo": "4Pi-SMS-consortium/CAD-files",
+    "revision": "7f1fbb618037502a6aa6b5e9ba2922f3e03fb45e",
+    "source_path": "README.md",
+    "raw_url": "https://raw.githubusercontent.com/4Pi-SMS-consortium/CAD-files/7f1fbb618037502a6aa6b5e9ba2922f3e03fb45e/README.md",
+    "local": "downloaded/microscope/README.md",
+    "sha256": "c60901e61cb2d8f1a09e3680a50791ac4699a7b93df335cf0fd78e176ef8f235",
+    "size": 585
+  },
+  "step_git_blob_sha1": "47a9724e6b4d38e07eb6632134bd9942f8247d2a",
+  "license_git_blob_sha1": "f288702d2fa16d3cdf0035b15a9fcbc552cd88e7",
+  "readme_git_blob_sha1": "8d605dfbe624a399e706fc0f26e375667f859d14",
+  "author_STEP_modified": false,
+  "license_scope": "Original design Source preserved. Do not redistribute externally without separate authorization and keeping applicable license/attribution/source obligations. Public docs not read as manufacturing inputs.",
+  "selection": "chosen by legitimate public origin, valid single solid, analytic/complexity structure, before any drawing or scoring; no PDF drawing directory was opened"
+}
